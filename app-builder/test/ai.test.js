@@ -66,6 +66,36 @@ describe('ai input', () => {
     expect(ai.failureText(denied('Authentication failed: Please make sure your API Key is valid.'))).toMatch(/^The API key was rejected by Amazon Bedrock/)
     expect(ai.failureText(denied("You don't have access to the model with the specified model ID."))).toMatch(/not allowed to use us\.anthropic\.claude-sonnet-5-5 in us-east-2/)
   })
+
+  describe('Bedrock throttling', () => {
+    const Anthropic = require('@anthropic-ai/sdk')
+    const throttled = () => new Anthropic.RateLimitError(429, { message: 'Too many tokens' }, '429 Too many tokens', new Headers())
+    const failing = (errors, result = { text: 'ok' }) => jest.fn(async () => { if (errors.length) throw errors.shift(); return result })
+    const quiet = () => jest.spyOn(console, 'log').mockImplementation(() => {})
+    afterEach(() => jest.restoreAllMocks())
+
+    test('throttled and busy requests are sent again after a wait', async () => {
+      quiet()
+      const call = failing([throttled(), new Anthropic.InternalServerError(503, {}, '503', new Headers())])
+      const sleep = jest.fn(async () => {})
+      await expect(ai.analyzeWithRetry({}, { call, sleep, waits: [1000, 2000] })).resolves.toEqual({ text: 'ok', attempts: 3 })
+      const [[first], [second]] = sleep.mock.calls
+      expect(first).toBeGreaterThanOrEqual(750)
+      expect(first).toBeLessThanOrEqual(1250)
+      expect(second).toBeGreaterThanOrEqual(1500)
+      expect(second).toBeLessThanOrEqual(2500)
+    })
+
+    test('other errors, too many attempts and an exhausted time budget are not retried', async () => {
+      quiet()
+      const sleep = jest.fn(async () => {})
+      const bad = new Anthropic.BadRequestError(400, {}, '400', new Headers())
+      await expect(ai.analyzeWithRetry({}, { call: failing([bad]), sleep })).rejects.toBe(bad)
+      await expect(ai.analyzeWithRetry({}, { call: failing([throttled(), throttled()]), sleep, waits: [10] })).rejects.toBeInstanceOf(Anthropic.RateLimitError)
+      await expect(ai.analyzeWithRetry({}, { call: failing([throttled()]), sleep, waits: [60000], budgetMs: 30000 })).rejects.toBeInstanceOf(Anthropic.RateLimitError)
+      expect(sleep).toHaveBeenCalledTimes(1)
+    })
+  })
 })
 
 describe('wrap-up skill with resource files', () => {

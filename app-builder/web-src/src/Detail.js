@@ -47,7 +47,7 @@ export default function Detail({ id, title, onClose, onDelete, children }) {
           <button type="button" className="danger" onClick={() => setConfirming(true)}>Delete profile</button>
         ) : (
           <>
-            <p role="alert">Permanently delete this profile? This cannot be undone.</p>
+            <p role="alert">Permanently delete this profile and its LLM log entries (including any wrap-up deck)? This cannot be undone.</p>
             <button type="button" className="danger solid" onClick={doDelete} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete'}</button>
             <button type="button" className="ghost" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
           </>

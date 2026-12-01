@@ -162,6 +162,37 @@ async function analyze ({ apiKey, input, promptText, systemText }) {
   }
 }
 
+// Bedrock limits tokens and requests per minute for the whole AWS account, so when many people finish at
+// once a request can be refused for a minute or so. The SDK's own retries wait a few seconds at most;
+// these waits are longer and stop early enough to finish within the action's 10 minute timeout.
+const RETRY_WAITS_MS = [15000, 30000, 60000, 60000, 60000]
+const RETRY_BUDGET_MS = 5 * 60 * 1000
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504, 529])
+
+/** True for throttling, overload and connection errors, which are worth sending again. */
+function retryable (e) {
+  const Anthropic = require('@anthropic-ai/sdk')
+  return e instanceof Anthropic.APIConnectionError || (e instanceof Anthropic.APIError && RETRY_STATUSES.has(e.status))
+}
+
+/** analyze(), sent again after a wait when Bedrock is throttling or busy; the result adds attempts. */
+async function analyzeWithRetry (args, opts = {}) {
+  const { waits = RETRY_WAITS_MS, budgetMs = RETRY_BUDGET_MS, call = analyze } = opts
+  const sleep = opts.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const started = Date.now()
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return { ...(await call(args)), attempts: attempt + 1 }
+    } catch (e) {
+      const wait = waits[attempt]
+      if (!retryable(e) || wait === undefined || Date.now() - started + wait > budgetMs) throw e
+      const jittered = Math.round(wait * (0.75 + Math.random() * 0.5)) // so waiting runs don't all return together
+      console.log(`Bedrock ${e.status || e.name}; sending again in ${jittered} ms (attempt ${attempt + 2})`)
+      await sleep(jittered)
+    }
+  }
+}
+
 // Bedrock's own error text, e.g. { Message: "..." }, kept short
 const bedrockMessage = (e) => String((e.error && (e.error.Message || e.error.message)) || '').slice(0, 200)
 
@@ -222,6 +253,7 @@ module.exports = {
   buildInput,
   userMessage,
   analyze,
+  analyzeWithRetry,
   failureText,
   publicAnalysis
 }
