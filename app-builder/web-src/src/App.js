@@ -83,7 +83,7 @@ function BulkDelete({ count, onDelete, onClear }) {
         </>
       ) : (
         <>
-          <span role="alert">Permanently delete {count} {noun}? This cannot be undone.</span>
+          <span role="alert">Permanently delete {count} {noun} and {count === 1 ? 'its' : 'their'} LLM log entries? This cannot be undone.</span>
           <button type="button" className="danger solid" onClick={run} disabled={busy}>{busy ? 'Deleting…' : `Yes, delete ${count}`}</button>
           <button type="button" className="ghost" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
         </>

@@ -1011,7 +1011,7 @@ const adminApi = {
         ['id', 'uuid', 'one of', 'The `submissionId` or `responseId` to delete. (Deprecated: `submissionId` / `responseId` in place of `id`.)'],
         ['ids', 'uuid[]', 'one of', '1 to 100 IDs (duplicates are ignored). Every one must be a UUID or nothing is deleted.'],
       ],
-      success: { status: 200, body: json({ ok: true, deleted: 1 }) },
+      success: { status: 200, body: json({ ok: true, deleted: 1, analysesDeleted: 1 }) },
       errors: [
         { status: 200, when: 'Batch: IDs that were already gone are reported, not an error', body: json({ ok: true, deleted: 1, notFound: ['<responseId-2>'] }) },
         { status: 400, when: 'op is not delete', body: json({ ok: false, error: 'op must be delete' }) },
@@ -1021,7 +1021,7 @@ const adminApi = {
       ],
       curl: [curlPost('assessments-admin', deleteOne, ADMIN_CURL_HEADERS), '', '# several at once', curlPost('assessments-admin', deleteMany, ADMIN_CURL_HEADERS)].join('\n'),
       fetch: fetchPost('assessments-admin', deleteMany, ADMIN_FETCH_HEADERS + ', '),
-      notes: ['Deleting a profile does not delete the responses linked to it, and vice versa.'],
+      notes: ['Deleting a profile also deletes its LLM log entries (matched by `submissionId` or its linked responses), because they hold a copy of the profile; the reply adds `analysesDeleted`, and `analysesRunning` lists any still queued or running, which are kept. The responses linked to it are not deleted, and deleting a response deletes nothing else.'],
     },
   ],
 };

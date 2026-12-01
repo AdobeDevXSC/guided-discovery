@@ -37,6 +37,8 @@ const DATASETS = {
 //        or null if none (answered = bank questions with at least one value)
 //   POST {op:'delete', dataset, id} -> { ok, deleted: 1 } permanently removes one record (404 if absent)
 //   POST {op:'delete', dataset, ids:[...]} -> { ok, deleted, notFound } removes up to 100 records
+//        deleting profiles (dataset assessments) also deletes their LLM log entries -> + { analysesDeleted,
+//        analysesRunning? } (queued/running ones are skipped and listed); their responses are kept
 //        (legacy body {op:'delete', submissionId} deletes from assessments)
 //   GET ?dataset=questions&assessment=self-guided -> { ok, items } the question bank, in page order
 //   GET ?dataset=profile-answers&submissionId=... -> { ok, submission, runs } the initial form (profile,
@@ -86,7 +88,7 @@ async function main (params) {
   const ds = DATASETS[dataset]
   if (!ds) return reply(400, { ok: false, error: 'invalid dataset' })
   const method = (params.__ow_method || 'get').toLowerCase()
-  if (method === 'post') return run(params, ds, (col) => remove(col, ds, params))
+  if (method === 'post') return run(params, ds, (col, client) => remove(col, ds, params, client))
   if (method !== 'get') return reply(405, { ok: false, error: 'method not allowed' })
 
   const filter = {}
@@ -759,32 +761,62 @@ async function saveQuestion (col, assessment, params) {
 
 const MAX_DELETE = 100
 
-async function remove (col, ds, params) {
+async function remove (col, ds, params, client) {
   if (params.op !== 'delete') return reply(400, { ok: false, error: 'op must be delete' })
-  if (params.ids !== undefined) return removeMany(col, ds, params.ids)
+  if (params.ids !== undefined) return removeMany(col, ds, params.ids, client)
   const id = params.id || params[ds.idField]
   if (!UUID_RE.test(id || '')) return reply(400, { ok: false, error: 'invalid id' })
   const res = await col.deleteOne({ [ds.idField]: id })
   if (!res || !res.deletedCount) return reply(404, { ok: false, error: 'not found' })
   console.log('assessments-admin deleted', ds.collection, id)
-  return reply(200, { ok: true, deleted: res.deletedCount })
+  const analyses = await removeProfileAnalyses(client, ds, [id])
+  return reply(200, { ok: true, deleted: res.deletedCount, ...analyses })
 }
 
 // Deletes each listed record; ids that are already gone are reported, not treated as errors.
-async function removeMany (col, ds, input) {
+async function removeMany (col, ds, input, client) {
   const ids = Array.isArray(input) ? [...new Set(input)] : []
   if (!ids.length || ids.length > MAX_DELETE) return reply(400, { ok: false, error: `ids must list 1 to ${MAX_DELETE} records` })
   if (!ids.every((id) => UUID_RE.test(String(id)))) return reply(400, { ok: false, error: 'invalid id' })
   let deleted = 0
   const notFound = []
+  const gone = []
   for (const id of ids) {
     let res = null
     try { res = await col.deleteOne({ [ds.idField]: id }) } catch (e) { if (!isNotFound(e)) throw e }
-    if (res && res.deletedCount) deleted += res.deletedCount
-    else notFound.push(id)
+    if (res && res.deletedCount) { deleted += res.deletedCount; gone.push(id) } else notFound.push(id)
   }
   console.log('assessments-admin deleted', ds.collection, deleted, 'of', ids.length)
-  return reply(200, { ok: true, deleted, notFound })
+  const analyses = await removeProfileAnalyses(client, ds, gone)
+  return reply(200, { ok: true, deleted, notFound, ...analyses })
+}
+
+// A deleted profile's LLM log entries go with it: their input and template facts hold a copy of the profile
+// (name, company, contact), and a wrap-up deck stays public to anyone with its link. Matched by the profile's
+// submissionId or its linked responses' ids, deleted one by one by analysisId. Queries still queued or running
+// are left alone (and reported) so the AI action doesn't write to a missing record; delete them from the LLM log
+// once they finish. Responses themselves are kept, as before.
+async function removeProfileAnalyses (client, ds, submissionIds) {
+  if (!client || ds.collection !== assessments.COLLECTION || !submissionIds.length) return {}
+  const responseIds = (await client.collection(responses.COLLECTION)
+    .find({ submissionId: { $in: submissionIds } }).limit(5000).toArray()).map((r) => r.responseId).filter(Boolean)
+  const col = client.collection(ai.ANALYSES_COLLECTION)
+  const found = new Map()
+  const add = (docs) => docs.forEach((d) => { if (d.analysisId) found.set(d.analysisId, d) })
+  add(await col.find({ submissionId: { $in: submissionIds } }).limit(5000).toArray())
+  if (responseIds.length) add(await col.find({ responseId: { $in: responseIds } }).limit(5000).toArray())
+  let analysesDeleted = 0
+  const analysesRunning = []
+  for (const d of found.values()) {
+    const status = ai.publicAnalysis(d).status
+    if (status === 'queued' || status === 'running') { analysesRunning.push(d.analysisId); continue }
+    try {
+      const res = await col.deleteOne({ analysisId: d.analysisId })
+      if (res && res.deletedCount) analysesDeleted += res.deletedCount
+    } catch (e) { if (!isNotFound(e)) throw e }
+  }
+  if (found.size) console.log('assessments-admin deleted', analysesDeleted, 'LLM log entries of deleted profiles;', analysesRunning.length, 'still running')
+  return { analysesDeleted, ...(analysesRunning.length ? { analysesRunning } : {}) }
 }
 
 async function run (params, ds, fn) {
