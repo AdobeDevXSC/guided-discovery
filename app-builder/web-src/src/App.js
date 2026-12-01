@@ -9,6 +9,7 @@ import QuestionsPage from './QuestionsPage';
 import ApiDocs from './ApiDocs';
 import SettingsPage from './SettingsPage';
 import LlmLogPage from './LlmLogPage';
+import AnswerErrorsPage from './AnswerErrorsPage';
 import { ASSESSMENTS, answerColumns } from './datasets';
 import { ENV_NAME } from './apiDocsData';
 import './App.css';
@@ -17,7 +18,7 @@ const ASSESSMENT_KEYS = Object.keys(ASSESSMENTS);
 const ENVIRONMENT_LABEL = ENV_NAME === 'Production' ? 'PROD' : 'STAGE';
 
 // Pages of the viewer, addressable by hash (#questions) so they can be linked to.
-const VIEWS = [['profiles', 'Profiles'], ['questions', 'Questions'], ['llm-log', 'LLM log'], ['settings', 'Settings'], ['api', 'API reference']];
+const VIEWS = [['profiles', 'Profiles'], ['questions', 'Questions'], ['llm-log', 'LLM log'], ['errors', 'Errors'], ['settings', 'Settings'], ['api', 'API reference']];
 const viewFromHash = () => {
   const h = window.location.hash.replace(/^#\/?/, '').split('/')[0]; // #api/<part> is still the api page
   return VIEWS.some(([k]) => k === h) ? h : 'profiles';
@@ -250,6 +251,14 @@ export default function App() {
     return (
       <Viewer view={view}>
         <LlmLogPage token={token} org={org} />
+      </Viewer>
+    );
+  }
+
+  if (view === 'errors') {
+    return (
+      <Viewer view={view}>
+        <AnswerErrorsPage token={token} org={org} />
       </Viewer>
     );
   }

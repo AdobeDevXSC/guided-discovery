@@ -12,6 +12,7 @@ const { labelResult } = require('../lib/result')
 const settings = require('../lib/settings')
 const ai = require('../lib/ai')
 const guide = require('../lib/guide')
+const answerErrors = require('../lib/answer-errors')
 
 const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
 const reply = (statusCode, body) => ({ statusCode, headers, body })
@@ -99,10 +100,15 @@ async function handle (raw) {
       const col = client.collection(COLLECTION)
       await ensureIndexes(col, INDEXES)
       if (method === 'get') return resume(col, responseId)
-      if (params.op === 'start') return start(client, col, params)
-      if (params.op === 'save') return save(client, col, responseId, params)
+      if (answerErrors.OPS.includes(params.op)) {
+        const run = params.op === 'start' ? start(client, col, params)
+          : params.op === 'save' ? save(client, col, responseId, params)
+            : answer(client, col, responseId, params)
+        const res = await run
+        if (res.statusCode === 400) await recordRejection(client, col, params, responseId, res.body)
+        return res
+      }
       if (params.op === 'link') return link(client, col, responseId, params)
-      if (params.op === 'answer') return answer(client, col, responseId, params)
       if (params.op === 'wrapup-send') return wrapupSend(client, col, responseId, params)
       return complete(client, col, responseId, params)
     })
@@ -110,6 +116,26 @@ async function handle (raw) {
     console.error('guided-discovery failed:', e.name, e.httpStatusCode, e.message)
     return reply(500, { ok: false, error: 'internal error' })
   }
+}
+
+// Keeps a 400 from start, save or answer for the viewer's Errors page (see lib/answer-errors.js).
+async function recordRejection (client, col, params, responseId, body) {
+  let { assessment, view } = params
+  if (params.op !== 'start' && UUID_RE.test(responseId || '')) {
+    const doc = await findOneOrNull(col, { responseId }).catch(() => null)
+    if (doc) ({ assessment, view } = doc)
+  }
+  const errors = (body && body.errors) || { request: (body && body.error) || 'rejected' }
+  const id = params.op === 'start' ? null : responseId
+  console.warn('guided-discovery rejected', params.op, assessment || '-', id || '-', JSON.stringify(Object.keys(errors)))
+  await answerErrors.record(client, {
+    op: params.op,
+    responseId: id,
+    assessment: typeof assessment === 'string' ? assessment.slice(0, 64) : null,
+    view: typeof view === 'string' ? view.slice(0, 32) : null,
+    errors,
+    headers: params.__ow_headers
+  })
 }
 
 // Every question of an assessment: text, keys, answer type and options, for front ends that show
