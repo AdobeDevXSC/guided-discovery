@@ -5831,9 +5831,25 @@ window.addEventListener('beforeunload',e=>{if(state.responseId&&pending){e.preve
    connected response (state.responseId) the page's original simulated behaviour is kept. */
 {
   const priorGenerate = window.generateModernizationGuide;
-  const POLL_MS = 4000;
+  const POLL_MS = 8000;
   const GIVE_UP_MS = 11 * 60 * 1000; // a little over the 10 minute action timeout
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // App Builder limits requests per minute across everyone using the page, so a busy moment can answer
+  // 429 or 5xx (or drop the connection) for a few seconds: wait and ask again rather than fail.
+  // The server's own 429 (too many attempts for this assessment) is final.
+  const tooManyAttempts = (err) => !!(err && err.status === 429 && err.body && /too many attempts/i.test(String(err.body.error || '')));
+  const transient = (err) => !tooManyAttempts(err) && (err instanceof TypeError || err.status === 429 || err.status >= 500);
+  async function patiently(call, until) {
+    for (let wait = 2000; ; wait = Math.min(wait * 2, 15000)) {
+      try {
+        return await call();
+      } catch (err) {
+        if (!transient(err) || Date.now() + wait > until) throw err;
+        console.warn('Wrap-up guide: asking again after', err);
+        await sleep(wait + Math.random() * 1000);
+      }
+    }
+  }
 
   window.WRAPUP_GUIDE = { text: '', analysisId: '' };
 
@@ -5885,19 +5901,21 @@ window.addEventListener('beforeunload',e=>{if(state.responseId&&pending){e.preve
     renderModernizationGuidePage();
     startMeta();
     try {
-      await save();
-      const sent = await api('/guided-discovery', 'POST', { op: 'wrapup-send', responseId: state.responseId, retry: !!window.WRAPUP_TEST_RERUN });
+      const started = Date.now();
+      const giveUpAt = started + GIVE_UP_MS;
+      await patiently(() => save(), started + 60000);
+      // sending again is safe: a queued or running guide for this response is returned, not re-sent
+      const sent = await patiently(() => api('/guided-discovery', 'POST', { op: 'wrapup-send', responseId: state.responseId, retry: !!window.WRAPUP_TEST_RERUN }), started + 60000);
       state.completed = true;
       meta.key = String(sent.analysisId || '').slice(0, 8);
       paintMeta();
-      const started = Date.now();
       let res;
       for (;;) {
-        res = await api('/guided-discovery?op=wrapup-status&responseId=' + encodeURIComponent(state.responseId)
-          + '&analysisId=' + encodeURIComponent(sent.analysisId));
+        await sleep(POLL_MS * (0.75 + Math.random() * 0.5)); // spread out so pages don't ask all at once
+        res = await patiently(() => api('/guided-discovery?op=wrapup-status&responseId=' + encodeURIComponent(state.responseId)
+          + '&analysisId=' + encodeURIComponent(sent.analysisId)), giveUpAt);
         if (res.status === 'done' || res.status === 'failed') break;
-        if (Date.now() - started > GIVE_UP_MS) throw new Error('The guide is taking longer than expected. Please try again.');
-        await sleep(POLL_MS);
+        if (Date.now() > giveUpAt) throw new Error('The guide is taking longer than expected. Please try again.');
       }
       if (res.status === 'failed') throw new Error('We could not write your guide right now. Please try again.');
       if (!res.output) throw new Error('The guide came back empty. Please try again.');
@@ -5936,7 +5954,7 @@ window.addEventListener('beforeunload',e=>{if(state.responseId&&pending){e.preve
       MODERNIZATION_GUIDE.status = 'error';
       // server errors carry HTTP details; show people a plain message and keep the detail in the console
       MODERNIZATION_GUIDE.error = err instanceof Error && !err.status ? err.message
-        : err && err.status === 429 ? 'This guide has been requested several times already. Please contact your Adobe team.'
+        : tooManyAttempts(err) ? 'This guide has been requested several times already. Please contact your Adobe team.'
           : 'We could not prepare your guide right now. Please try again.';
       // on the test link, show what the server said
       if (window.WRAPUP_TEST_RERUN && err && err.message) MODERNIZATION_GUIDE.error += ' [' + String(err.message).slice(0, 200) + ']';

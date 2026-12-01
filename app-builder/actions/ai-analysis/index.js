@@ -35,8 +35,8 @@ async function main (params) {
     }
 
     try {
-      const res = await ai.analyze({ apiKey, input: doc.input, promptText: doc.promptText, systemText: doc.systemText })
-      console.log('ai-analysis', analysisId, res.model, res.stopReason, JSON.stringify(res.usage))
+      const res = await ai.analyzeWithRetry({ apiKey, input: doc.input, promptText: doc.promptText, systemText: doc.systemText })
+      console.log('ai-analysis', analysisId, res.model, res.stopReason, JSON.stringify(res.usage), `attempts ${res.attempts}`)
       if (res.stopReason === 'refusal') return finish({ status: 'failed', error: 'Claude declined this request.', model: res.model, stopReason: res.stopReason, usage: res.usage })
       let output = ai.unfenceHtml(res.text)
       let rawOutput = output !== res.text ? res.text : undefined
