@@ -143,6 +143,8 @@ describe('wrap-up deck template', () => {
     expect(html).not.toMatch(/\{\{|undefined/)
     expect(html).toContain('<span class="lvl l2">')
     expect(html).toContain('class="node prop"')
+    expect(html.match(/<span class="chip">Needed<\/span>/g)).toHaveLength(2)
+    expect(JSON.stringify(tpl.skeleton(text).stakeholders)).toContain('followUp')
   })
   test('the fields asked of Claude match the sample, and computed facts are not among them', () => {
     expect(Object.keys(tpl.skeleton(text)).sort()).toEqual(Object.keys(sample).sort())

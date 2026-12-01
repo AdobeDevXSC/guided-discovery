@@ -32,6 +32,7 @@ describe('answer validation', () => {
 
   test('roles: role=name and role:follow-up', () => {
     expect(check('roles', { owners: ['analyst=Pat Lee', 'engineer:follow-up'] }).errors).toEqual({})
+    expect(check('roles', { owners: ['sponsor=Agency', 'sponsor:follow-up'] }).errors).toEqual({})
     expect(check('roles', { owners: ['analyst:Pat Lee'] }).errors).toEqual({ 'roles.answers.owners': 'invalid owner answer analyst:Pat Lee' })
   })
 })

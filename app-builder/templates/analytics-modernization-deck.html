@@ -400,10 +400,10 @@ body{font-family:var(--body);color:#000;-webkit-font-smoothing:antialiased}
 <div class="slide-wrap"><section class="slide std">
 <h1 class="title">Appendix D | Stakeholders and roles</h1>
 <div class="body up big">
-<div class="tbl sm" style="--cols:340px 300px 1fr 1fr">
-<div class="tr th"><div>Role</div><div>Owner</div><div>What changes for the role</div><div>Typical early win</div></div>
+<div class="tbl sm" style="--cols:300px 260px 190px 1fr 1fr">
+<div class="tr th"><div>Role</div><div>Owner</div><div>Follow-up</div><div>What changes for the role</div><div>Typical early win</div></div>
 {{#each stakeholders.rows}}
-<div class="tr top"><div class="lbl sm">{{role}}</div><div>{{owner}}</div><div>{{change}}</div><div>{{win}}</div></div>
+<div class="tr top"><div class="lbl sm">{{role}}</div><div>{{owner}}</div><div>{{#if (eq followUp "yes")}}<span class="chip">Needed</span>{{else}}<span class="chip dash">None</span>{{/if}}</div><div>{{change}}</div><div>{{win}}</div></div>
 {{/each}}
 </div>
 <p class="note">{{stakeholders.note}}</p>
@@ -411,6 +411,7 @@ body{font-family:var(--body);color:#000;-webkit-font-smoothing:antialiased}
 </section></div>
 {{!-- field stakeholders.rows: Analyst, Marketer or campaign manager, Data engineer, IT and governance admin, Executive sponsor --}}
 {{!-- field stakeholders.rows.owner: the named person from the answers, or "Not yet named" --}}
+{{!-- field stakeholders.rows.followUp: "yes" if the answers flag this role as needing a follow-up conversation, otherwise "no" --}}
 
 <!-- 18 Appendix E -->
 <div class="slide-wrap"><section class="slide std">
