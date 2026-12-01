@@ -565,35 +565,40 @@
       {
         "role": "Analyst",
         "owner": "Pat Lee",
+        "followUp": "no",
         "change": "Moves to Workspace with cross-channel Data Views and thinks in person, event, and session containers.",
         "win": "The first rebuilt Data View answers a cross-channel question that was impossible before."
       },
       {
         "role": "Marketer or campaign manager",
         "owner": "Sam Rivera",
+        "followUp": "yes",
         "change": "Builds segments that already reflect every channel instead of stitching audiences by hand.",
         "win": "A segment reaches a campaign tool in minutes instead of days."
       },
       {
         "role": "Data engineer",
         "owner": "Jordan Kim",
+        "followUp": "no",
         "change": "Designs the schema, moves classifications, and manages identity namespaces.",
         "win": "Schema design starts before any tag rebuild."
       },
       {
         "role": "IT and governance admin",
         "owner": "Casey Moore",
+        "followUp": "no",
         "change": "Designs sandboxes, access, labels, and consent management up front.",
         "win": "A development sandbox on day one."
       },
       {
         "role": "Executive sponsor",
         "owner": "Not yet named",
+        "followUp": "yes",
         "change": "Approves priorities and owners.",
         "win": "A short pre-read: slides 2 and 3 of this deck."
       }
     ],
-    "note": "Owners come from the workshop answers. Follow-up flags were not recorded. Responsibilities are typical for each role, and time commitments are not set in this document."
+    "note": "Owners and follow-up flags come from the workshop answers. Responsibilities are typical for each role, and time commitments are not set in this document."
   },
   "assumptions": {
     "assumptions": [

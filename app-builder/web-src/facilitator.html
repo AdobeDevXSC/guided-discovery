@@ -594,6 +594,10 @@ table.gd-table tr:hover td{background:var(--c-surface-alt)}
 .dnd-chip.is-assigned{border-color:var(--c-select-600)}
 
 .role-card{background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--radius-lg);padding:22px}
+.role-card{position:relative}
+.role-new-badge{position:absolute;top:14px;right:14px;font-size:11px;font-weight:700;background:var(--c-purple-600);color:#fff;border-radius:999px;padding:2px 9px;line-height:1.5}
+@media(max-width:1250px){.roles-grid.grid--5{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:820px){.roles-grid.grid--5{grid-template-columns:1fr}}
 .role-card.is-recommended{border-color:var(--c-select-600);border-width:1.5px;box-shadow:0 0 0 1px var(--c-select-100)}
 
 .arch-layer{background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--radius-md);padding:16px 18px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:14px}
@@ -1532,11 +1536,11 @@ div#guided-card-back[aria-hidden="true"] {
           <button class="btn btn-primary btn-sm" onclick="markComplete('roles')">Continue</button>
         </div>
       </div>
-      <h2 class="gd-h1" style="font-size:28px;margin:0">Migration changes daily workflow for four roles.</h2>
+      <h2 class="gd-h1" style="font-size:28px;margin:0">Migration changes daily workflow for five roles.</h2>
       <p class="gd-lede">Use this to set expectations with each team before go-live. Note an owner for each role and flag anyone who needs a follow-up conversation.</p>
       <div class="focus-banner" id="focus-banner-roles"></div>
       <div class="callout-skip">Don't know who owns an area? Mark that it needs a follow-up conversation</div>
-      <div class="grid grid--4" id="roles-grid" style="margin-top:28px"></div>
+      <div class="grid grid--5 roles-grid" id="roles-grid" style="margin-top:28px"></div>
 
       <div class="section-complete">
         <div class="section-complete-note">Assign owners where you can, then continue when you're ready.</div>
@@ -3015,6 +3019,11 @@ const GOVERNANCE_BUCKETS = [
    ROLES & STAKEHOLDERS
    ================================================================ */
 const ROLES = [
+  { id:"sponsor", name:"Executive Sponsor", color:"var(--c-purple-600)", initials:"ES", bucket:"both", isNew:true,
+    from:"Hearing about the migration as a technical project.",
+    to:"Sponsoring it as a business change, with agreed priorities and named owners.",
+    newSkill:"Deciding what comes first, and holding owners to it.",
+    quickWin:"A short pre-read of the turnaround and readiness slides before the first decision." },
   { id:"analyst", name:"Analyst", color:"var(--c-teal-600)", initials:"AN", bucket:"analysis",
     from:"Analysis Workbench, Report Builder, ad hoc segments scoped to one report suite.",
     to:"CJA Workspace with cross-channel Data Views, plus Query Service for SQL-level access to raw event data.",
@@ -4907,7 +4916,7 @@ function renderRoles(){
   });
   document.getElementById('roles-grid').innerHTML = sorted.map(r=>{
     const isMatch = DISC.bucket && (r.bucket===DISC.bucket || r.bucket==='both');
-    const matchTag = '';
+    const matchTag = r.isNew ? '<span class="role-new-badge">New</span>' : '';
     return `
     <div class="role-card ${isMatch?'is-recommended':''}" style="border-left:4px solid ${r.color}">
       ${matchTag}

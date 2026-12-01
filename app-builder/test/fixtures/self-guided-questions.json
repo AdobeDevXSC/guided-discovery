@@ -1218,6 +1218,29 @@
                 "text": "Stand up a dev sandbox on day one so engineering can start schema work without touching production."
               }
             ]
+          },
+          {
+            "id": "sponsor",
+            "label": "Executive Sponsor",
+            "bucket": "both",
+            "fields": [
+              {
+                "label": "Moving from",
+                "text": "Hearing about the migration as a technical project."
+              },
+              {
+                "label": "Moving to",
+                "text": "Sponsoring it as a business change, with agreed priorities and named owners."
+              },
+              {
+                "label": "New skill to build",
+                "text": "Deciding what comes first, and holding owners to it."
+              },
+              {
+                "label": "Quick win",
+                "text": "A short pre-read of the turnaround and readiness slides before the first decision."
+              }
+            ]
           }
         ]
       }
