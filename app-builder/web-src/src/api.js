@@ -156,6 +156,20 @@ export async function fetchLlmLogEntry({ token, org, analysisId }) {
   return call(`${ENDPOINT}?${qs}`, { headers: authHeaders(token, org) });
 }
 
+/** Answers the public API rejected, newest first. */
+export async function fetchAnswerErrors({
+  token, org, assessment, op, limit = 100, skip = 0,
+}) {
+  const qs = new URLSearchParams({ dataset: 'answer-errors', limit: String(limit), skip: String(skip) });
+  if (assessment) qs.set('assessment', assessment);
+  if (op) qs.set('op', op);
+  return call(`${ENDPOINT}?${qs}`, { headers: authHeaders(token, org) });
+}
+
+export async function deleteAnswerError({ token, org, errorId }) {
+  return postAdmin(token, org, { op: 'answer-error-delete', errorId });
+}
+
 export async function deletePrompt({ token, org, promptId }) {
   return postAdmin(token, org, { op: 'prompt-delete', promptId });
 }

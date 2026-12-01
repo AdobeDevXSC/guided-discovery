@@ -8,6 +8,7 @@ const settings = require('../lib/settings')
 const ai = require('../lib/ai')
 const guide = require('../lib/guide')
 const profileQuestions = require('../lib/profile-questions')
+const answerErrors = require('../lib/answer-errors')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -59,6 +60,9 @@ const DATASETS = {
 //        (a wrap-up uses the shared prompt, skill and template as saved now); 409 while running
 //   POST {op:'llm-delete', analysisId} -> { ok, deleted } removes one LLM log entry (wrap-up or admin query), by id only;
 //        409 while it is queued or running. Deleting a wrap-up lets that response be wrapped up again.
+//   GET ?dataset=answer-errors &assessment= &op=start|save|answer &responseId= &limit=1..200 &skip=
+//        -> { ok, total, items } answers the public API rejected (400), newest first; owner names are masked
+//   POST {op:'answer-error-delete', errorId} -> { ok, deleted:1 } removes one, by id only
 //   GET ?dataset=answers-export&assessment=self-guided -> { ok, columns, rows } for the CSV export:
 //        columns = every bank question in page order; rows = { submissionId: latest run's status,
 //        result and answers as text } for every profile with a linked response
@@ -75,6 +79,8 @@ async function main (params) {
   if (params.dataset === 'llm-log') return llmLog(params)
   if (params.op === 'llm-delete') return llmDelete(params)
   if (params.op === 'llm-rerun') return llmRerun(params)
+  if (params.dataset === 'answer-errors') return answerErrorList(params)
+  if (params.op === 'answer-error-delete') return answerErrorDelete(params)
   if (params.dataset === 'settings' || ['settings-save', 'prompt-save', 'prompt-delete', 'skill-save', 'template-save', 'template-preview'].includes(params.op)) return appSettings(params)
   const dataset = params.dataset || 'assessments'
   const ds = DATASETS[dataset]
@@ -345,6 +351,55 @@ async function llmLog (params) {
     })
   } catch (e) {
     console.error('assessments-admin llm-log failed:', e.name, e.httpStatusCode, e.message)
+    return reply(500, { ok: false, error: 'internal error' })
+  }
+}
+
+// Answers the public API rejected (see lib/answer-errors.js), newest first.
+async function answerErrorList (params) {
+  if ((params.__ow_method || 'get').toLowerCase() !== 'get') return reply(405, { ok: false, error: 'method not allowed' })
+  const filter = {}
+  if (params.assessment) filter.assessment = String(params.assessment).slice(0, 64)
+  if (params.op) {
+    if (!answerErrors.OPS.includes(params.op)) return reply(400, { ok: false, error: 'invalid op' })
+    filter.op = params.op
+  }
+  if (params.responseId) {
+    if (!UUID_RE.test(String(params.responseId))) return reply(400, { ok: false, error: 'invalid responseId' })
+    filter.responseId = params.responseId
+  }
+  const limit = Math.min(Math.max(parseInt(params.limit, 10) || 100, 1), 200)
+  const skip = Math.max(parseInt(params.skip, 10) || 0, 0)
+  try {
+    return await withDb(params, async (client) => {
+      const col = client.collection(answerErrors.COLLECTION)
+      await ensureIndexes(col, answerErrors.INDEXES)
+      const total = await col.countDocuments(filter)
+      const docs = total ? await col.find(filter).sort('createdAt', -1).skip(skip).limit(limit).toArray() : []
+      const items = docs.map(({ _id, ...d }) => d)
+      return reply(200, { ok: true, dataset: 'answer-errors', total, count: items.length, items })
+    })
+  } catch (e) {
+    console.error('assessments-admin answer-errors failed:', e.name, e.httpStatusCode, e.message)
+    return reply(500, { ok: false, error: 'internal error' })
+  }
+}
+
+// Deletes one recorded rejection by its explicit errorId. Never by filter.
+//   POST {op:'answer-error-delete', errorId} -> { ok, deleted:1 }
+async function answerErrorDelete (params) {
+  if ((params.__ow_method || 'get').toLowerCase() !== 'post') return reply(405, { ok: false, error: 'method not allowed' })
+  const errorId = String(params.errorId || '')
+  if (!UUID_RE.test(errorId)) return reply(400, { ok: false, error: 'invalid errorId' })
+  try {
+    return await withDb(params, async (client) => {
+      const res = await client.collection(answerErrors.COLLECTION).deleteOne({ errorId })
+      if (!res || !res.deletedCount) return reply(404, { ok: false, error: 'not found' })
+      return reply(200, { ok: true, deleted: 1 })
+    })
+  } catch (e) {
+    if (isNotFound(e)) return reply(404, { ok: false, error: 'not found' })
+    console.error('assessments-admin answer-error-delete failed:', e.name, e.httpStatusCode, e.message)
     return reply(500, { ok: false, error: 'internal error' })
   }
 }

@@ -972,6 +972,35 @@ const adminApi = {
       fetch: fetchPost('assessments-admin', { op: 'ai-send', responseId: '<responseId>' }, ADMIN_FETCH_HEADERS + ', '),
     },
     {
+      id: 'admin-answer-errors',
+      title: 'Rejected answers',
+      method: 'GET / POST',
+      summary: 'Every `400` the Responses API returns for `start`, `save` or `answer` is stored in `answer_errors`, so a page sending a value the server does not accept can be found. Names people typed are masked (`analyst=…`). `GET ?dataset=answer-errors` lists them newest first; `op: "answer-error-delete"` removes one by `errorId`.',
+      fields: [
+        ['assessment', 'string', 'no', 'GET: only this assessment.'],
+        ['op', '"start" | "save" | "answer"', 'no', 'GET: only this request. POST: `"answer-error-delete"`.'],
+        ['responseId', 'uuid', 'no', 'GET: only this response.'],
+        ['limit / skip', 'number', 'no', 'GET: 1 to 200 (default 100) and the offset.'],
+        ['errorId', 'uuid', 'POST', 'The record to delete.'],
+      ],
+      success: {
+        status: 200,
+        body: json({
+          ok: true, dataset: 'answer-errors', total: 1, count: 1,
+          items: [{
+            errorId: '<errorId>', op: 'answer', responseId: '<responseId>', assessment: 'facilitator-led', view: 'executive', errors: [{ field: 'roles.answers.owners', message: 'unknown option sponsor' }], page: 'https://landing.adobe.com/…/facilitator.html', userAgent: 'Mozilla/5.0 …', createdAt: NOW,
+          }],
+        }),
+      },
+      errors: [
+        { status: 200, when: 'answer-error-delete', body: json({ ok: true, deleted: 1 }) },
+        { status: 400, when: 'Bad op, responseId or errorId', body: json({ ok: false, error: 'invalid errorId' }) },
+        { status: 404, when: 'No such errorId', body: json({ ok: false, error: 'not found' }) },
+      ],
+      curl: [curlGet('assessments-admin', 'dataset=answer-errors&assessment=facilitator-led', ADMIN_CURL_HEADERS), '', '# delete one', curlPost('assessments-admin', { op: 'answer-error-delete', errorId: '<errorId>' }, ADMIN_CURL_HEADERS)].join('\n'),
+      fetch: fetchPost('assessments-admin', { op: 'answer-error-delete', errorId: '<errorId>' }, ADMIN_FETCH_HEADERS + ', '),
+    },
+    {
       id: 'admin-delete',
       title: 'Delete records',
       method: 'POST',
