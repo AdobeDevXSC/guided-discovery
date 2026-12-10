@@ -82,7 +82,8 @@ const STALE_MS = 15 * 60 * 1000
 
 const ASSESSMENT_LABELS = {
   'self-guided': 'Adobe Analytics to Customer Journey Analytics self-guided assessment',
-  'facilitator-led': 'Adobe Analytics to Customer Journey Analytics facilitator-led assessment'
+  'facilitator-led': 'Adobe Analytics to Customer Journey Analytics facilitator-led assessment',
+  'aem-sites': 'Adobe Experience Manager Sites modernization assessment'
 }
 const VIEW_LABELS = { executive: 'executive session', practitioner: 'practitioner session' }
 const words = (id) => String(id || '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())

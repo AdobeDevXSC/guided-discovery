@@ -6,6 +6,10 @@ const USERS_COLLECTION = 'cja_users'
 // Which assessment a submission belongs to; more assessments will share this collection.
 const ASSESSMENT_IDS = ['self-guided', 'facilitator-led']
 const DEFAULT_ASSESSMENT = 'self-guided'
+// Assessments still being written: their question bank can be edited in the admin viewer, but
+// nobody can start one until they are added to ASSESSMENT_IDS and given scoring rules.
+const DRAFT_ASSESSMENT_IDS = ['aem-sites']
+const ADMIN_ASSESSMENT_IDS = [...ASSESSMENT_IDS, ...DRAFT_ASSESSMENT_IDS]
 const SCHEMA_VERSION = 1
 const CONSENT_VERSION = '2026-adobe-marketing-v1'
 const STATUSES = ['started', 'in_progress', 'completed']
@@ -112,6 +116,6 @@ const USER_INDEXES = [
 ]
 
 module.exports = {
-  COLLECTION, USERS_COLLECTION, ASSESSMENT_IDS, DEFAULT_ASSESSMENT, SCHEMA_VERSION, CONSENT_VERSION, STATUSES, PROFILE_FIELDS, INDEXES, USER_INDEXES,
+  COLLECTION, USERS_COLLECTION, ASSESSMENT_IDS, DRAFT_ASSESSMENT_IDS, ADMIN_ASSESSMENT_IDS, DEFAULT_ASSESSMENT, SCHEMA_VERSION, CONSENT_VERSION, STATUSES, PROFILE_FIELDS, INDEXES, USER_INDEXES,
   validateProfile, cleanSource, validateSection
 }

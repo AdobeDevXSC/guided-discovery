@@ -11,7 +11,11 @@ const country = (p) => (p.country === 'Other' ? p.countryOther : p.country);
 const profile = (r) => r.profile || {};
 const fullName = (r) => `${profile(r).firstName || ''} ${profile(r).lastName || ''}`.trim() || '—';
 
-const LABELS = { 'self-guided': 'Self-guided assessment', 'facilitator-led': 'Facilitator-led assessment' };
+const LABELS = {
+  'self-guided': 'Self-guided assessment',
+  'facilitator-led': 'Facilitator-led assessment',
+  'aem-sites': 'AEM Sites assessment (draft)',
+};
 
 // The profile's latest linked run (attached by the admin action): started or in progress = in process.
 const isInProgress = (r) => Boolean(r.run && (r.run.status === 'started' || r.run.status === 'in_progress'));
@@ -120,6 +124,14 @@ ASSESSMENTS['facilitator-led'] = {
   label: LABELS['facilitator-led'],
   assessment: 'facilitator-led',
   file: 'facilitator-led-assessment-profiles',
+};
+
+// AEM Sites is a draft: its questions can be edited, but no page collects profiles for it yet.
+ASSESSMENTS['aem-sites'] = {
+  ...ASSESSMENTS['self-guided'],
+  label: LABELS['aem-sites'],
+  assessment: 'aem-sites',
+  file: 'aem-sites-assessment-profiles',
 };
 
 const words = (id) => (id ? String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');

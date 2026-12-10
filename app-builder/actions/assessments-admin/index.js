@@ -97,7 +97,7 @@ async function main (params) {
     filter.status = params.status
   }
   if (params.assessment) {
-    if (!assessments.ASSESSMENT_IDS.includes(params.assessment)) {
+    if (!assessments.ADMIN_ASSESSMENT_IDS.includes(params.assessment)) {
       return reply(400, { ok: false, error: 'invalid assessment' })
     }
     filter.assessment = params.assessment
@@ -445,7 +445,7 @@ async function attachRuns (client, items) {
 // The question bank: list in page order, or create/update one question.
 async function questionBank (params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!assessments.ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
   const method = (params.__ow_method || 'get').toLowerCase()
   try {
     return await withDb(params, async (client) => {
@@ -555,7 +555,7 @@ async function profileAnswers (params) {
 // Answers for the profile list's CSV export: one entry per profile, from its latest linked run.
 async function answersExport (params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!assessments.ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
   try {
     return await withDb(params, async (client) => {
       const bank = await questions.sectionsOf(client, assessment)
