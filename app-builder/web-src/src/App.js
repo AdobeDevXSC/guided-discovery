@@ -10,7 +10,7 @@ import ApiDocs from './ApiDocs';
 import SettingsPage from './SettingsPage';
 import LlmLogPage from './LlmLogPage';
 import AnswerErrorsPage from './AnswerErrorsPage';
-import { ASSESSMENTS, answerColumns } from './datasets';
+import { ASSESSMENTS, ASSESSMENT_GROUPS, answerColumns } from './datasets';
 import { ENV_NAME } from './apiDocsData';
 import './App.css';
 
@@ -297,16 +297,23 @@ export default function App() {
 
       {ASSESSMENT_KEYS.length > 1 && (
         <nav className="tabs no-print" aria-label="Assessment">
-          {ASSESSMENT_KEYS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              className={key === assessment ? 'tab on' : 'tab'}
-              aria-current={key === assessment ? 'page' : undefined}
-              onClick={() => switchAssessment(key)}
-            >
-              {ASSESSMENTS[key].label}
-            </button>
+          {ASSESSMENT_GROUPS.map((group) => (
+            <div key={group.name} className="tab-group" role="group" aria-labelledby={`tab-group-${group.name}`}>
+              <span className="tab-eyebrow" id={`tab-group-${group.name}`}>{group.name}</span>
+              <div className="tab-row">
+                {group.keys.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={key === assessment ? 'tab on' : 'tab'}
+                    aria-current={key === assessment ? 'page' : undefined}
+                    onClick={() => switchAssessment(key)}
+                  >
+                    {ASSESSMENTS[key].tabLabel || ASSESSMENTS[key].label}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
       )}

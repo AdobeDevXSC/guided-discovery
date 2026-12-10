@@ -64,6 +64,8 @@ function ProfileBody({ item, auth }) {
 export const ASSESSMENTS = {
   'self-guided': {
     label: LABELS['self-guided'],
+    group: 'CJA',
+    tabLabel: 'Self-guided assessment',
     dataset: 'assessments',
     assessment: 'self-guided',
     file: 'self-guided-assessment-profiles',
@@ -122,6 +124,7 @@ export const ASSESSMENTS = {
 ASSESSMENTS['facilitator-led'] = {
   ...ASSESSMENTS['self-guided'],
   label: LABELS['facilitator-led'],
+  tabLabel: 'Facilitator-led assessment',
   assessment: 'facilitator-led',
   file: 'facilitator-led-assessment-profiles',
 };
@@ -130,9 +133,19 @@ ASSESSMENTS['facilitator-led'] = {
 ASSESSMENTS['aem-sites'] = {
   ...ASSESSMENTS['self-guided'],
   label: LABELS['aem-sites'],
+  group: 'AEM',
+  tabLabel: 'Facilitator-led assessment',
   assessment: 'aem-sites',
   file: 'aem-sites-assessment-profiles',
 };
+
+// The viewer's tabs, grouped by product (in ASSESSMENTS order) under a small eyebrow label.
+export const ASSESSMENT_GROUPS = Object.entries(ASSESSMENTS).reduce((groups, [key, a]) => {
+  const last = groups[groups.length - 1];
+  if (last && last.name === a.group) last.keys.push(key);
+  else groups.push({ name: a.group, keys: [key] });
+  return groups;
+}, []);
 
 const words = (id) => (id ? String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
