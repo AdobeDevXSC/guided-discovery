@@ -21,7 +21,7 @@
       "title": "Which industry are you in?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "financial-services",
@@ -69,7 +69,7 @@
       "title": "Which Adobe Experience Manager version runs in production today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "experience-manager-6-3-or-older",
@@ -97,7 +97,7 @@
       "title": "How is Experience Manager deployed today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "on-premise",
@@ -125,7 +125,7 @@
       "title": "How many sites and domains run on Experience Manager?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "one-site",
@@ -153,7 +153,7 @@
       "title": "How many locales and languages do those sites serve?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "one-locale",
@@ -181,7 +181,7 @@
       "title": "Is Multi Site Manager (MSM) in use, including live copies, blueprints, and rollout configurations?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-used",
@@ -205,7 +205,7 @@
       "title": "Roughly how large is the repository and content volume?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "under-100-gb",
@@ -254,6 +254,17 @@
       ]
     },
     {
+      "questionId": "q0-9-name",
+      "sourceId": "Q-0.9-name",
+      "section": "estate",
+      "sectionTitle": "Current estate",
+      "title": "Name the owning team or partner",
+      "help": "Optional. For example: Digital Platform team, Partner Co",
+      "type": "text",
+      "required": false,
+      "options": []
+    },
+    {
       "questionId": "q0-10",
       "sourceId": "Q-0.10",
       "section": "estate",
@@ -261,7 +272,7 @@
       "title": "What is prompting this now?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "an-end-of-support-timeline",
@@ -301,7 +312,7 @@
       "title": "Does the hosting platform, or any connected system, need to meet FedRAMP or a comparable framework?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes-fedramp",
@@ -314,6 +325,94 @@
         {
           "key": "no",
           "label": "No"
+        }
+      ]
+    },
+    {
+      "questionId": "flags-0",
+      "sourceId": "flags-0",
+      "section": "estate",
+      "sectionTitle": "Current estate",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q0-1",
+          "label": "Which organization, brands, sites, or business units are in scope?"
+        },
+        {
+          "key": "q0-2",
+          "label": "Which industry are you in?"
+        },
+        {
+          "key": "q0-3",
+          "label": "Which Adobe Experience Manager version runs in production today?"
+        },
+        {
+          "key": "q0-4",
+          "label": "How is Experience Manager deployed today?"
+        },
+        {
+          "key": "q0-5",
+          "label": "How many sites and domains run on Experience Manager?"
+        },
+        {
+          "key": "q0-6",
+          "label": "How many locales and languages do those sites serve?"
+        },
+        {
+          "key": "q0-7",
+          "label": "Is Multi Site Manager (MSM) in use, including live copies, blueprints, and rollout configurations?"
+        },
+        {
+          "key": "q0-8",
+          "label": "Roughly how large is the repository and content volume?"
+        },
+        {
+          "key": "q0-9",
+          "label": "Who owns the Experience Manager estate today?"
+        },
+        {
+          "key": "q0-10",
+          "label": "What is prompting this now?"
+        },
+        {
+          "key": "q0-11",
+          "label": "Does the hosting platform, or any connected system, need to meet FedRAMP or a comparable framework?"
+        }
+      ]
+    },
+    {
+      "questionId": "q1-version",
+      "sourceId": "version",
+      "section": "business-drivers",
+      "sectionTitle": "Business drivers",
+      "title": "Which version of the session ran?",
+      "help": "Records which session version ran (the page's ?version= setting). Set by the page, not asked.",
+      "type": "single",
+      "required": false,
+      "options": [
+        {
+          "key": "neutral",
+          "label": "Neutral"
+        },
+        {
+          "key": "approved-but-stuck",
+          "label": "Approved but stuck"
+        },
+        {
+          "key": "cost-under-pressure",
+          "label": "Cost under pressure"
+        },
+        {
+          "key": "not-sold-yet",
+          "label": "Not sold yet"
+        },
+        {
+          "key": "underused",
+          "label": "Underused"
         }
       ]
     },
@@ -505,7 +604,7 @@
       "title": "What are the biggest pain points with your current platform today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "slow-releases",
@@ -549,7 +648,7 @@
       "title": "What would solving those pain points let you do that you cannot do now?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "launch-campaigns-and-pages-faster",
@@ -589,7 +688,7 @@
       "title": "Which matters most?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "site-performance-and-seo",
@@ -621,7 +720,7 @@
       "title": "Has the current platform made any launches or experiences too slow or too costly to attempt?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -641,7 +740,7 @@
       "title": "What would make this program a clear win for the business?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "hitting-a-firm-launch-date",
@@ -677,7 +776,7 @@
       "title": "Where do your stakeholders expect the biggest gains from moving to the cloud?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "lower-operational-burden",
@@ -709,7 +808,7 @@
       "title": "Beyond licensing, which internal policies, regulations, or approvals would shape how quickly you could adopt AI capabilities in authoring?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "legal-or-privacy-review",
@@ -742,6 +841,62 @@
       ]
     },
     {
+      "questionId": "flags-1",
+      "sourceId": "flags-1",
+      "section": "business-drivers",
+      "sectionTitle": "Business drivers",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q1-v1",
+          "label": "If the value is clear but you haven't moved yet, what's holding it back?"
+        },
+        {
+          "key": "q1-v2",
+          "label": "If the platform isn't the issue, what's putting the spend under pressure?"
+        },
+        {
+          "key": "q1-v3",
+          "label": "What's holding back the case for modernizing?"
+        },
+        {
+          "key": "q1-v4",
+          "label": "Where are you getting the least out of what you already have?"
+        },
+        {
+          "key": "q1-1",
+          "label": "What are the biggest pain points with your current platform today?"
+        },
+        {
+          "key": "q1-2",
+          "label": "What would solving those pain points let you do that you cannot do now?"
+        },
+        {
+          "key": "q1-3",
+          "label": "Which matters most?"
+        },
+        {
+          "key": "q1-4",
+          "label": "Has the current platform made any launches or experiences too slow or too costly to attempt?"
+        },
+        {
+          "key": "q1-5",
+          "label": "What would make this program a clear win for the business?"
+        },
+        {
+          "key": "q1-6",
+          "label": "Where do your stakeholders expect the biggest gains from moving to the cloud?"
+        },
+        {
+          "key": "q1-7",
+          "label": "Beyond licensing, which internal policies, regulations, or approvals would shape how quickly you could adopt AI capabilities in authoring?"
+        }
+      ]
+    },
+    {
       "questionId": "q2-1",
       "sourceId": "Q-2.1",
       "section": "current-platform",
@@ -749,7 +904,7 @@
       "title": "How customized is your current Adobe Experience Manager implementation?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "mostly-out-of-the-box",
@@ -773,7 +928,7 @@
       "title": "How much custom code do you maintain?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "a-little",
@@ -797,7 +952,7 @@
       "title": "Are your templates static or editable?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "mostly-static",
@@ -821,7 +976,7 @@
       "title": "Do authors work in the classic UI or the touch-enabled UI?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "mostly-classic-ui",
@@ -845,7 +1000,7 @@
       "title": "Do you mostly use foundation components or core components?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "mostly-foundation-components",
@@ -869,7 +1024,7 @@
       "title": "How is deployment handled today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "manual-package-installs",
@@ -897,7 +1052,7 @@
       "title": "How long does a release take from commit to production?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "under-a-day",
@@ -925,7 +1080,7 @@
       "title": "How many separate teams or vendors work in your AEM environment?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "one-team",
@@ -949,7 +1104,7 @@
       "title": "Does each team or vendor maintain its own code base? Experience Manager as a Cloud Service generally expects one consolidated Maven code base, so merging several projects can affect team autonomy and needs planning.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -969,7 +1124,7 @@
       "title": "Where does the platform hurt today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "performance",
@@ -1005,7 +1160,7 @@
       "title": "How current is your Experience Manager version?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "current-version",
@@ -1033,7 +1188,7 @@
       "title": "How painful has upgrading been historically?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "smooth",
@@ -1061,7 +1216,7 @@
       "title": "Are there known security, patching, or compliance gaps tied to the current deployment?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "delayed-security-patching",
@@ -1082,6 +1237,70 @@
       ]
     },
     {
+      "questionId": "flags-2",
+      "sourceId": "flags-2",
+      "section": "current-platform",
+      "sectionTitle": "Current platform",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q2-1",
+          "label": "How customized is your current Adobe Experience Manager implementation?"
+        },
+        {
+          "key": "q2-2",
+          "label": "How much custom code do you maintain?"
+        },
+        {
+          "key": "q2-3",
+          "label": "Are your templates static or editable?"
+        },
+        {
+          "key": "q2-4",
+          "label": "Do authors work in the classic UI or the touch-enabled UI?"
+        },
+        {
+          "key": "q2-5",
+          "label": "Do you mostly use foundation components or core components?"
+        },
+        {
+          "key": "q2-6",
+          "label": "How is deployment handled today?"
+        },
+        {
+          "key": "q2-7",
+          "label": "How long does a release take from commit to production?"
+        },
+        {
+          "key": "q2-8",
+          "label": "How many separate teams or vendors work in your AEM environment?"
+        },
+        {
+          "key": "q2-9",
+          "label": "Does each team or vendor maintain its own code base? Experience Manager as a Cloud Service generally expects one consolidated Maven code base, so merging several projects can affect team autonomy and…"
+        },
+        {
+          "key": "q2-10",
+          "label": "Where does the platform hurt today?"
+        },
+        {
+          "key": "q2-11",
+          "label": "How current is your Experience Manager version?"
+        },
+        {
+          "key": "q2-12",
+          "label": "How painful has upgrading been historically?"
+        },
+        {
+          "key": "q2-13",
+          "label": "Are there known security, patching, or compliance gaps tied to the current deployment?"
+        }
+      ]
+    },
+    {
       "questionId": "q3-1",
       "sourceId": "Q-3.1",
       "section": "cloud-readiness",
@@ -1089,7 +1308,7 @@
       "title": "Have you run Best Practices Analyzer (BPA) on your current implementation? It’s worth running whatever the target.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-run-yet",
@@ -1117,7 +1336,7 @@
       "title": "Is code separated into mutable and immutable content today, or is customization mixed into read-only areas such as apps and libs?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "cleanly-separated",
@@ -1141,7 +1360,7 @@
       "title": "Which of these cloud-incompatible patterns exist today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "custom-run-modes",
@@ -1173,7 +1392,7 @@
       "title": "How heavily do you use custom workflows (for example custom workflow steps)? Workflows have changed significantly in Experience Manager as a Cloud Service.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-used",
@@ -1197,7 +1416,7 @@
       "title": "How heavily do you use digital asset management (DAM) APIs and custom asset processing? These have also changed significantly in Experience Manager as a Cloud Service.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-used",
@@ -1221,7 +1440,7 @@
       "title": "How many custom Oak index definitions exist?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "none",
@@ -1245,7 +1464,7 @@
       "title": "How healthy are those Oak indexes?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "reviewed-and-documented",
@@ -1269,7 +1488,7 @@
       "title": "What does the Dispatcher and content delivery network (CDN) configuration look like today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "standard-and-close-to-the-archetype",
@@ -1293,7 +1512,7 @@
       "title": "Is the project structured to the current cloud archetype, or is it a legacy Maven structure?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "current-cloud-archetype",
@@ -1317,7 +1536,7 @@
       "title": "How are users, groups, and permissions structured today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "simple-and-documented",
@@ -1341,7 +1560,7 @@
       "title": "Experience Manager as a Cloud Service builds access control lists (ACLs) at runtime through Repo Init. Is the permission structure ready to be codified up front?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes-it-is-understood-and-ready",
@@ -1365,7 +1584,7 @@
       "title": "How confident is the team in the code base?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "well-understood-and-documented",
@@ -1382,6 +1601,66 @@
       ]
     },
     {
+      "questionId": "flags-3",
+      "sourceId": "flags-3",
+      "section": "cloud-readiness",
+      "sectionTitle": "Cloud readiness",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q3-1",
+          "label": "Have you run Best Practices Analyzer (BPA) on your current implementation? It’s worth running whatever the target."
+        },
+        {
+          "key": "q3-2",
+          "label": "Is code separated into mutable and immutable content today, or is customization mixed into read-only areas such as apps and libs?"
+        },
+        {
+          "key": "q3-3",
+          "label": "Which of these cloud-incompatible patterns exist today?"
+        },
+        {
+          "key": "q3-4",
+          "label": "How heavily do you use custom workflows (for example custom workflow steps)? Workflows have changed significantly in Experience Manager as a Cloud Service."
+        },
+        {
+          "key": "q3-5",
+          "label": "How heavily do you use digital asset management (DAM) APIs and custom asset processing? These have also changed significantly in Experience Manager as a Cloud Service."
+        },
+        {
+          "key": "q3-6",
+          "label": "How many custom Oak index definitions exist?"
+        },
+        {
+          "key": "q3-7",
+          "label": "How healthy are those Oak indexes?"
+        },
+        {
+          "key": "q3-8",
+          "label": "What does the Dispatcher and content delivery network (CDN) configuration look like today?"
+        },
+        {
+          "key": "q3-9",
+          "label": "Is the project structured to the current cloud archetype, or is it a legacy Maven structure?"
+        },
+        {
+          "key": "q3-10",
+          "label": "How are users, groups, and permissions structured today?"
+        },
+        {
+          "key": "q3-11",
+          "label": "Experience Manager as a Cloud Service builds access control lists (ACLs) at runtime through Repo Init. Is the permission structure ready to be codified up front?"
+        },
+        {
+          "key": "q3-12",
+          "label": "How confident is the team in the code base?"
+        }
+      ]
+    },
+    {
       "questionId": "q4-1",
       "sourceId": "Q-4.1",
       "section": "content-authoring",
@@ -1389,7 +1668,7 @@
       "title": "Where does content start before it reaches an author?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "a-word-or-google-document",
@@ -1421,7 +1700,7 @@
       "title": "How efficient is the authoring experience today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "very-inefficient",
@@ -1453,7 +1732,7 @@
       "title": "Which of these do you use today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "content-fragments",
@@ -1481,7 +1760,7 @@
       "title": "How asset-heavy is your content?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "light",
@@ -1505,7 +1784,7 @@
       "title": "Are large volumes of assets slowing down authoring or system performance today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -1525,7 +1804,7 @@
       "title": "How are localization and translation handled today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "manual-copy-and-edit",
@@ -1557,7 +1836,7 @@
       "title": "How are launches and multi-site management handled?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "experience-manager-launches",
@@ -1585,7 +1864,7 @@
       "title": "How much content needs to move?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "a-small-amount",
@@ -1609,7 +1888,7 @@
       "title": "How much of that content is stale and could be retired rather than migrated?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "very-little",
@@ -1633,7 +1912,7 @@
       "title": "Where do authors lose the most time today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "creating-pages",
@@ -1662,6 +1941,58 @@
       ]
     },
     {
+      "questionId": "flags-4",
+      "sourceId": "flags-4",
+      "section": "content-authoring",
+      "sectionTitle": "Content and authoring",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q4-1",
+          "label": "Where does content start before it reaches an author?"
+        },
+        {
+          "key": "q4-2",
+          "label": "How efficient is the authoring experience today?"
+        },
+        {
+          "key": "q4-3",
+          "label": "Which of these do you use today?"
+        },
+        {
+          "key": "q4-4",
+          "label": "How asset-heavy is your content?"
+        },
+        {
+          "key": "q4-5",
+          "label": "Are large volumes of assets slowing down authoring or system performance today?"
+        },
+        {
+          "key": "q4-6",
+          "label": "How are localization and translation handled today?"
+        },
+        {
+          "key": "q4-7",
+          "label": "How are launches and multi-site management handled?"
+        },
+        {
+          "key": "q4-8",
+          "label": "How much content needs to move?"
+        },
+        {
+          "key": "q4-9",
+          "label": "How much of that content is stale and could be retired rather than migrated?"
+        },
+        {
+          "key": "q4-10",
+          "label": "Where do authors lose the most time today?"
+        }
+      ]
+    },
+    {
       "questionId": "q5-1",
       "sourceId": "Q-5.1",
       "section": "performance-delivery",
@@ -1669,7 +2000,7 @@
       "title": "How does your site perform today on Core Web Vitals and page speed?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "passing-on-most-pages",
@@ -1697,7 +2028,7 @@
       "title": "How much does site performance affect SEO and conversion today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-at-all",
@@ -1729,7 +2060,7 @@
       "title": "Is site performance a known business problem, for example, in bounce rate, conversion, or search ranking?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -1749,7 +2080,7 @@
       "title": "How are caching and delivery handled today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "dispatcher",
@@ -1777,7 +2108,7 @@
       "title": "Where are the delivery bottlenecks today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "cache-misses",
@@ -1809,7 +2140,7 @@
       "title": "Do you have visibility into real user performance today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "real-user-monitoring",
@@ -1833,7 +2164,7 @@
       "title": "Do you check how your pages appear to search crawlers and AI-driven search today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "regularly",
@@ -1857,7 +2188,7 @@
       "title": "Is any page content loaded by third-party scripts after the page renders?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -1870,6 +2201,50 @@
       ]
     },
     {
+      "questionId": "flags-5",
+      "sourceId": "flags-5",
+      "section": "performance-delivery",
+      "sectionTitle": "Performance and delivery",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q5-1",
+          "label": "How does your site perform today on Core Web Vitals and page speed?"
+        },
+        {
+          "key": "q5-2",
+          "label": "How much does site performance affect SEO and conversion today?"
+        },
+        {
+          "key": "q5-3",
+          "label": "Is site performance a known business problem, for example, in bounce rate, conversion, or search ranking?"
+        },
+        {
+          "key": "q5-4",
+          "label": "How are caching and delivery handled today?"
+        },
+        {
+          "key": "q5-5",
+          "label": "Where are the delivery bottlenecks today?"
+        },
+        {
+          "key": "q5-6",
+          "label": "Do you have visibility into real user performance today?"
+        },
+        {
+          "key": "q5-7",
+          "label": "Do you check how your pages appear to search crawlers and AI-driven search today?"
+        },
+        {
+          "key": "q5-8",
+          "label": "Is any page content loaded by third-party scripts after the page renders?"
+        }
+      ]
+    },
+    {
       "questionId": "q6-1",
       "sourceId": "Q-6.1",
       "section": "edge-delivery",
@@ -1877,7 +2252,7 @@
       "title": "How valuable would faster publishing and page performance be, compared with your current publish-and-cache cycle?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-valuable",
@@ -1909,7 +2284,7 @@
       "title": "Which authoring model fits your teams better: document-based authoring in Word or Google Docs for non-technical authors, or the Universal Editor for in-context editing?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "document-based-authoring",
@@ -1933,7 +2308,7 @@
       "title": "Is your front end a candidate for a plain-JavaScript rebuild for maximum performance?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes-it-is-a-good-candidate",
@@ -1957,7 +2332,7 @@
       "title": "Would you adopt a GitHub-based deploy model and real user monitoring as part of this?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -1977,7 +2352,7 @@
       "title": "Where would Edge Delivery Services fit first?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "a-new-or-high-traffic-marketing-site",
@@ -2005,7 +2380,7 @@
       "title": "Are you looking to simplify your code base and reduce the amount of custom code your team maintains?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2025,7 +2400,7 @@
       "title": "How much weight does the business put on Lighthouse and page-speed scores compared with other priorities?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "no-weight",
@@ -2057,7 +2432,7 @@
       "title": "Do you have heavy back-end processing today, for example, Java services that prepare or merge data before a page renders? Moving that work to the front end is a significant, higher-risk change.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2077,7 +2452,7 @@
       "title": "Is any page content sourced from third-party scripts or APIs and loaded in the browser after the page renders? Content added client-side can be invisible to search crawlers.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2097,7 +2472,7 @@
       "title": "Could a combined model work, with the digital asset management (DAM) and content fragments staying on Experience Manager as a Cloud Service while Edge Delivery Services renders the pages?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes-it-could-work",
@@ -2125,7 +2500,7 @@
       "title": "Which direction do you lean today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "experience-manager-as-a-cloud-service",
@@ -2142,6 +2517,62 @@
       ]
     },
     {
+      "questionId": "flags-6",
+      "sourceId": "flags-6",
+      "section": "edge-delivery",
+      "sectionTitle": "Edge Delivery Services fit",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q6-1",
+          "label": "How valuable would faster publishing and page performance be, compared with your current publish-and-cache cycle?"
+        },
+        {
+          "key": "q6-2",
+          "label": "Which authoring model fits your teams better: document-based authoring in Word or Google Docs for non-technical authors, or the Universal Editor for in-context editing?"
+        },
+        {
+          "key": "q6-3",
+          "label": "Is your front end a candidate for a plain-JavaScript rebuild for maximum performance?"
+        },
+        {
+          "key": "q6-4",
+          "label": "Would you adopt a GitHub-based deploy model and real user monitoring as part of this?"
+        },
+        {
+          "key": "q6-5",
+          "label": "Where would Edge Delivery Services fit first?"
+        },
+        {
+          "key": "q6-6",
+          "label": "Are you looking to simplify your code base and reduce the amount of custom code your team maintains?"
+        },
+        {
+          "key": "q6-7",
+          "label": "How much weight does the business put on Lighthouse and page-speed scores compared with other priorities?"
+        },
+        {
+          "key": "q6-8",
+          "label": "Do you have heavy back-end processing today, for example, Java services that prepare or merge data before a page renders? Moving that work to the front end is a significant, higher-risk change."
+        },
+        {
+          "key": "q6-9",
+          "label": "Is any page content sourced from third-party scripts or APIs and loaded in the browser after the page renders? Content added client-side can be invisible to search crawlers."
+        },
+        {
+          "key": "q6-10",
+          "label": "Could a combined model work, with the digital asset management (DAM) and content fragments staying on Experience Manager as a Cloud Service while Edge Delivery Services renders the pages?"
+        },
+        {
+          "key": "q6-11",
+          "label": "Which direction do you lean today?"
+        }
+      ]
+    },
+    {
       "questionId": "q7-1",
       "sourceId": "Q-7.1",
       "section": "integrations-compliance",
@@ -2149,7 +2580,7 @@
       "title": "What systems does Adobe Experience Manager integrate with today?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "analytics",
@@ -2193,7 +2624,7 @@
       "title": "Which integrations are business-critical and must work from day one?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "analytics",
@@ -2237,7 +2668,7 @@
       "title": "Which other Adobe Experience Cloud applications are in use or planned?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "adobe-analytics",
@@ -2281,7 +2712,7 @@
       "title": "How joined-up are those Adobe applications today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-connected",
@@ -2313,7 +2744,7 @@
       "title": "How central are Adobe Target and personalization to your roadmap? Experience Manager as a Cloud Service sits in the cloud alongside Target and Adobe Journey Optimizer, which can simplify those connections.",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "not-central",
@@ -2345,7 +2776,7 @@
       "title": "Are there custom integrations or middleware that will need rework for the cloud model?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "none",
@@ -2369,7 +2800,7 @@
       "title": "Does your security or procurement team require the hosting platform itself to hold a formal authorization, for example, FedRAMP or equivalent?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2389,7 +2820,7 @@
       "title": "Has a cloud security architecture review been completed?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2417,7 +2848,7 @@
       "title": "Which connected Adobe applications fall inside that same compliance boundary?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "analytics",
@@ -2442,6 +2873,54 @@
         {
           "key": "none",
           "label": "None"
+        }
+      ]
+    },
+    {
+      "questionId": "flags-7",
+      "sourceId": "flags-7",
+      "section": "integrations-compliance",
+      "sectionTitle": "Integrations and compliance",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q7-1",
+          "label": "What systems does Adobe Experience Manager integrate with today?"
+        },
+        {
+          "key": "q7-2",
+          "label": "Which integrations are business-critical and must work from day one?"
+        },
+        {
+          "key": "q7-3",
+          "label": "Which other Adobe Experience Cloud applications are in use or planned?"
+        },
+        {
+          "key": "q7-4",
+          "label": "How joined-up are those Adobe applications today?"
+        },
+        {
+          "key": "q7-5",
+          "label": "How central are Adobe Target and personalization to your roadmap? Experience Manager as a Cloud Service sits in the cloud alongside Target and Adobe Journey Optimizer, which can simplify those connec…"
+        },
+        {
+          "key": "q7-6",
+          "label": "Are there custom integrations or middleware that will need rework for the cloud model?"
+        },
+        {
+          "key": "q7-7",
+          "label": "Does your security or procurement team require the hosting platform itself to hold a formal authorization, for example, FedRAMP or equivalent?"
+        },
+        {
+          "key": "q7-8",
+          "label": "Has a cloud security architecture review been completed?"
+        },
+        {
+          "key": "q7-9",
+          "label": "Which connected Adobe applications fall inside that same compliance boundary?"
         }
       ]
     },
@@ -2474,6 +2953,17 @@
       ]
     },
     {
+      "questionId": "q8-1-name",
+      "sourceId": "Q-8.1-name",
+      "section": "team-operations",
+      "sectionTitle": "Team and operations",
+      "title": "Name the team or partner",
+      "help": "Optional. For example: Platform Engineering, Partner Co",
+      "type": "text",
+      "required": false,
+      "options": []
+    },
+    {
       "questionId": "q8-2",
       "sourceId": "Q-8.2",
       "section": "team-operations",
@@ -2481,7 +2971,7 @@
       "title": "How large is the Experience Manager development team?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "fewer-than-5-people",
@@ -2505,7 +2995,7 @@
       "title": "Which skills does the team have in depth?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "experience-manager-java-development",
@@ -2537,7 +3027,7 @@
       "title": "How strong are the team's DevOps and cloud skills?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "strong",
@@ -2561,7 +3051,7 @@
       "title": "What is your current CI/CD and release process?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "mostly-manual",
@@ -2585,7 +3075,7 @@
       "title": "Is the team ready for mandatory Cloud Manager pipelines and code quality gates?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2605,7 +3095,7 @@
       "title": "Would granular Cloud Manager pipelines (for example, dispatcher-only, front-end-only, or CDN-only builds) help you release more efficiently?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2625,7 +3115,7 @@
       "title": "How often do you release today?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "daily-or-more-often",
@@ -2657,7 +3147,7 @@
       "title": "How often would you want to release?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "daily-or-more-often",
@@ -2689,7 +3179,7 @@
       "title": "Is build or deployment downtime a problem for your teams?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2709,7 +3199,7 @@
       "title": "What internal capacity exists for the migration?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "mostly-internal",
@@ -2730,6 +3220,62 @@
       ]
     },
     {
+      "questionId": "flags-8",
+      "sourceId": "flags-8",
+      "section": "team-operations",
+      "sectionTitle": "Team and operations",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q8-1",
+          "label": "Who develops and operates Adobe Experience Manager today?"
+        },
+        {
+          "key": "q8-2",
+          "label": "How large is the Experience Manager development team?"
+        },
+        {
+          "key": "q8-3",
+          "label": "Which skills does the team have in depth?"
+        },
+        {
+          "key": "q8-4",
+          "label": "How strong are the team's DevOps and cloud skills?"
+        },
+        {
+          "key": "q8-5",
+          "label": "What is your current CI/CD and release process?"
+        },
+        {
+          "key": "q8-6",
+          "label": "Is the team ready for mandatory Cloud Manager pipelines and code quality gates?"
+        },
+        {
+          "key": "q8-7",
+          "label": "Would granular Cloud Manager pipelines (for example, dispatcher-only, front-end-only, or CDN-only builds) help you release more efficiently?"
+        },
+        {
+          "key": "q8-8",
+          "label": "How often do you release today?"
+        },
+        {
+          "key": "q8-9",
+          "label": "How often would you want to release?"
+        },
+        {
+          "key": "q8-10",
+          "label": "Is build or deployment downtime a problem for your teams?"
+        },
+        {
+          "key": "q8-11",
+          "label": "What internal capacity exists for the migration?"
+        }
+      ]
+    },
+    {
       "questionId": "q9-1",
       "sourceId": "Q-9.1",
       "section": "migration-approach",
@@ -2737,7 +3283,7 @@
       "title": "What deadline, if any, is driving the timeline?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "end-of-support",
@@ -2765,7 +3311,7 @@
       "title": "Would you prefer a phased approach or a single cutover?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "phased-site-by-site",
@@ -2789,7 +3335,7 @@
       "title": "Which sites are the safest first candidates?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "low-traffic-or-microsites",
@@ -2817,7 +3363,7 @@
       "title": "Which sites are too critical to move early?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "the-main-revenue-site",
@@ -2849,7 +3395,7 @@
       "title": "Are you open to AI-assisted code migration to accelerate refactoring, alongside expert review?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "yes",
@@ -2869,7 +3415,7 @@
       "title": "How will you run user acceptance testing before decommissioning the old environment?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "a-dedicated-test-team",
@@ -2897,7 +3443,7 @@
       "title": "How will you validate parity before cutover?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "visual-comparison",
@@ -2929,7 +3475,7 @@
       "title": "What does “done” look like for phase one?",
       "help": "",
       "type": "multiple",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "a-pilot-site-live",
@@ -2961,7 +3507,7 @@
       "title": "How soon do you want phase one live?",
       "help": "",
       "type": "single",
-      "required": true,
+      "required": false,
       "options": [
         {
           "key": "within-a-quarter",
@@ -2978,6 +3524,54 @@
         {
           "key": "no-set-date",
           "label": "No set date"
+        }
+      ]
+    },
+    {
+      "questionId": "flags-9",
+      "sourceId": "flags-9",
+      "section": "migration-approach",
+      "sectionTitle": "Migration approach and timeline",
+      "title": "Questions flagged as needing another owner",
+      "help": "The questions in this section the facilitator flagged for another owner to answer.",
+      "type": "multiple",
+      "required": false,
+      "options": [
+        {
+          "key": "q9-1",
+          "label": "What deadline, if any, is driving the timeline?"
+        },
+        {
+          "key": "q9-2",
+          "label": "Would you prefer a phased approach or a single cutover?"
+        },
+        {
+          "key": "q9-3",
+          "label": "Which sites are the safest first candidates?"
+        },
+        {
+          "key": "q9-4",
+          "label": "Which sites are too critical to move early?"
+        },
+        {
+          "key": "q9-5",
+          "label": "Are you open to AI-assisted code migration to accelerate refactoring, alongside expert review?"
+        },
+        {
+          "key": "q9-6",
+          "label": "How will you run user acceptance testing before decommissioning the old environment?"
+        },
+        {
+          "key": "q9-7",
+          "label": "How will you validate parity before cutover?"
+        },
+        {
+          "key": "q9-8",
+          "label": "What does “done” look like for phase one?"
+        },
+        {
+          "key": "q9-9",
+          "label": "How soon do you want phase one live?"
         }
       ]
     }

@@ -4,11 +4,11 @@ const COLLECTION = 'cja_assessments'
 // one document per person ({ userId, email }), so repeat submissions share a stable userId
 const USERS_COLLECTION = 'cja_users'
 // Which assessment a submission belongs to; more assessments will share this collection.
-const ASSESSMENT_IDS = ['self-guided', 'facilitator-led']
+const ASSESSMENT_IDS = ['self-guided', 'facilitator-led', 'aem-sites']
 const DEFAULT_ASSESSMENT = 'self-guided'
 // Assessments still being written: their question bank can be edited in the admin viewer, but
 // nobody can start one until they are added to ASSESSMENT_IDS and given scoring rules.
-const DRAFT_ASSESSMENT_IDS = ['aem-sites']
+const DRAFT_ASSESSMENT_IDS = []
 const ADMIN_ASSESSMENT_IDS = [...ASSESSMENT_IDS, ...DRAFT_ASSESSMENT_IDS]
 const SCHEMA_VERSION = 1
 const CONSENT_VERSION = '2026-adobe-marketing-v1'

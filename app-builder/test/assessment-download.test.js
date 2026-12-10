@@ -14,7 +14,8 @@ describe('assessment download action', () => {
 
   test.each([
     ['self-guided', 'self-guided.html', 'aa-to-cja-self-guided.html'],
-    ['facilitator', 'facilitator.html', 'aa-to-cja-facilitator.html']
+    ['facilitator', 'facilitator.html', 'aa-to-cja-facilitator.html'],
+    ['aem-facilitator', 'aem-facilitator.html', 'aem-sites-facilitator.html']
   ])('serves the %s form as an environment-specific attachment', async (form, file, name) => {
     process.env.__OW_NAMESPACE = '20409-157ochretakin'
     global.fetch = jest.fn().mockResolvedValue({

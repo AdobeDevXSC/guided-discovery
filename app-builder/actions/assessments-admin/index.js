@@ -44,12 +44,18 @@ const DATASETS = {
 //   GET ?dataset=profile-answers&submissionId=... -> { ok, submission, runs } the initial form (profile,
 //        consent, source; null if the profile is gone) and every response linked to that profile,
 //        each laid out against the whole question bank (answered or not), newest first
-//   GET ?dataset=settings -> { ok, ai: {provider, hasKey, keyHint, updatedAt, updatedBy}, prompts }
-//        the API key is never returned, only whether one is saved and its last 4 characters
+//   GET ?dataset=settings &assessment= -> { ok, ai: {provider, hasKey, keyHint, updatedAt, updatedBy}, prompts,
+//        assessment, skill, template, inUse: { skill, template } }
+//        the API key is never returned, only whether one is saved and its last 4 characters.
+//        skill/template are the ones saved for `assessment` (key 'skill:<id>'), or without it the shared CJA ones
+//        (key 'skill'); inUse names the keys a wrap-up of that assessment uses now (CJA assessments fall back to
+//        the shared ones, others never do), null when none. An assessment not in ADMIN_ASSESSMENT_IDS -> 400
 //   POST {op:'settings-save', ai:{apiKey} | {clearKey:true}, editor?} -> { ok, ai }
 //        stores the key encrypted with the public key; this action cannot decrypt it
-//   POST {op:'skill-save', skill:{name, text}, editor?} -> { ok, skill } the wrap-up skill (system prompt for
-//        the guide generated when a user finishes the assessment); GET settings returns it as `skill`
+//   POST {op:'skill-save', assessment?, skill:{name, text, files?}, editor?} -> { ok, assessment, skill } the wrap-up
+//        skill (system prompt for the guide generated when a user finishes the assessment); GET settings returns it
+//   POST {op:'template-save', assessment?, template:{text} | clear:true, editor?} -> { ok, assessment, template }
+//   POST {op:'template-preview', template:{text}} -> { ok, html, fields } fills it with placeholder text
 //   GET ?dataset=llm-log &status= &trigger=manual|wrapup &limit= &skip= -> { ok, total, items } every LLM query,
 //        newest first, without the long input/output; &analysisId=... -> { ok, entry } one in full
 //   GET ?dataset=ai-analyses&responseId=... -> { ok, analyses } AI replies for one response, newest first
@@ -150,8 +156,8 @@ async function aiAnalyses (params) {
       if (response.status !== 'completed') return reply(400, { ok: false, error: 'only completed assessments can be sent to AI' })
       const saved = await findOneOrNull(client.collection(settings.SETTINGS_COLLECTION), { key: settings.AI_KEY })
       if (!settings.hasKey(saved)) return reply(400, { ok: false, error: 'no API key is saved; add one on the Settings page' })
-      const configuration = await guide.loadConfiguration(client)
-      if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: 'no wrap-up skill is configured' })
+      const configuration = await guide.loadConfiguration(client, response.assessment)
+      if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: `no wrap-up skill is configured for ${response.assessment || 'this assessment'}` })
       const pending = (await col.find({ responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray())
         .map((d) => ai.publicAnalysis(d)).filter((d) => d.status !== 'failed')
       if (pending.length) return reply(409, { ok: false, error: 'an analysis of this assessment is already running' })
@@ -224,8 +230,8 @@ async function llmRerun (params) {
       let promptName = old.promptName
       let promptText = old.promptText
       if (old.trigger === 'wrapup') {
-        const configuration = await guide.loadConfiguration(client)
-        if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: 'no wrap-up skill is configured' })
+        const configuration = await guide.loadConfiguration(client, old.assessment)
+        if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: `no wrap-up skill is configured for ${old.assessment || 'this assessment'}` })
         systemText = settings.skillSystemText(configuration.skill) +
           (configuration.template && configuration.template.text ? require('../lib/template').outputInstructions(configuration.template.text) : '')
         skillName = configuration.skill.name || ''
@@ -610,6 +616,11 @@ async function answersExport (params) {
 // Settings page: the AI service's API key (stored encrypted, write-only) and the stored prompts.
 async function appSettings (params) {
   const method = (params.__ow_method || 'get').toLowerCase()
+  // the wrap-up skill and template are per assessment; without one, the shared (CJA) documents
+  const assessment = params.assessment ? String(params.assessment) : ''
+  if (assessment && !assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  const skillKey = settings.settingKey(settings.SKILL_KEY, assessment)
+  const templateKey = settings.settingKey(settings.TEMPLATE_KEY, assessment)
   try {
     return await withDb(params, async (client) => {
       const store = client.collection(settings.SETTINGS_COLLECTION)
@@ -623,9 +634,19 @@ async function appSettings (params) {
         const ai = await findOneOrNull(store, { key: settings.AI_KEY })
         const list = await prompts.find({}).limit(500).toArray()
         list.sort(guide.comparePrompts)
-        const skill = await findOneOrNull(store, { key: settings.SKILL_KEY })
-        const template = await findOneOrNull(store, { key: settings.TEMPLATE_KEY })
-        return reply(200, { ok: true, ai: settings.publicAi(ai), prompts: list.map(settings.publicPrompt), skill: settings.publicSkill(skill), template: settings.publicTemplate(template) })
+        const skill = await findOneOrNull(store, { key: skillKey })
+        const template = await findOneOrNull(store, { key: templateKey })
+        // which documents a wrap-up of this assessment uses now (its own, the shared one, or none)
+        const inUse = async (base) => { const d = await guide.findSetting(store, base, assessment); return d ? d.key : null }
+        return reply(200, {
+          ok: true,
+          ai: settings.publicAi(ai),
+          prompts: list.map(settings.publicPrompt),
+          assessment: assessment || null,
+          skill: settings.publicSkill(skill),
+          template: settings.publicTemplate(template),
+          inUse: { skill: await inUse(settings.SKILL_KEY), template: await inUse(settings.TEMPLATE_KEY) }
+        })
       }
       if (method !== 'post') return reply(405, { ok: false, error: 'method not allowed' })
 
@@ -642,28 +663,28 @@ async function appSettings (params) {
 
       if (params.op === 'template-save') {
         if (params.clear === true) {
-          await store.deleteOne({ key: settings.TEMPLATE_KEY })
-          return reply(200, { ok: true, template: null })
+          await store.deleteOne({ key: templateKey })
+          return reply(200, { ok: true, assessment: assessment || null, template: null })
         }
         const { text, errors } = settings.validateTemplate(params.template)
         if (Object.keys(errors).length) return reply(400, { ok: false, errors })
-        const existing = await findOneOrNull(store, { key: settings.TEMPLATE_KEY })
+        const existing = await findOneOrNull(store, { key: templateKey })
         const fields = { text, updatedAt: now, updatedBy: editor }
-        if (existing) await store.updateOne({ key: settings.TEMPLATE_KEY }, { $set: fields })
-        else await store.insertOne({ key: settings.TEMPLATE_KEY, ...fields, createdAt: now })
-        console.log('assessments-admin saved the wrap-up template,', text.length, 'characters')
-        return reply(200, { ok: true, template: settings.publicTemplate(await findOneOrNull(store, { key: settings.TEMPLATE_KEY })) })
+        if (existing) await store.updateOne({ key: templateKey }, { $set: fields })
+        else await store.insertOne({ key: templateKey, ...fields, createdAt: now })
+        console.log('assessments-admin saved the wrap-up template', templateKey + ',', text.length, 'characters')
+        return reply(200, { ok: true, assessment: assessment || null, template: settings.publicTemplate(await findOneOrNull(store, { key: templateKey })) })
       }
 
       if (params.op === 'skill-save') {
         const { name, text, files, errors } = settings.validateSkill(params.skill)
         if (Object.keys(errors).length) return reply(400, { ok: false, errors })
-        const existing = await findOneOrNull(store, { key: settings.SKILL_KEY })
+        const existing = await findOneOrNull(store, { key: skillKey })
         const fields = { name, text, files, updatedAt: now, updatedBy: editor }
-        if (existing) await store.updateOne({ key: settings.SKILL_KEY }, { $set: fields })
-        else await store.insertOne({ key: settings.SKILL_KEY, ...fields, createdAt: now })
-        console.log('assessments-admin saved the wrap-up skill', name)
-        return reply(200, { ok: true, skill: settings.publicSkill(await findOneOrNull(store, { key: settings.SKILL_KEY })) })
+        if (existing) await store.updateOne({ key: skillKey }, { $set: fields })
+        else await store.insertOne({ key: skillKey, ...fields, createdAt: now })
+        console.log('assessments-admin saved the wrap-up skill', skillKey, name)
+        return reply(200, { ok: true, assessment: assessment || null, skill: settings.publicSkill(await findOneOrNull(store, { key: skillKey })) })
       }
 
       if (params.op === 'settings-save') {

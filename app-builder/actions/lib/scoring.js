@@ -103,8 +103,61 @@ function engagementSize(summary, matchedCount, pct) {
   return hit ? hit.id : null;
 }
 
+/*
+ * Signal scoring ("model": "signals", the AEM Sites assessment), ported from the facilitator page's
+ * detectSignals() and roughSize(). Each signal lists `any` answers ({ section, question, option });
+ * it applies when at least `min` of them are picked, or every one of them with `all`. A signal with
+ * `notIf` is dropped when the named signal applies (checked in authored order, as the page does).
+ * `size` is a sizeOrder entry (medium < medium-to-large < large) or an adjustment: add-to-size,
+ * add-on, to-be-determined. The engagement is the highest matched size, starting from medium;
+ * medium-to-large becomes large when an add-to-size signal also applies and medium otherwise. With
+ * no sized signal it is noMatchSize (small). The headline is the matched size's headline, or
+ * no-signals when nothing applies.
+ */
+const PROMOTES_SIZE = 'add-to-size';
+const ADJUSTMENTS = ['add-to-size', 'add-on'];
+const CHECKS = ['to-be-determined'];
+
+function matchSignals(summary, sections) {
+  const signals = list(summary.capabilities);
+  const hits = {};
+  signals.forEach((s) => {
+    const matched = list(s.any).filter((ref) => answersFor(sections, `${ref.section}.${ref.question}`).includes(ref.option));
+    const on = s.all ? matched.length === list(s.any).length : matched.length >= s.min;
+    hits[s.id] = on ? matched : null;
+  });
+  signals.forEach((s) => { if (s.notIf && hits[s.notIf]) hits[s.id] = null; });
+  return signals.filter((s) => hits[s.id]).map((s) => ({ signal: s, matched: hits[s.id] }));
+}
+
+function signalSize(summary, matched) {
+  const order = list(summary.sizeOrder);
+  const base = matched.filter((m) => order.includes(m.signal.size));
+  if (!base.length) return summary.noMatchSize || null;
+  const top = base.reduce((a, m) => (order.indexOf(m.signal.size) > order.indexOf(a) ? m.signal.size : a), order[0]);
+  if (top !== order[1]) return top;
+  return matched.some((m) => m.signal.size === PROMOTES_SIZE) ? order[2] : order[0];
+}
+
+function computeSignals(summary, sections) {
+  const matched = matchSignals(summary, sections || {});
+  const engagement = signalSize(summary, matched);
+  const size = list(summary.sizes).find((s) => s.id === engagement);
+  const ids = (pred) => matched.filter((m) => pred(m.signal.size)).map((m) => m.signal.id);
+  return {
+    model: 'signals',
+    headline: matched.length ? (size && size.headline) || null : 'no-signals',
+    engagement,
+    matchedCapabilities: matched.map((m) => ({ id: m.signal.id, reasons: m.matched.map((r) => ({ ...r })) })),
+    motions: ids((sz) => list(summary.sizeOrder).includes(sz)),
+    adjustments: ids((sz) => ADJUSTMENTS.includes(sz)),
+    checks: ids((sz) => CHECKS.includes(sz)),
+  };
+}
+
 function computeSummary(summary, docs, sections) {
   if (!summary) return null;
+  if (summary.model === 'signals') return computeSignals(summary, sections);
   const pct = readiness(summary, docs || {}, sections || {});
   const matchedCapabilities = matchCapabilities(summary, docs || {}, sections || {});
   return {
@@ -116,5 +169,5 @@ function computeSummary(summary, docs, sections) {
 }
 
 module.exports = {
-  answersFor, readiness, matchCapabilities, headline, engagementSize, computeSummary
+  answersFor, readiness, matchCapabilities, headline, engagementSize, matchSignals, signalSize, computeSummary
 }

@@ -14,7 +14,7 @@ const fullName = (r) => `${profile(r).firstName || ''} ${profile(r).lastName || 
 const LABELS = {
   'self-guided': 'Self-guided assessment',
   'facilitator-led': 'Facilitator-led assessment',
-  'aem-sites': 'AEM Sites assessment (draft)',
+  'aem-sites': 'AEM Sites assessment',
 };
 
 // The profile's latest linked run (attached by the admin action): started or in progress = in process.
@@ -126,7 +126,7 @@ ASSESSMENTS['facilitator-led'] = {
   file: 'facilitator-led-assessment-profiles',
 };
 
-// AEM Sites is a draft: its questions can be edited, but no page collects profiles for it yet.
+// AEM Sites: the facilitator-led AEM Sites modernization assessment (web-src/aem-facilitator.html).
 ASSESSMENTS['aem-sites'] = {
   ...ASSESSMENTS['self-guided'],
   label: LABELS['aem-sites'],
