@@ -2,7 +2,7 @@
 <!--
 THESIS: An environment switchboard organized by product, not a generic assessment directory.
 OWN-WORLD: Adobe Spectrum neutrals, Adobe Clean UI typography, blue action links, compact borders, and clear focus.
-STORY: Choose an environment, then an AA-to-CJA or AEM Sites assessment; future products can have their own groups.
+STORY: Choose an environment, then an AA-to-CJA assessment; future products can have their own groups.
 FIRST VIEWPORT: Product context and a concise instruction above equal Stage and Production panels.
 FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub without external fonts or components.
 -->
@@ -73,7 +73,6 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
       .view-options { display: flex; grid-area: views; flex-wrap: wrap; gap: 8px; }
       .view-option { padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; color: var(--blue-hover); font-size: 13px; font-weight: 600; text-decoration: none; }
       .view-option:hover { border-color: #b1d5ff; background: #f2f8ff; }
-      .product-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
       .endpoint-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
       .endpoint-group p { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
       .endpoint-url { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 4px; background: #f8f8f8; font-size: 13px; line-height: 1.4; }
@@ -114,7 +113,7 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
     <main>
       <div class="page-intro">
         <h1>Choose an environment</h1>
-        <p>Select Stage or Production, then choose an AA-to-CJA or AEM Sites assessment. Additional products will appear here as they become available.</p>
+        <p>Select Stage or Production, then choose an AA-to-CJA assessment. Additional products will appear here as they become available.</p>
       </div>
       <div class="environments">
         <section class="environment" aria-labelledby="stage-heading">
@@ -146,25 +145,6 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
                 </a>
               </li>
             </ul>
-            <div class="product-group">
-              <h3 class="product-heading">AEM Sites</h3>
-              <h4 class="assessment-label">Assessments</h4>
-              <ul class="link-list">
-                <li class="facilitator-entry">
-                  <div class="resource-copy">
-                    <span class="resource-title">AEM Sites facilitator-led assessment</span>
-                    <span class="resource-description">Workshop review; choose a view</span>
-                  </div>
-                  <div class="view-options" aria-label="AEM Sites facilitator assessment views">
-                    <a class="view-option" href="https://20409-157ochretakin-stage.adobeio-static.net/aem-facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
-                    <a class="view-option" href="https://20409-157ochretakin-stage.adobeio-static.net/aem-facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
-                  </div>
-                  <a class="download-link" href="https://20409-157ochretakin-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Stage AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
-                  </a>
-                </li>
-              </ul>
-            </div>
             <div class="endpoint-group">
               <h3>Form submission endpoint</h3>
               <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
@@ -210,25 +190,6 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
                 </a>
               </li>
             </ul>
-            <div class="product-group">
-              <h3 class="product-heading">AEM Sites</h3>
-              <h4 class="assessment-label">Assessments</h4>
-              <ul class="link-list">
-                <li class="facilitator-entry">
-                  <div class="resource-copy">
-                    <span class="resource-title">AEM Sites facilitator-led assessment</span>
-                    <span class="resource-description">Workshop review; choose a view</span>
-                  </div>
-                  <div class="view-options" aria-label="AEM Sites facilitator assessment views">
-                    <a class="view-option" href="https://20409-157ochretakin.adobeio-static.net/aem-facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
-                    <a class="view-option" href="https://20409-157ochretakin.adobeio-static.net/aem-facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
-                  </div>
-                  <a class="download-link" href="https://20409-157ochretakin.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Production AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
-                  </a>
-                </li>
-              </ul>
-            </div>
             <div class="endpoint-group">
               <h3>Form submission endpoint</h3>
               <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
