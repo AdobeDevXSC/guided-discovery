@@ -93,12 +93,28 @@ const publicPrompt = (d) => ({
 })
 
 // The wrap-up skill: instructions (SKILL.md-style text) sent to Claude as the system prompt when a
-// user finishes the assessment. One document in app_settings, key 'skill'.
+// user finishes the assessment. Documents in app_settings, key 'skill' (shared) or 'skill:<assessment>'.
 const SKILL_KEY = 'skill'
 
 // The wrap-up template: HTML with {{fields}} that Claude's JSON reply is filled into (see lib/template.js).
-// One document in app_settings, key 'template'. Without one, the wrap-up output is Claude's reply as it is.
+// Documents in app_settings, key 'template' (shared) or 'template:<assessment>'. Without one, the wrap-up
+// output is Claude's reply as it is.
 const TEMPLATE_KEY = 'template'
+
+// Skills and templates are kept per assessment, under 'skill:<assessment>' / 'template:<assessment>'. The
+// unsuffixed 'skill' / 'template' documents are the shared ones written for the CJA assessments: those
+// assessments use them when they have none of their own. Any other assessment (e.g. aem-sites) must have its
+// own; it never falls back to the CJA ones.
+const SHARED_SETTING_ASSESSMENTS = ['self-guided', 'facilitator-led']
+
+/** The app_settings key a skill/template is saved under: the shared document when no assessment is given. */
+const settingKey = (base, assessment) => (assessment ? `${base}:${assessment}` : base)
+
+/** The app_settings keys to look in, in order, for an assessment's skill/template. */
+function settingKeys (base, assessment) {
+  if (!assessment) return [base]
+  return SHARED_SETTING_ASSESSMENTS.includes(assessment) ? [settingKey(base, assessment), base] : [settingKey(base, assessment)]
+}
 
 /** Checks a template update: { text }. */
 function validateTemplate (input) {
@@ -166,6 +182,9 @@ function skillSystemText (skill) {
 
 module.exports = {
   SKILL_KEY,
+  SHARED_SETTING_ASSESSMENTS,
+  settingKey,
+  settingKeys,
   validateSkill,
   publicSkill,
   skillSystemText,

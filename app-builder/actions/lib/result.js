@@ -1,5 +1,6 @@
 // A scored result with labels next to its IDs, for the answers APIs and the AI input: the readiness
-// band and its next steps, the engagement size, and each matched capability with its description and
+// band and its next steps, the engagement size, and each matched capability (for aem-sites, each
+// matched signal, plus its motions, adjustments and checks) with its description and
 // the answers that matched it (section, question and option text from the question bank). Labels
 // come from the scoring rules (scoring-config.json); the stored result keeps IDs only.
 const questions = require('./questions')
@@ -32,8 +33,18 @@ function labelResult (assessment, result, bank) {
   const rules = SCORING[assessment] || {}
   const headline = byId(rules.headlines, result.headline)
   const size = byId(rules.sizes, result.engagement)
+  const signalText = (ids, fn) => (ids || []).map((id) => byId(rules.capabilities, id)).filter(Boolean).map(fn)
+  // signal-scored results (aem-sites): the page's Motions, Adjustments and Check rows
+  const signals = rules.model === 'signals'
+    ? {
+        motionLabels: signalText(result.motions, (s) => s.motion),
+        adjustmentLabels: signalText(result.adjustments, (s) => `${s.indicates}: ${s.motion}`),
+        checkLabels: signalText(result.checks, (s) => s.motion)
+      }
+    : {}
   return {
     ...result,
+    ...signals,
     readinessLabel: typeof result.readinessPct === 'number' ? `${Math.round(result.readinessPct * 100)}%` : '',
     headlineLabel: headline ? headline.label : result.headline || '',
     nextSteps: headline ? (headline.steps || []).map((s) => ({ title: s.title, text: s.text })) : [],
@@ -46,6 +57,7 @@ function labelResult (assessment, result, bank) {
         ...c,
         label: cap ? cap.label : c.id,
         description: cap ? cap.description : '',
+        ...(cap && cap.motion ? { size: cap.size, indicates: cap.indicates, motion: cap.motion } : {}),
         reasons: (c.reasons || []).map((r) => labelReason(bank, r))
       }
     })

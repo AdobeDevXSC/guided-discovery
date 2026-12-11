@@ -11,7 +11,11 @@ const country = (p) => (p.country === 'Other' ? p.countryOther : p.country);
 const profile = (r) => r.profile || {};
 const fullName = (r) => `${profile(r).firstName || ''} ${profile(r).lastName || ''}`.trim() || '—';
 
-const LABELS = { 'self-guided': 'Self-guided assessment', 'facilitator-led': 'Facilitator-led assessment' };
+const LABELS = {
+  'self-guided': 'Self-guided assessment',
+  'facilitator-led': 'Facilitator-led assessment',
+  'aem-sites': 'AEM Sites assessment',
+};
 
 // The profile's latest linked run (attached by the admin action): started or in progress = in process.
 const isInProgress = (r) => Boolean(r.run && (r.run.status === 'started' || r.run.status === 'in_progress'));
@@ -60,6 +64,8 @@ function ProfileBody({ item, auth }) {
 export const ASSESSMENTS = {
   'self-guided': {
     label: LABELS['self-guided'],
+    group: 'CJA',
+    tabLabel: 'Self-guided assessment',
     dataset: 'assessments',
     assessment: 'self-guided',
     file: 'self-guided-assessment-profiles',
@@ -118,9 +124,28 @@ export const ASSESSMENTS = {
 ASSESSMENTS['facilitator-led'] = {
   ...ASSESSMENTS['self-guided'],
   label: LABELS['facilitator-led'],
+  tabLabel: 'Facilitator-led assessment',
   assessment: 'facilitator-led',
   file: 'facilitator-led-assessment-profiles',
 };
+
+// AEM Sites: the facilitator-led AEM Sites modernization assessment (web-src/aem-facilitator.html).
+ASSESSMENTS['aem-sites'] = {
+  ...ASSESSMENTS['self-guided'],
+  label: LABELS['aem-sites'],
+  group: 'AEM',
+  tabLabel: 'Facilitator-led assessment',
+  assessment: 'aem-sites',
+  file: 'aem-sites-assessment-profiles',
+};
+
+// The viewer's tabs, grouped by product (in ASSESSMENTS order) under a small eyebrow label.
+export const ASSESSMENT_GROUPS = Object.entries(ASSESSMENTS).reduce((groups, [key, a]) => {
+  const last = groups[groups.length - 1];
+  if (last && last.name === a.group) last.keys.push(key);
+  else groups.push({ name: a.group, keys: [key] });
+  return groups;
+}, []);
 
 const words = (id) => (id ? String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 

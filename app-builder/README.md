@@ -28,7 +28,7 @@ The public environment landing page is served at `/` on either host. It links to
 | Question bank | `assessment_questions`, edited on the viewer's Questions page (`actions/lib/questions.js`) |
 | RFI intake definitions | `profile_questions`, seeded on first admin read and editable in the Questions page's RFI intake section; reference only and not connected to the public form |
 | Scoring rules | `actions/lib/scoring-config.json`, used by `actions/lib/scoring.js` |
-| Settings (AI API key, shared prompt, skill and template) | the viewer's Settings page: `app_settings` and `ai_prompts`, via `actions/lib/settings.js`. The API key is stored encrypted and never returned. Send to AI and Finish & Wrap Up use the same prompt, skill/resources and template |
+| Settings (AI API key, shared prompt, skill and template) | the viewer's Settings page: `app_settings` and `ai_prompts`, via `actions/lib/settings.js`. The API key is stored encrypted and never returned. Send to AI and Finish & Wrap Up use the same prompt, skill/resources and template. The skill and template are per assessment (keys `skill:<assessment>` / `template:<assessment>`, picked on the Settings page); the CJA assessments fall back to the shared `skill` / `template`, `aem-sites` never does |
 | AI analyses | `ai_analyses`: one record per Send to AI or Finish & Wrap Up, with the input sent, the prompt, and Claude's reply. Both entry points build the same request via `actions/lib/guide.js`; analysis runs in the non-web `ai-analysis` action via `actions/lib/ai.js` |
 | Rejected answers | `answer_errors`: every 400 from `start`, `save` or `answer` (field and reason, names masked), shown on the viewer's Errors page (`actions/lib/answer-errors.js`) |
 
