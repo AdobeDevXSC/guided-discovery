@@ -17,6 +17,33 @@ import './App.css';
 const ASSESSMENT_KEYS = Object.keys(ASSESSMENTS);
 const ENVIRONMENT_LABEL = ENV_NAME === 'Production' ? 'PROD' : 'STAGE';
 
+// The assessment tabs, grouped by product (CJA, AEM). Used by Profiles and Questions.
+function AssessmentTabs({ assessment, onSwitch }) {
+  if (ASSESSMENT_KEYS.length < 2) return null;
+  return (
+    <nav className="tabs no-print" aria-label="Assessment">
+      {ASSESSMENT_GROUPS.map((group) => (
+        <div key={group.name} className="tab-group" role="group" aria-labelledby={`tab-group-${group.name}`}>
+          <span className="tab-eyebrow" id={`tab-group-${group.name}`}>{group.name}</span>
+          <div className="tab-row">
+            {group.keys.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={key === assessment ? 'tab on' : 'tab'}
+                aria-current={key === assessment ? 'page' : undefined}
+                onClick={() => onSwitch(key)}
+              >
+                {ASSESSMENTS[key].tabLabel || ASSESSMENTS[key].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 // Pages of the viewer, addressable by hash (#questions) so they can be linked to.
 const VIEWS = [['profiles', 'Profiles'], ['questions', 'Questions'], ['llm-log', 'LLM log'], ['errors', 'Errors'], ['settings', 'Settings'], ['api', 'API reference']];
 const viewFromHash = () => {
@@ -266,7 +293,8 @@ export default function App() {
   if (view === 'questions') {
     return (
       <Viewer view={view}>
-        <QuestionsPage token={token} org={org} profile={auth.profile} assessment={ds.assessment} assessmentLabel={ds.label} />
+        <AssessmentTabs assessment={assessment} onSwitch={switchAssessment} />
+        <QuestionsPage key={ds.assessment} token={token} org={org} profile={auth.profile} assessment={ds.assessment} assessmentLabel={`${ds.group} · ${ds.tabLabel || ds.label}`} />
       </Viewer>
     );
   }
@@ -295,28 +323,7 @@ export default function App() {
         </div>
       </header>
 
-      {ASSESSMENT_KEYS.length > 1 && (
-        <nav className="tabs no-print" aria-label="Assessment">
-          {ASSESSMENT_GROUPS.map((group) => (
-            <div key={group.name} className="tab-group" role="group" aria-labelledby={`tab-group-${group.name}`}>
-              <span className="tab-eyebrow" id={`tab-group-${group.name}`}>{group.name}</span>
-              <div className="tab-row">
-                {group.keys.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={key === assessment ? 'tab on' : 'tab'}
-                    aria-current={key === assessment ? 'page' : undefined}
-                    onClick={() => switchAssessment(key)}
-                  >
-                    {ASSESSMENTS[key].tabLabel || ASSESSMENTS[key].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-      )}
+      <AssessmentTabs assessment={assessment} onSwitch={switchAssessment} />
 
       <section className="stats no-print" aria-label="Summary">
         <div><strong>{data.items.length}</strong><span>Profiles</span></div>
