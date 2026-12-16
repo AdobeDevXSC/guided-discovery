@@ -77,7 +77,7 @@ test('the public landing page links to each environment and routes admin links t
   assert.strictEqual((landing.match(/Download HTML for hosting/g) || []).length, 3 * n)
   assert.strictEqual((landing.match(/class="product-heading"/g) || []).length, 2 * n)
   assert.strictEqual((landing.match(/<span class="resource-title">AEM Sites facilitator-led assessment<\/span>/g) || []).length, n)
-  assert.ok(landing.includes('Marketing org (standby)'))
+  assert.ok(!landing.includes('standby'))
   assert.strictEqual(buildLanding(landing), landing, 'web-src/index.html is out of date: run node scripts/build-pages.js')
   assert.ok(landing.includes('Additional products will appear here as they become available.'))
   assert.ok(!landing.includes('Facilitator — Practitioner'))
@@ -185,15 +185,38 @@ test('switching primary to marketing points the pages API host at the marketing 
   assert.strictEqual(build(master.replace(BASE_LINE, line), fs.readFileSync(SNIPPET, 'utf8'))[0].html, SELF)
 })
 
-test('switching primary to marketing makes it the main landing section and the old org the standby', () => {
+// runs the landing page's org script for a page served from `hostname`; returns the org groups left in the page
+function orgsShown (html, hostname) {
+  const groups = [...html.matchAll(/<div class="environments" data-org="([^"]+)" data-hosts="([^"]+)"( data-primary)?( hidden)?>/g)]
+    .map(([, org, hosts, primary, hidden]) => ({
+      org,
+      hidden: Boolean(hidden),
+      removed: false,
+      getAttribute: () => hosts,
+      hasAttribute: () => Boolean(primary),
+      remove () { this.removed = true }
+    }))
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+  vm.runInNewContext(script, { document: { querySelectorAll: () => groups }, location: { hostname } })
+  return groups.filter((g) => !g.removed && !g.hidden).map((g) => g.org)
+}
+
+test('each landing page shows only the org whose host serves it, and the primary org anywhere else', () => {
+  const html = fs.readFileSync(LANDING, 'utf8')
+  for (const [org, { targets }] of Object.entries(CONFIG.orgs)) {
+    for (const ns of Object.values(targets)) assert.deepStrictEqual(orgsShown(html, `${ns}.adobeio-static.net`), [org])
+  }
+  assert.deepStrictEqual(orgsShown(html, 'localhost'), [CONFIG.primary])
+  assert.deepStrictEqual(orgsShown(html, 'landing.adobe.com'), [CONFIG.primary])
+  // without the script only the primary org is visible
+  assert.strictEqual((html.match(/<div class="environments" data-org="[^"]+" data-hosts="[^"]+" hidden>/g) || []).length, Object.keys(CONFIG.orgs).length - 1)
+})
+
+test('switching primary to marketing makes it the org shown off its own hosts', () => {
   const html = buildLanding(fs.readFileSync(LANDING, 'utf8'), SWITCHED)
-  const [main, standby] = html.split('class="standby-org"')
-  assert.ok(main.includes(`https://${MARKETING.stage}.adobeio-static.net/self-guided.html`))
-  assert.ok(main.includes(`https://${MARKETING.production}.adobeio-static.net/facilitator.html?view=executive`))
-  assert.ok(!main.includes(OLD.stage))
-  assert.ok(standby.includes(`https://${OLD.production}.adobeio-static.net/aem-facilitator.html?view=practitioner`))
-  assert.ok(standby.includes('orgId=adobe-lamont-crook'))
-  assert.ok(html.includes('Old org (standby)'))
+  assert.deepStrictEqual(orgsShown(html, 'localhost'), ['marketing'])
+  assert.deepStrictEqual(orgsShown(html, `${OLD.production}.adobeio-static.net`), ['old'])
+  assert.ok(html.includes(`<div class="environments" data-org="old" data-hosts="${OLD.stage}.adobeio-static.net ${OLD.production}.adobeio-static.net" hidden>`))
 })
 
 test('the landing page needs exactly one pair of environments markers', () => {
