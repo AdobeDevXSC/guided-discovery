@@ -1,0 +1,20 @@
+{
+  "primary": "old",
+  "apiHostOutsideAppBuilder": "stage",
+  "orgs": {
+    "old": {
+      "name": "Old",
+      "label": "Adobe (current)",
+      "imsOrg": "2CAB2CAD547352740A4C98C6@AdobeOrg",
+      "shellOrg": "adobe-lamont-crook",
+      "targets": { "stage": "20409-157ochretakin-stage", "production": "20409-157ochretakin" }
+    },
+    "marketing": {
+      "name": "Marketing",
+      "label": "ACS Growth Marketing",
+      "imsOrg": "A79D9D7E6ACD70C00A495CBD@AdobeOrg",
+      "shellOrg": "acsgrowthmarketing",
+      "targets": { "stage": "4441287-575darkurial-stage", "production": "4441287-575darkurial" }
+    }
+  }
+}

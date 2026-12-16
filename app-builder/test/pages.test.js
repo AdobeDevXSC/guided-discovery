@@ -4,7 +4,8 @@ const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
 const vm = require('vm')
-const { build, aemFacilitator, MASTER, AEM_MASTER, SNIPPET, BASE_LINE, SYNC_END, WRAP_START, WRAP_END } = require('../scripts/build-pages')
+const { build, aemFacilitator, landing: buildLanding, baseLine, MASTER, AEM_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END } = require('../scripts/build-pages')
+const { CONFIG, environments, shellOrgFor, hostOf } = require('../environments')
 
 const master = fs.readFileSync(MASTER, 'utf8')
 const snippet = fs.readFileSync(SNIPPET, 'utf8')
@@ -52,7 +53,8 @@ test('the public landing page links to each environment and routes admin links t
   const landing = fs.readFileSync(path.join(webSrc, 'index.html'), 'utf8')
   const admin = fs.readFileSync(path.join(webSrc, 'admin.html'), 'utf8')
   assert.ok(landing.includes('href="./admin.html"'))
-  for (const host of ['20409-157ochretakin-stage', '20409-157ochretakin']) {
+  const envs = environments()
+  for (const host of envs.map((e) => e.namespace)) {
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/self-guided.html`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/facilitator.html?view=practitioner`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/facilitator.html?view=executive`))
@@ -63,14 +65,20 @@ test('the public landing page links to each environment and routes admin links t
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/aem-facilitator.html?view=executive`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator`))
   }
-  assert.strictEqual((landing.match(/orgId=adobe-lamont-crook/g) || []).length, 2)
-  assert.strictEqual((landing.match(/Facilitator-led assessment/g) || []).length, 2)
-  assert.strictEqual((landing.match(/One form; choose a view/g) || []).length, 2)
-  assert.strictEqual((landing.match(/class="view-option"/g) || []).length, 8)
-  assert.strictEqual((landing.match(/class="download-link"/g) || []).length, 6)
-  assert.strictEqual((landing.match(/Download HTML for hosting/g) || []).length, 6)
-  assert.strictEqual((landing.match(/class="product-heading"/g) || []).length, 4)
-  assert.strictEqual((landing.match(/<span class="resource-title">AEM Sites facilitator-led assessment<\/span>/g) || []).length, 2)
+  // one panel per environment, each org's admin links signing in through its own org
+  const n = envs.length
+  for (const org of Object.values(CONFIG.orgs)) {
+    assert.strictEqual((landing.match(new RegExp(`orgId=${org.shellOrg}\\b`, 'g')) || []).length, Object.keys(org.targets).length)
+  }
+  assert.strictEqual((landing.match(/Facilitator-led assessment/g) || []).length, n)
+  assert.strictEqual((landing.match(/One form; choose a view/g) || []).length, n)
+  assert.strictEqual((landing.match(/class="view-option"/g) || []).length, 4 * n)
+  assert.strictEqual((landing.match(/class="download-link"/g) || []).length, 3 * n)
+  assert.strictEqual((landing.match(/Download HTML for hosting/g) || []).length, 3 * n)
+  assert.strictEqual((landing.match(/class="product-heading"/g) || []).length, 2 * n)
+  assert.strictEqual((landing.match(/<span class="resource-title">AEM Sites facilitator-led assessment<\/span>/g) || []).length, n)
+  assert.ok(landing.includes('Marketing org (standby)'))
+  assert.strictEqual(buildLanding(landing), landing, 'web-src/index.html is out of date: run node scripts/build-pages.js')
   assert.ok(landing.includes('Additional products will appear here as they become available.'))
   assert.ok(!landing.includes('Facilitator — Practitioner'))
   assert.ok(!landing.includes('Facilitator — Executive'))
@@ -90,7 +98,7 @@ test('every inline script parses', () => {
 })
 
 // the master as it was handed over originally: no wrap-up block and the Stage-only API base
-const ORIGINAL_BASE = "const BASE='https://20409-157ochretakin-stage.adobeio-static.net/api/v1/web/marketingprototype';"
+const ORIGINAL_BASE = `const BASE='${hostOf(CONFIG.orgs[CONFIG.primary].targets.stage)}/api/v1/web/marketingprototype';`
 const original = (() => {
   const a = master.indexOf(WRAP_START)
   const stripped = master.slice(0, a).replace(/\n$/, '') + master.slice(master.indexOf(WRAP_END) + WRAP_END.length)
@@ -156,4 +164,49 @@ test('the AEM page translates its ids to the server keys', () => {
 test('the AEM master must keep its App Builder settings', () => {
   assert.throws(() => aemFacilitator(aemMaster.replace("const ASSESSMENT='aem-sites';", "const ASSESSMENT='facilitator-led';"), snippet), /must contain exactly once/)
   assert.throws(() => aemFacilitator(aemMaster.replace(BASE_LINE, ''), snippet), /must contain exactly once/)
+})
+
+// the cutover switch: with `primary` set to marketing, a rebuild points the pages and the landing page at that org
+const SWITCHED = { ...CONFIG, primary: 'marketing' }
+const MARKETING = CONFIG.orgs.marketing.targets
+const OLD = CONFIG.orgs.old.targets
+
+test('switching primary to marketing points the pages API host at the marketing org', () => {
+  const master = fs.readFileSync(MASTER, 'utf8')
+  const pages = build(master, fs.readFileSync(SNIPPET, 'utf8'), SWITCHED).map((p) => p.html)
+  const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), fs.readFileSync(SNIPPET, 'utf8'), SWITCHED)
+  const line = baseLine(SWITCHED)
+  assert.ok(line.includes(`'${hostOf(MARKETING.stage)}'`) && line.includes(hostOf(MARKETING.production)))
+  for (const html of [...pages, aem.html]) {
+    assert.ok(html.includes(line))
+    assert.ok(!html.includes(OLD.stage) && !html.includes(OLD.production))
+  }
+  // a master already rewritten for marketing builds the current pages again once primary is switched back
+  assert.strictEqual(build(master.replace(BASE_LINE, line), fs.readFileSync(SNIPPET, 'utf8'))[0].html, SELF)
+})
+
+test('switching primary to marketing makes it the main landing section and the old org the standby', () => {
+  const html = buildLanding(fs.readFileSync(LANDING, 'utf8'), SWITCHED)
+  const [main, standby] = html.split('class="standby-org"')
+  assert.ok(main.includes(`https://${MARKETING.stage}.adobeio-static.net/self-guided.html`))
+  assert.ok(main.includes(`https://${MARKETING.production}.adobeio-static.net/facilitator.html?view=executive`))
+  assert.ok(!main.includes(OLD.stage))
+  assert.ok(standby.includes(`https://${OLD.production}.adobeio-static.net/aem-facilitator.html?view=practitioner`))
+  assert.ok(standby.includes('orgId=adobe-lamont-crook'))
+  assert.ok(html.includes('Old org (standby)'))
+})
+
+test('the landing page needs exactly one pair of environments markers', () => {
+  const html = fs.readFileSync(LANDING, 'utf8')
+  const start = html.indexOf(ENV_START)
+  const end = html.indexOf(ENV_END) + ENV_END.length
+  assert.throws(() => buildLanding(html.slice(0, start) + html.slice(end)), /environments markers/)
+  assert.throws(() => buildLanding(html + ENV_START + ENV_END), /environments markers/)
+})
+
+test('the admin viewer signs in through the org whose namespace serves it, else the primary org', () => {
+  assert.strictEqual(shellOrgFor(`${MARKETING.stage}.adobeio-static.net`), 'acsgrowthmarketing')
+  assert.strictEqual(shellOrgFor(`${OLD.production}.adobeio-static.net`), 'adobe-lamont-crook')
+  assert.strictEqual(shellOrgFor('localhost'), CONFIG.orgs[CONFIG.primary].shellOrg)
+  assert.strictEqual(shellOrgFor('localhost', SWITCHED), 'acsgrowthmarketing')
 })

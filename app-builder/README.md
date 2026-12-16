@@ -2,26 +2,27 @@
 
 The AA to CJA Guided Discovery assessment: a public assessment page, the APIs it saves to, and an admin viewer, all on Adobe App Builder with the App Builder database. Run every command from this folder.
 
-**Environments.** Each workspace has its own endpoint and its own database (settings, questions and responses are not shared):
+**Environments.** The app deploys from the same code to two Adobe IMS orgs, each with a Stage and a Production
+workspace. Each workspace has its own endpoint and its own database: settings, questions and responses are not shared.
+The orgs, namespaces and hosts are listed in [`environments.json`](environments.json), and only there. Never hard-code
+a host. `"primary"` names the org the live pages use:
+- **the old org** (`adobe-lamont-crook`, project 157OchreTakin) is the primary today;
+- **the Marketing org** (`acsgrowthmarketing`, project 575DarkUrial) is a warm standby until the cutover in `docs/ci-cd.md`.
 
-| | Host | API base |
-|---|---|---|
-| Stage | https://20409-157ochretakin-stage.adobeio-static.net | https://20409-157ochretakin-stage.adobeio-static.net/api/v1/web/marketingprototype/&lt;action&gt; |
-| Production | https://20409-157ochretakin.adobeio-static.net | https://20409-157ochretakin.adobeio-static.net/api/v1/web/marketingprototype/&lt;action&gt; |
+Hosts are `https://<namespace>.adobeio-static.net`, and the API base is `<host>/api/v1/web/marketingprototype/<action>`.
+Every branch push deploys both orgs' Stage, and `main` deploys both orgs' Production (see `docs/ci-cd.md`). The admin
+app's API reference shows the endpoint of the environment it is opened from. The URLs below use `<stage host>`, the
+primary org's Stage host.
 
-Stage deploys from every branch push and Production from `main` (see `docs/ci-cd.md`). The admin app's API reference shows the endpoint of the environment it is opened from. The URLs below are Stage's; replace the host with Production's.
-
-**Stage:** project `marketingprototype`, workspace Stage, org `adobe-lamont-crook`.
-
-The public environment landing page is served at `/` on either host. It links to both environments' self-guided and facilitator assessments and opens each admin viewer through Experience Cloud Shell with the project's IMS org selected. The admin UI is at `/admin.html` and requires sign-in.
+The public environment landing page is served at `/` on every host. It links to each environment's self-guided and facilitator assessments, the primary org's environments first and the standby org's in a separate section. Each admin viewer opens through Experience Cloud Shell with its own IMS org selected. `build-pages.js` generates those sections from `environments.json`. The admin UI is at `/admin.html` and requires sign-in.
 
 | Piece | Where |
 |---|---|
-| Public assessment page | `web-src/self-guided.html`, served at https://20409-157ochretakin-stage.adobeio-static.net/self-guided.html (no sign-in) |
-| Facilitator-led page | `web-src/facilitator.html`, served at https://20409-157ochretakin-stage.adobeio-static.net/facilitator.html. The link picks the session: `?view=practitioner` (the default) or `?view=executive`; each saves as assessment `facilitator-led` with that `view`, and shows the pages of that version. |
+| Public assessment page | `web-src/self-guided.html`, served at `<stage host>/self-guided.html` (no sign-in) |
+| Facilitator-led page | `web-src/facilitator.html`, served at `<stage host>/facilitator.html`. The link picks the session: `?view=practitioner` (the default) or `?view=executive`; each saves as assessment `facilitator-led` with that `view`, and shows the pages of that version. |
 | Download assessment HTML | The landing page's download icons return the selected environment's current standalone `self-guided.html` or `facilitator.html` as an attachment. The downloaded copy is configured to use that environment's API when hosted elsewhere. |
-| Page master | `pages-master/guided-discovery.html` is the source of both pages. `web-src/self-guided.html` and `web-src/facilitator.html` are built from it with `node scripts/build-pages.js` (App Builder's API base and the wrap-up code are added there); change the master or the script and rebuild, never edit the built pages. A test fails if they are out of date. |
-| Admin viewer (profiles, questions, API reference) | `web-src/src/`, opened through Experience Cloud: `https://experience.adobe.com/?devMode=true&orgId=adobe-lamont-crook#/custom-apps/?localDevUrl=https://20409-157ochretakin-stage.adobeio-static.net/admin.html` |
+| Page master | `pages-master/guided-discovery.html` is the source of both pages. `web-src/self-guided.html` and `web-src/facilitator.html` are built from it with `node scripts/build-pages.js` (App Builder's API base, taken from `environments.json`, and the wrap-up code are added there); change the master or the script and rebuild, never edit the built pages. A test fails if they are out of date. |
+| Admin viewer (profiles, questions, API reference) | `web-src/src/`, opened through Experience Cloud: `https://experience.adobe.com/?devMode=true&orgId=<shell org>#/custom-apps/?localDevUrl=<host>/admin.html` (the landing page has each environment's link) |
 | Profiles API | `actions/assessments`: the assessment's initial form (`cja_assessments`, people in `cja_users`) |
 | Responses API | `actions/guided-discovery`: answers, progress and results (`assessment_responses`), plus `GET ?op=questions` |
 | Admin API | `actions/assessments-admin`: lists, deletes, the question bank, exports; needs an Adobe IMS token (`require-adobe-auth`) |
@@ -41,14 +42,15 @@ Docs:
 
 - **The public assessment page** is one self-contained HTML file: its own page code, plus an "App Builder sync" block at the end that talks to the APIs. The root landing page links to the assessments and admin viewer.
 - **Tests:** `npm test` (Jest) covers scoring and answer validation against a fixture of the real questions (`test/fixtures/self-guided-questions.json`). Re-export the fixture when the question bank changes.
-- **Deploy:** `aio app deploy` (actions and web), or `--no-web-assets` / `--no-actions` for one half. Deploying is manual; merging doesn't deploy.
+- **Deploy:** GitHub Actions deploys both orgs (`docs/ci-cd.md`). By hand: `aio app deploy` (actions and web), or `--no-web-assets` / `--no-actions` for one half.
+- **Between environments:** `scripts/copy-settings.js` copies settings, prompts and (with `--questions`) the question bank. `scripts/copy-data.js` copies people's data for the cutover. Both take `--source-file` / `--target-file` workspace files and `--dry-run`, and never delete.
 - **Allowed browser origins** are in `actions/lib/cors.js`: `landing.adobe.com`, this app's static host, localhost and 127.0.0.1. Calls without an `Origin` header (curl, servers) are accepted.
 - Hosting a downloaded assessment on another domain requires adding that exact origin to `actions/lib/cors.js` and deploying the change; the download itself does not broaden API access.
 - **AI API key (Amazon Bedrock):** a long-term Bedrock API key (`ABSK…`); calls go to Claude (`anthropic.claude-opus-5-5`) on `bedrock-runtime` in us-east-2 (`actions/lib/ai.js`). It's entered on the Settings page and stored on the server, in `app_settings`, encrypted with RSA-OAEP. `AI_KEY_PUBLIC` in `.env` goes to `assessments-admin`, which can encrypt a new key but can't read a saved one. `AI_KEY_PRIVATE` goes only to `ai-analysis`, the action that calls Claude server to server. Keep both values, and the same across deploys: with a new pair, the saved API key can't be read and must be re-entered. Without `AI_KEY_PUBLIC` the page refuses to save a key. To generate a pair (base64 DER, one line each): `node -e "const {publicKey:p,privateKey:k}=require('crypto').generateKeyPairSync('rsa',{modulusLength:3072});console.log('AI_KEY_PUBLIC='+p.export({type:'spki',format:'der'}).toString('base64')+'\nAI_KEY_PRIVATE='+k.export({type:'pkcs8',format:'der'}).toString('base64'))"`. Use a key made for this app, with Bedrock access to Claude Opus 5.5 in us-east-2 only. Short-term Bedrock keys expire within 12 hours and are too long to store.
 - **Admin credentials:** `assessments-admin` (wrapped by `require-adobe-auth`) and `guided-discovery` read their database credentials from `inputs` in `app.config.yaml`, which come from `.env`: `ADMIN_IMS_CLIENT_ID`, `ADMIN_IMS_CLIENT_SECRET`, `ADMIN_IMS_ORG_ID`, `ADMIN_IMS_SCOPES` (comma-separated). These are the workspace's OAuth Server-to-Server values.
 - **Maintenance scripts** in `scripts/` use the same `.env`: `backfill-user-ids.js` and `migrate-gd-sessions.js`. Both default to a dry run; add `--write` to apply.
 - **After a fresh clone:** `npm ci`, `aio login`, then `aio app use <workspace>.json` (download it from Developer Console; it holds secrets and is git-ignored) to recreate `.env` and `.aio`.
-- **Node:** 20.12+ (22 recommended). Parcel plugins are pinned to 2.10.3 to match aio-cli 9.x.
+- **Node:** 20.12+ (22 recommended). Parcel plugins are pinned to 2.16.4 to match aio-cli 10.x.
 - **Leftover scaffold:** `actions/items` is a scaffold endpoint from the App Builder template.
 
 ## Original generated notes

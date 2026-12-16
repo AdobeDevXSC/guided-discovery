@@ -13,9 +13,17 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
 - `app-builder/templates/`: the wrap-up deck template and its sample data. `app-builder/docs/`: data models and API formats.
 
 ## Environments and deploys
-- Stage (`20409-157ochretakin-stage`) and Production (`20409-157ochretakin`) run identical code. Never hard-code a Stage or Production host. Pages follow the host serving them; `API_HOST_OUTSIDE_APP_BUILDER` (Stage by default) covers pages hosted elsewhere, such as landing.adobe.com.
-- GitHub Actions deploy: every branch push deploys to Stage, and a merge to `main` deploys to Production after approval. CI uses aio CLI 10.x and runs `aio app deploy`.
-- Settings (Claude key, skill, template) and questions live in each environment's database. Copy them between environments with `scripts/copy-settings.js` (add-only; use `--dry-run` first).
+- The app deploys from the same code to two IMS orgs, each with a Stage and a Production namespace: the old org (`adobe-lamont-crook`) and the Marketing org (`acsgrowthmarketing`).
+- `app-builder/environments.json` is the only source of org, namespace and host values. Never hard-code them elsewhere.
+  - `"primary"` is the cutover switch. It names the org the landing.adobe.com pages and the live data use: the old org until the cutover in `docs/ci-cd.md`.
+  - `build-pages.js` takes the pages' `API_HOST_OUTSIDE_APP_BUILDER` (the primary org's Stage by default) and the landing page's environment sections from it.
+  - Pages served from App Builder follow the host serving them.
+- GitHub Actions deploy through the reusable `deploy.yml`.
+  - Every branch push deploys Marketing Stage, then the old org's Stage.
+  - A merge to `main` deploys Marketing Production, then the old org's Production, each after its own approval.
+  - A failed Marketing deploy stops the old org's. `skip_marketing` (a manual run) deploys only the old org.
+  - CI uses aio CLI 10.x and runs `aio app deploy`.
+- Settings (Claude key, skill, template) and questions live in each environment's database. Copy them between environments with `scripts/copy-settings.js` (`--source-file`/`--target-file`; add-only unless `--update`; use `--dry-run` first). `scripts/copy-data.js` copies people's data for the cutover (add-only).
 
 ## Rules
 - Run commands from `app-builder/`. Run `npm test` before a PR. After changing the master or `scripts/build-pages.js`, run `node scripts/build-pages.js` and commit the built pages.
@@ -25,5 +33,5 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
 - The CDN in front of web actions turns a 403 into an HTML 503 page, so use 400 or 404 for refusals.
 - CORS allows landing.adobe.com, localhost and the action's own host. A page opened from disk (Origin null) is rejected, so test through a local server.
 - Keep the Parcel plugins in `package.json` pinned to the version the aio CLI bundles (2.16.4).
-- Never commit `.env`, `.env.production`, `.aio`, the credential JSON files (`*-Production.json`, `*-Stage.json`) or `.aws.tmp.creds.json`. Stage files by explicit path, not `git add -A`.
+- Never commit `.env`, `.env.*`, `.aio`, the credential JSON files (`*-Production.json`, `*-Stage.json`) or `.aws.tmp.creds.json`. Stage files by explicit path, not `git add -A`.
 - Wrap-up: Claude (Amazon Bedrock) returns JSON and the server fills the Handlebars template. Without a saved template, Claude's reply is used as it is.
