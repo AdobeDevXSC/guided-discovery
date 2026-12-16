@@ -109,8 +109,11 @@ export async function fetchAnswersExport({ token, org, assessment }) {
 }
 
 /** Settings page: the AI connection (the secret itself is never returned) and stored prompts. */
-export async function fetchSettings({ token, org }) {
-  return call(`${ENDPOINT}?${new URLSearchParams({ dataset: 'settings' })}`, { headers: authHeaders(token, org) });
+/** assessment: whose wrap-up skill/template to return; omit for the shared (CJA) ones. */
+export async function fetchSettings({ token, org, assessment }) {
+  const qs = new URLSearchParams({ dataset: 'settings' });
+  if (assessment) qs.set('assessment', assessment);
+  return call(`${ENDPOINT}?${qs}`, { headers: authHeaders(token, org) });
 }
 
 const postAdmin = (token, org, body) => call(ENDPOINT, {
@@ -135,9 +138,11 @@ export async function savePrompt({
 
 /** skill: { name, text } - the wrap-up skill sent to Claude as the system prompt. */
 export async function saveSkill({
-  token, org, skill, editor,
+  token, org, skill, assessment, editor,
 }) {
-  return postAdmin(token, org, { op: 'skill-save', skill, editor });
+  return postAdmin(token, org, {
+    op: 'skill-save', skill, editor, ...(assessment ? { assessment } : {}),
+  });
 }
 
 /** The LLM log, newest first, without the long input/output. */
@@ -184,10 +189,10 @@ export async function rerunLlmEntry({ token, org, analysisId, editor }) {
 
 /** template: { text } - the HTML the wrap-up fills with Claude's JSON; clear: true removes it. */
 export async function saveTemplate({
-  token, org, template, clear, editor,
+  token, org, template, clear, assessment, editor,
 }) {
   return postAdmin(token, org, {
-    op: 'template-save', template, clear, editor,
+    op: 'template-save', template, clear, editor, ...(assessment ? { assessment } : {}),
   });
 }
 

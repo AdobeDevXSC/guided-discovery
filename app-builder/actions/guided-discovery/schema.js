@@ -155,9 +155,10 @@ function validateProgress (input) {
   return { progress: { completed: completed.filter((p) => PAGE_RE.test(String(p))).slice(0, 40) }, errors: c.errors }
 }
 
-// Which version of the page ran, for assessments that have more than one. Facilitator-led runs as
-// an executive session or a practitioner session; the other assessments have no views.
-const VIEWS = { 'facilitator-led': ['executive', 'practitioner'] }
+// Which version of the page ran, for assessments that have more than one. The facilitator-led
+// assessments (facilitator-led, aem-sites) run as an executive session or a practitioner session;
+// self-guided has no views.
+const VIEWS = { 'facilitator-led': ['executive', 'practitioner'], 'aem-sites': ['executive', 'practitioner'] }
 
 /** { view, error }: the view for a new response of this assessment (null when it has none). */
 function validateView (assessment, input) {

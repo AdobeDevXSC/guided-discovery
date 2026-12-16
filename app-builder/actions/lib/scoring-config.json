@@ -143,5 +143,389 @@
         "description": "Automatically tag and analyze content performance without manual setup."
       }
     ]
+  },
+  "aem-sites": {
+    "model": "signals",
+    "sections": [
+      "estate",
+      "business-drivers",
+      "current-platform",
+      "cloud-readiness",
+      "content-authoring",
+      "performance-delivery",
+      "edge-delivery",
+      "integrations-compliance",
+      "team-operations",
+      "migration-approach"
+    ],
+    "headlineName": "Likely Adobe Consulting Services category",
+    "capabilitiesName": "Matched signals",
+    "sizeOrder": [
+      "medium",
+      "medium-to-large",
+      "large"
+    ],
+    "noMatchSize": "small",
+    "headlines": [
+      {
+        "id": "no-signals",
+        "label": "No signals detected yet",
+        "steps": []
+      },
+      {
+        "id": "scoped-assessment",
+        "label": "Integrated Services activation or a scoped assessment",
+        "steps": [
+          {
+            "title": "Entry step",
+            "text": "Assessment (Best Practices Analyzer and refactoring estimate)"
+          },
+          {
+            "title": "Sequence",
+            "text": "Assessment (Best Practices Analyzer and refactoring estimate), then migration, then optional modernization (Edge Delivery Services, headless delivery, or a new authoring model). Anchor next steps to real Adobe Consulting Services offerings and reconcile against the internal tiered packages before quoting any shape."
+          }
+        ]
+      },
+      {
+        "id": "integrated-services",
+        "label": "Integrated Services, moving toward Custom Services",
+        "steps": [
+          {
+            "title": "Entry step",
+            "text": "Assessment (Best Practices Analyzer and refactoring estimate)"
+          },
+          {
+            "title": "Sequence",
+            "text": "Assessment (Best Practices Analyzer and refactoring estimate), then migration, then optional modernization (Edge Delivery Services, headless delivery, or a new authoring model). Anchor next steps to real Adobe Consulting Services offerings and reconcile against the internal tiered packages before quoting any shape."
+          }
+        ]
+      },
+      {
+        "id": "custom-services",
+        "label": "Custom Services (Migrations, Upgrades and Evolution, Full-Scale Implementation)",
+        "steps": [
+          {
+            "title": "Entry step",
+            "text": "Assessment (Best Practices Analyzer and refactoring estimate)"
+          },
+          {
+            "title": "Sequence",
+            "text": "Assessment (Best Practices Analyzer and refactoring estimate), then migration, then optional modernization (Edge Delivery Services, headless delivery, or a new authoring model). Anchor next steps to real Adobe Consulting Services offerings and reconcile against the internal tiered packages before quoting any shape."
+          }
+        ]
+      }
+    ],
+    "sizes": [
+      {
+        "id": "small",
+        "label": "Small / assessment",
+        "title": "Scoped assessment",
+        "headline": "scoped-assessment",
+        "model": "Integrated Services activation or a scoped assessment",
+        "text": "BPA-driven readiness assessment, refactoring estimate, and a migration roadmap; no build. Do not take a Best Practices Analyzer (BPA) complexity flag at face value. Review the detailed output first, since a high-complexity rating is often driven by easily fixed items such as broken assets."
+      },
+      {
+        "id": "medium",
+        "label": "Medium",
+        "title": "Streamlined migration",
+        "headline": "integrated-services",
+        "model": "Integrated Services, moving toward Custom Services",
+        "text": "Streamlined migration of a clean estate, optionally with an Edge Delivery Services pilot on one site."
+      },
+      {
+        "id": "large",
+        "label": "Large",
+        "title": "Full migration and modernization",
+        "headline": "custom-services",
+        "model": "Custom Services (Migrations, Upgrades and Evolution, Full-Scale Implementation)",
+        "text": "Heavy refactoring, full content transfer, multi-site cutover, plus Edge Delivery Services or modernization workstreams and enablement."
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "g1",
+        "label": "g1: Heavily customized, legacy Maven, mixed mutable/immutable",
+        "description": "Large refactoring effort. Code refactoring plus content transfer, phased migration.",
+        "rule": "Needs 2 tagged answer(s)",
+        "min": 2,
+        "any": [
+          {
+            "section": "current-platform",
+            "question": "q2-1",
+            "option": "heavily-customized"
+          },
+          {
+            "section": "current-platform",
+            "question": "q2-2",
+            "option": "a-large-amount"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-1",
+            "option": "run-with-significant-findings"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-2",
+            "option": "heavily-mixed"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-9",
+            "option": "legacy-maven-structure"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-12",
+            "option": "fragile-and-inherited"
+          }
+        ],
+        "indicates": "Large refactoring effort",
+        "motion": "Code refactoring plus content transfer, phased migration",
+        "size": "large"
+      },
+      {
+        "id": "g2",
+        "label": "g2: Reasonably clean, archetype-aligned code base",
+        "description": "Lower-effort lift. Assessment plus a streamlined cloud migration.",
+        "rule": "Needs 3 tagged answer(s); not if g1 applies",
+        "min": 3,
+        "notIf": "g1",
+        "any": [
+          {
+            "section": "current-platform",
+            "question": "q2-1",
+            "option": "mostly-out-of-the-box"
+          },
+          {
+            "section": "current-platform",
+            "question": "q2-9",
+            "option": "no"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-2",
+            "option": "cleanly-separated"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-9",
+            "option": "current-cloud-archetype"
+          },
+          {
+            "section": "cloud-readiness",
+            "question": "q3-12",
+            "option": "well-understood-and-documented"
+          }
+        ],
+        "indicates": "Lower-effort lift",
+        "motion": "Assessment plus a streamlined cloud migration",
+        "size": "medium"
+      },
+      {
+        "id": "g3",
+        "label": "g3: Performance and SEO are a business problem",
+        "description": "Strong case for Edge Delivery (EDS), if client-side content stays visible to crawlers. Cloud migration with an Edge Delivery Services workstream.",
+        "rule": "Needs 2 tagged answer(s)",
+        "min": 2,
+        "any": [
+          {
+            "section": "estate",
+            "question": "q0-10",
+            "option": "slow-site-performance"
+          },
+          {
+            "section": "business-drivers",
+            "question": "q1-3",
+            "option": "site-performance-and-seo"
+          },
+          {
+            "section": "performance-delivery",
+            "question": "q5-1",
+            "option": "failing-on-many-pages"
+          },
+          {
+            "section": "performance-delivery",
+            "question": "q5-2",
+            "option": "quite-a-bit"
+          },
+          {
+            "section": "performance-delivery",
+            "question": "q5-2",
+            "option": "very-much"
+          },
+          {
+            "section": "performance-delivery",
+            "question": "q5-3",
+            "option": "yes"
+          }
+        ],
+        "indicates": "Strong case for Edge Delivery (EDS), if client-side content stays visible to crawlers",
+        "motion": "Cloud migration with an Edge Delivery Services workstream",
+        "size": "medium-to-large"
+      },
+      {
+        "id": "g4",
+        "label": "g4: Heavy back-end (Java) processing or third-party-sourced content",
+        "description": "EDS carries migration and search-visibility risk. Assessment first; scope front-end rework and crawler visibility before committing to EDS.",
+        "rule": "Needs 1 tagged answer(s)",
+        "min": 1,
+        "any": [
+          {
+            "section": "performance-delivery",
+            "question": "q5-8",
+            "option": "yes"
+          },
+          {
+            "section": "edge-delivery",
+            "question": "q6-8",
+            "option": "yes"
+          },
+          {
+            "section": "edge-delivery",
+            "question": "q6-9",
+            "option": "yes"
+          }
+        ],
+        "indicates": "EDS carries migration and search-visibility risk",
+        "motion": "Assessment first; scope front-end rework and crawler visibility before committing to EDS",
+        "size": "add-to-size"
+      },
+      {
+        "id": "g5",
+        "label": "g5: Wants a simpler code base and has a small developer team",
+        "description": "Leans toward EDS. Cloud migration with an Edge Delivery Services workstream.",
+        "rule": "Needs all of: g5a, g5b",
+        "all": true,
+        "any": [
+          {
+            "section": "edge-delivery",
+            "question": "q6-6",
+            "option": "yes"
+          },
+          {
+            "section": "team-operations",
+            "question": "q8-2",
+            "option": "fewer-than-5-people"
+          }
+        ],
+        "indicates": "Leans toward EDS",
+        "motion": "Cloud migration with an Edge Delivery Services workstream",
+        "size": "medium-to-large"
+      },
+      {
+        "id": "g6",
+        "label": "g6: Platform-level authorization required (FedRAMP or equivalent)",
+        "description": "Route may be constrained. Assessment first; verify Cloud Service versus Managed Services authorization status with product or security.",
+        "rule": "Needs 1 tagged answer(s)",
+        "min": 1,
+        "any": [
+          {
+            "section": "estate",
+            "question": "q0-11",
+            "option": "yes-fedramp"
+          },
+          {
+            "section": "estate",
+            "question": "q0-11",
+            "option": "yes-a-comparable-framework-for-example"
+          },
+          {
+            "section": "integrations-compliance",
+            "question": "q7-7",
+            "option": "yes"
+          }
+        ],
+        "indicates": "Route may be constrained",
+        "motion": "Assessment first; verify Cloud Service versus Managed Services authorization status with product or security",
+        "size": "to-be-determined"
+      },
+      {
+        "id": "g7",
+        "label": "g7: Classic UI, static templates, foundation components",
+        "description": "Modernization debt beyond just cloud. Modernization tooling plus refactoring inside the migration.",
+        "rule": "Needs 2 tagged answer(s)",
+        "min": 2,
+        "any": [
+          {
+            "section": "current-platform",
+            "question": "q2-3",
+            "option": "mostly-static"
+          },
+          {
+            "section": "current-platform",
+            "question": "q2-4",
+            "option": "mostly-classic-ui"
+          },
+          {
+            "section": "current-platform",
+            "question": "q2-5",
+            "option": "mostly-foundation-components"
+          }
+        ],
+        "indicates": "Modernization debt beyond just cloud",
+        "motion": "Modernization tooling plus refactoring inside the migration",
+        "size": "add-to-size"
+      },
+      {
+        "id": "g8",
+        "label": "g8: End-of-support or contract deadline",
+        "description": "Time-boxed migration. Phased migration with a protected cutover plan.",
+        "rule": "Needs 1 tagged answer(s)",
+        "min": 1,
+        "any": [
+          {
+            "section": "estate",
+            "question": "q0-10",
+            "option": "an-end-of-support-timeline"
+          },
+          {
+            "section": "migration-approach",
+            "question": "q9-1",
+            "option": "end-of-support"
+          },
+          {
+            "section": "migration-approach",
+            "question": "q9-1",
+            "option": "a-contract-event"
+          }
+        ],
+        "indicates": "Time-boxed migration",
+        "motion": "Phased migration with a protected cutover plan",
+        "size": "medium-to-large"
+      },
+      {
+        "id": "g9",
+        "label": "g9: Weak internal DevOps or cloud skills",
+        "description": "Operating-model gap. Enablement and change management alongside the build.",
+        "rule": "Needs 2 tagged answer(s)",
+        "min": 2,
+        "any": [
+          {
+            "section": "current-platform",
+            "question": "q2-6",
+            "option": "manual-package-installs"
+          },
+          {
+            "section": "team-operations",
+            "question": "q8-4",
+            "option": "limited"
+          },
+          {
+            "section": "team-operations",
+            "question": "q8-5",
+            "option": "mostly-manual"
+          },
+          {
+            "section": "team-operations",
+            "question": "q8-6",
+            "option": "no"
+          }
+        ],
+        "indicates": "Operating-model gap",
+        "motion": "Enablement and change management alongside the build",
+        "size": "add-on"
+      }
+    ]
   }
 }

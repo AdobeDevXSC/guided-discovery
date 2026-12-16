@@ -152,10 +152,33 @@ const STARTER_TEMPLATE = `<!doctype html>
 </html>
 `;
 
+// Whose wrap-up skill and template are shown. '' is the shared documents the CJA assessments use; every
+// other assessment has its own and never falls back to the CJA ones (see actions/lib/settings.js).
+const WRAPUP_SCOPES = [
+  { value: '', label: 'CJA assessments (shared)' },
+  { value: 'aem-sites', label: 'AEM Sites assessment' },
+];
+const SHARED_FALLBACK = ['self-guided', 'facilitator-led'];
+
+// Says which skill/template a wrap-up of the chosen assessment uses when it differs from what is shown.
+function InUseNote({
+  kind, assessment, saved, inUse,
+}) {
+  if (!assessment || saved) return null;
+  if (inUse) return <p className="muted small">None saved for this assessment; its wrap-ups use the shared CJA {kind}.</p>;
+  return (
+    <p className="error small" role="status">
+      {kind === 'skill'
+        ? 'No skill is saved for this assessment, so Finish & Wrap Up and Send to AI fail until one is saved.'
+        : 'No template is saved for this assessment; wrap-ups return Claude’s reply as it is.'}
+    </p>
+  );
+}
+
 // The wrap-up template: HTML with {{fields}}. With one saved, Claude returns only the content as JSON and the
 // guide is this template filled with it (much faster than having Claude write the whole document).
 function TemplateCard({
-  token, org, editor, template, onSaved,
+  token, org, editor, assessment, inUse, template, onSaved,
 }) {
   const [text, setText] = useState((template && template.text) || '');
   const [saving, setSaving] = useState(false);
@@ -181,7 +204,9 @@ function TemplateCard({
   };
 
   const save = () => run('change the template', async () => {
-    const res = await saveTemplate({ token, org, editor, template: { text } });
+    const res = await saveTemplate({
+      token, org, editor, assessment, template: { text },
+    });
     onSaved(res.template);
     setMessage({ ok: true, text: 'Template saved. New wrap-ups will use it.' });
   });
@@ -191,10 +216,10 @@ function TemplateCard({
   });
   const remove = () => run('remove the template', async () => {
     await saveTemplate({
-      token, org, editor, clear: true,
+      token, org, editor, assessment, clear: true,
     });
     onSaved(null); setText(''); setPreview(null); setConfirming(false);
-    setMessage({ ok: true, text: 'Template removed. Wrap-ups return Claude’s reply as it is.' });
+    setMessage({ ok: true, text: assessment && SHARED_FALLBACK.includes(assessment) ? 'Template removed. Wrap-ups use the shared CJA template.' : 'Template removed. Wrap-ups return Claude’s reply as it is.' });
   });
 
   return (
@@ -208,6 +233,7 @@ function TemplateCard({
         <code>{' {{computed.engagement.label}}'}</code> and <code>{'{{#each computed.capabilities}}{{label}}{{/each}}'}</code> for
         facts taken from the scoring rules. Claude&rsquo;s text is always escaped.
       </p>
+      <InUseNote kind="template" assessment={assessment} saved={template} inUse={inUse} />
       <form onSubmit={(e) => { e.preventDefault(); save(); }}>
         <label className="field">
           Template (HTML)
@@ -253,7 +279,7 @@ function TemplateCard({
 // The wrap-up skill: instructions (SKILL.md-style) sent to Claude as the system prompt when a user
 // finishes the assessment; the reply becomes their guide. Paste text or load it from a .md file.
 function SkillCard({
-  token, org, editor, skill, onSaved,
+  token, org, editor, assessment, inUse, skill, onSaved,
 }) {
   const [name, setName] = useState((skill && skill.name) || '');
   const [text, setText] = useState((skill && skill.text) || '');
@@ -321,7 +347,7 @@ function SkillCard({
     setSaving(true); setErrors(null); setMessage(null);
     try {
       const res = await saveSkill({
-        token, org, editor, skill: { name, text, files },
+        token, org, editor, assessment, skill: { name, text, files },
       });
       onSaved(res.skill);
       setMessage({ ok: true, text: 'Skill saved.' });
@@ -338,6 +364,7 @@ function SkillCard({
       <p className="muted small">
         Sent to Claude as the system prompt when someone chooses Finish &amp; Wrap Up. Their answers follow it, and the reply becomes their guide.
       </p>
+      <InUseNote kind="skill" assessment={assessment} saved={skill} inUse={inUse} />
       <form onSubmit={(e) => { e.preventDefault(); save(); }}>
         <label className="field">
           Name
@@ -468,22 +495,29 @@ function PromptEditor({
 
 export default function SettingsPage({ token, org, profile }) {
   const [state, setState] = useState({
-    loading: true, error: null, ai: null, prompts: null, skill: null, template: null,
+    loading: true, error: null, ai: null, prompts: null, skill: null, template: null, inUse: null,
   });
+  const [assessment, setAssessment] = useState('');
   const [editing, setEditing] = useState(null);
   const editor = profile && (profile.email || profile.name);
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
-      const res = await fetchSettings({ token, org });
+      const res = await fetchSettings({ token, org, assessment });
       setState({
-        loading: false, error: null, ai: res.ai, prompts: res.prompts || [], skill: res.skill || null, template: res.template || null,
+        loading: false,
+        error: null,
+        ai: res.ai,
+        prompts: res.prompts || [],
+        skill: res.skill || null,
+        template: res.template || null,
+        inUse: res.inUse || null,
       });
     } catch (e) {
       setState((s) => ({ ...s, loading: false, error: e }));
     }
-  }, [token, org]);
+  }, [token, org, assessment]);
   useEffect(() => { load(); }, [load]);
 
   const byName = (list) => [...list].sort((a, b) => {
@@ -519,8 +553,34 @@ export default function SettingsPage({ token, org, profile }) {
           <div className="settings-main">
             <ApiKey token={token} org={org} editor={editor} ai={state.ai} onSaved={(ai) => setState((s) => ({ ...s, ai }))} />
 
-            <SkillCard token={token} org={org} editor={editor} skill={state.skill} onSaved={(skill) => setState((s) => ({ ...s, skill }))} />
-            <TemplateCard token={token} org={org} editor={editor} template={state.template} onSaved={(template) => setState((s) => ({ ...s, template }))} />
+            <section className="filters no-print" aria-label="Wrap-up skill and template for">
+              <label>
+                Wrap-up skill and template for
+                <select value={assessment} onChange={(e) => setAssessment(e.target.value)} disabled={state.loading}>
+                  {WRAPUP_SCOPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </label>
+            </section>
+            <SkillCard
+              key={`skill-${assessment}`}
+              token={token}
+              org={org}
+              editor={editor}
+              assessment={assessment}
+              inUse={state.inUse && state.inUse.skill}
+              skill={state.skill}
+              onSaved={(skill) => setState((s) => ({ ...s, skill, inUse: { ...s.inUse, skill: 'saved' } }))}
+            />
+            <TemplateCard
+              key={`template-${assessment}`}
+              token={token}
+              org={org}
+              editor={editor}
+              assessment={assessment}
+              inUse={state.inUse && state.inUse.template}
+              template={state.template}
+              onSaved={(template) => (template ? setState((s) => ({ ...s, template, inUse: { ...s.inUse, template: 'saved' } })) : load())}
+            />
 
             <section className="settings-card" aria-labelledby="prompts-h">
               <div className="settings-card-head">

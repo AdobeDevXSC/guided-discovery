@@ -20,7 +20,12 @@ Each assessment's scoring rules live in `actions/lib/scoring-config.json`, keyed
 - **`sizes`:** engagement sizes, checked in order with `maxCapabilities` and `maxReadiness`.
 - **`capabilities`:** labels and descriptions.
 
-Change the rules through a PR. `test/scoring.test.js` checks them against the real questions (`test/fixtures/self-guided-questions.json`).
+**Signal rules (`aem-sites`).** `"model": "signals"` scores the AEM Sites assessment the way its facilitator page sizes an engagement (the page's `SIGNALS`, `detectSignals()` and `roughSize()`):
+- **`capabilities`:** the signals `g1`..`g9`. Each lists `any` answers as `{ section, question, option }` keys and applies when at least `min` of them are picked, or every one with `all: true`. `notIf: "g1"` drops it when that signal applies. `size` is `medium`, `medium-to-large` or `large` (a motion), `add-to-size` or `add-on` (an adjustment), or `to-be-determined` (a check); `indicates` and `motion` are the page's text.
+- **Engagement:** the highest motion size among the matched signals (`sizeOrder`), starting from `medium`; `medium-to-large` becomes `large` when an `add-to-size` signal also applies, otherwise `medium`. With no motion signal it is `noMatchSize` (`small`), as on the page.
+- **Headline:** the size's `headline` (its likely Adobe Consulting Services category), or `no-signals` when nothing matched. The result also lists `motions`, `adjustments` and `checks` (signal IDs); it has no `readinessPct`.
+
+Change the rules through a PR. `test/aem-sites.test.js` checks the signal rules against `scripts/aem-sites-questions.json`. `test/scoring.test.js` checks them against the real questions (`test/fixtures/self-guided-questions.json`).
 
 Answers are checked against the bank. Option and question IDs are the stable keys: authors can reword labels freely, but shouldn't change or reuse an ID after launch.
 
@@ -30,8 +35,8 @@ Answers are checked against the bank. Option and question IDs are the stable key
 {
   "responseId": "uuid",               // public resume token, unique; kept by the browser (localStorage gd:session)
   "schemaVersion": 2,
-  "assessment": "self-guided",        // self-guided | facilitator-led; same value as the profile's assessment
-  "view": "executive",                // facilitator-led only: executive | practitioner (the session that ran)
+  "assessment": "self-guided",        // self-guided | facilitator-led | aem-sites; same value as the profile's assessment
+  "view": "executive",                // facilitator-led and aem-sites only: executive | practitioner (the session that ran)
   "userId": "uuid | null",            // the person (cja_users), from the linked profile
   "submissionId": "uuid | null",      // the profile record that handed off (?lead=)
   "status": "started | in_progress | completed",
@@ -49,6 +54,8 @@ Answers are checked against the bank. Option and question IDs are the stable key
   "result": {                         // computed on the server at complete, and again on later edits
     "readinessPct": 0.75, "headline": "<headline id>", "engagement": "<size id>",
     "matchedCapabilities": [{ "id": "<capability>", "reasons": [{ "section": "", "question": "", "option": "", "choice": "", "upgrade": true }] }],
+    // aem-sites (signal rules): no readinessPct; matchedCapabilities are the matched signals, plus
+    // "model": "signals", "motions": ["g1"], "adjustments": ["g4"], "checks": ["g6"]
     "computedAt": "ISO-8601"
   },
   "client": { "userAgent": "" },

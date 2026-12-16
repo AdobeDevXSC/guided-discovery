@@ -43,7 +43,7 @@ adds what is missing and never deletes; `--questions` also copies the question b
 ## What a deploy does not carry over
 
 A new workspace has its own empty database. After the first production deploy, open the admin UI there and re-enter the
-Bedrock API key, the wrap-up skill and template, and the prompts. Questions and assessment data are not copied from Stage.
+Bedrock API key, the wrap-up skills and templates (the shared CJA ones and each assessment's own), and the prompts. Questions and assessment data are not copied from Stage.
 
 Deploys use the `oauth_sts` sign-in from `adobe/aio-apps-action`; check the first run's log if Adobe changes it.
 

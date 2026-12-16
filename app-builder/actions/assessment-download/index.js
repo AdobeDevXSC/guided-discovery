@@ -6,6 +6,10 @@ const DOWNLOADS = {
   facilitator: {
     file: 'facilitator.html',
     name: 'aa-to-cja-facilitator.html'
+  },
+  'aem-facilitator': {
+    file: 'aem-facilitator.html',
+    name: 'aem-sites-facilitator.html'
   }
 }
 

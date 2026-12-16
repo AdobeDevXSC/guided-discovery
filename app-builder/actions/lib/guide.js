@@ -16,13 +16,23 @@ function sharedPrompt (prompts) {
   return [...(prompts || [])].sort(comparePrompts)[0] || null
 }
 
-async function loadConfiguration (client) {
+/** An assessment's skill or template document: its own first, then (CJA assessments only) the shared one. */
+async function findSetting (store, base, assessment) {
+  for (const key of settings.settingKeys(base, assessment)) {
+    const doc = await findOneOrNull(store, { key })
+    if (doc && doc.text) return doc
+  }
+  return null
+}
+
+/** The skill, prompt and template a wrap-up of this assessment uses. */
+async function loadConfiguration (client, assessment) {
   const store = client.collection(settings.SETTINGS_COLLECTION)
   const prompts = await client.collection(settings.PROMPTS_COLLECTION).find({}).limit(500).toArray()
   return {
-    skill: await findOneOrNull(store, { key: settings.SKILL_KEY }),
+    skill: await findSetting(store, settings.SKILL_KEY, assessment),
     prompt: sharedPrompt(prompts),
-    template: await findOneOrNull(store, { key: settings.TEMPLATE_KEY })
+    template: await findSetting(store, settings.TEMPLATE_KEY, assessment)
   }
 }
 
@@ -51,4 +61,4 @@ function prepare ({ assessment, response, profile, sections, skill, prompt, temp
   }
 }
 
-module.exports = { comparePrompts, sharedPrompt, loadConfiguration, prepare }
+module.exports = { comparePrompts, sharedPrompt, findSetting, loadConfiguration, prepare }

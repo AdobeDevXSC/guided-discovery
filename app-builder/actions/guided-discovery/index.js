@@ -55,7 +55,7 @@ function readBody (params) {
 // Public endpoint for assessment responses (collection assessment_responses). A response is
 // token-gated by its random responseId, which the browser keeps to autosave and resume.
 //   POST {op:'start', assessment?, view?, leadRef?, source, contentVersion} -> 201 {responseId, linked}
-//        assessment is self-guided (default) or facilitator-led; facilitator-led also needs view
+//        assessment is self-guided (default), facilitator-led or aem-sites; the last two also need view
 //        (executive or practitioner), the version of the page that ran
 //   POST {op:'link', responseId, leadRef}                    -> 200 {linked} (only if not yet linked)
 //   POST {op:'save', responseId, section, rev, data, progress?} -> 200 {rev, savedAt}; 409 if rev is stale
@@ -428,7 +428,7 @@ async function wrapupSend (client, col, responseId, params) {
   }
   if (mine.length >= 5) return reply(429, { ok: false, error: 'too many attempts for this assessment' })
 
-  const configuration = await guide.loadConfiguration(client)
+  const configuration = await guide.loadConfiguration(client, doc.assessment)
   if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: 'no wrap-up skill is configured' })
   const store = client.collection(settings.SETTINGS_COLLECTION)
   if (!settings.hasKey(await findOneOrNull(store, { key: settings.AI_KEY }))) return reply(400, { ok: false, error: 'no API key is configured' })

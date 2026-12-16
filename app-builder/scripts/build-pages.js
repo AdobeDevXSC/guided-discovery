@@ -11,12 +11,17 @@
 //
 // Every edit must match exactly once, so a master that changed shape fails loudly instead of producing a page
 // that saves to the wrong place.
+//
+// It also builds the AEM Sites facilitator page from its own master (pages-master/aem-facilitator.html):
+//   web-src/aem-facilitator.html  the master as it is, with the current wrap-up guide code; saves as "aem-sites"
+//                                 with the view from ?view=executive|practitioner
 const fs = require('fs')
 const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
 const SNIPPET = path.join(ROOT, 'web-src', 'wrapup-guide.snippet.js')
+const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
 
 function replaceOnce (html, from, to) {
   const count = html.split(from).length - 1
@@ -106,15 +111,32 @@ function build (master, snippet) {
   return [selfGuided(master, snippet), facilitator(master, snippet)]
 }
 
+// The AEM page carries its own App Builder block (API base, aem-sites keys); the build checks it and brings the
+// wrap-up code up to date, with the guide's file name and the page that shows it adapted to this page.
+const AEM_FILE = 'aem-facilitator.html'
+const AEM_SNIPPET_EDITS = [
+  ["'-Analytics-Modernization-Guide'", "'-Experience-Manager-Modernization-Guide'"],
+  ["if (window.CURRENT_PAGE_ID === 'onepager') renderOnePager();", "if (window.CURRENT_PAGE_ID === 'summary') renderSummary();"]
+]
+function aemFacilitator (master, snippet) {
+  for (const line of [BASE_LINE, "const ASSESSMENT='aem-sites';", `const SOURCE='app-builder:/${AEM_FILE}';`]) {
+    if (master.split(line).length !== 2) throw new Error(`pages-master/${AEM_FILE} must contain exactly once: ${line.slice(0, 80)}`)
+  }
+  if (!master.includes(WRAP_START)) throw new Error(`pages-master/${AEM_FILE} has no wrap-up markers`)
+  const aemSnippet = AEM_SNIPPET_EDITS.reduce((text, [from, to]) => replaceOnce(text, from, to), snippet)
+  return { file: AEM_FILE, html: applyWrapUp(master, aemSnippet) }
+}
+
 function main () {
   const masterPath = process.argv[2] || MASTER
   const master = fs.readFileSync(masterPath, 'utf8')
   const snippet = fs.readFileSync(SNIPPET, 'utf8')
-  for (const { file, html } of build(master, snippet)) {
+  const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
+  for (const { file, html } of [...build(master, snippet), aem]) {
     fs.writeFileSync(path.join(ROOT, 'web-src', file), html)
     console.log(`wrote web-src/${file}`)
   }
 }
 
 if (require.main === module) main()
-module.exports = { build, selfGuided, facilitator, MASTER, SNIPPET, BASE_LINE, SYNC_END, WRAP_START, WRAP_END }
+module.exports = { build, selfGuided, facilitator, aemFacilitator, MASTER, AEM_MASTER, SNIPPET, BASE_LINE, SYNC_END, WRAP_START, WRAP_END }

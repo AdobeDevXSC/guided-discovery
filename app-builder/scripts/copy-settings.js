@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Copies the admin settings from the Stage database to the Production database, once, after Production is
 // deployed (the deploy provisions its database):
-//   - app_settings: the encrypted Bedrock API key, the wrap-up skill and the wrap-up template
+//   - app_settings: the encrypted Bedrock API key and the wrap-up skills and templates (every key: the shared
+//                   'skill' / 'template' and the per-assessment 'skill:<id>' / 'template:<id>')
 //   - ai_prompts:   the saved prompts
 // The saved API key is copied exactly as stored (encrypted). It stays readable in Production because the
 // workflow uses the same AI_KEY_PUBLIC / AI_KEY_PRIVATE pair.

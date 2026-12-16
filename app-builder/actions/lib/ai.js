@@ -82,7 +82,8 @@ const STALE_MS = 15 * 60 * 1000
 
 const ASSESSMENT_LABELS = {
   'self-guided': 'Adobe Analytics to Customer Journey Analytics self-guided assessment',
-  'facilitator-led': 'Adobe Analytics to Customer Journey Analytics facilitator-led assessment'
+  'facilitator-led': 'Adobe Analytics to Customer Journey Analytics facilitator-led assessment',
+  'aem-sites': 'Adobe Experience Manager Sites modernization assessment'
 }
 const VIEW_LABELS = { executive: 'executive session', practitioner: 'practitioner session' }
 const words = (id) => String(id || '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())
@@ -94,16 +95,25 @@ function resultLines (assessment, result) {
   const rules = SCORING[assessment] || {}
   const lines = []
   if (typeof result.readinessPct === 'number') lines.push(`Readiness: ${Math.round(result.readinessPct * 100)}%`)
-  if (result.headline) lines.push(`Readiness band: ${labelOf(rules.headlines, result.headline)}`)
+  if (result.headline) lines.push(`${rules.headlineName || 'Readiness band'}: ${labelOf(rules.headlines, result.headline)}`)
   if (result.engagement) {
     const size = (rules.sizes || []).find((x) => x.id === result.engagement)
-    lines.push(`Recommended engagement: ${size ? `${size.label} (${size.title}, ${size.duration})` : words(result.engagement)}`)
+    const detail = size ? [size.title, size.duration].filter(Boolean).join(', ') : ''
+    lines.push(`Recommended engagement: ${size ? `${size.label}${detail ? ` (${detail})` : ''}` : words(result.engagement)}`)
   }
   const caps = result.matchedCapabilities || []
-  lines.push(`Matched capabilities (${caps.length}):`)
+  lines.push(`${rules.capabilitiesName || 'Matched capabilities'} (${caps.length}):`)
   for (const c of caps) {
     const cap = (rules.capabilities || []).find((x) => x.id === c.id)
     lines.push(`- ${cap ? `${cap.label}: ${cap.description}` : words(c.id)}`)
+  }
+  if (rules.model === 'signals') {
+    const signal = (id) => (rules.capabilities || []).find((x) => x.id === id)
+    const rows = [['Motions', result.motions, (s) => s.motion], ['Adjustments', result.adjustments, (s) => `${s.indicates}: ${s.motion}`], ['Check', result.checks, (s) => s.motion]]
+    for (const [name, ids, text] of rows) {
+      const found = (ids || []).map(signal).filter(Boolean)
+      if (found.length) lines.push(`${name}:`, ...found.map((s) => `- ${text(s)}`))
+    }
   }
   return lines
 }
