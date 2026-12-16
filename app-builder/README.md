@@ -14,7 +14,7 @@ Every branch push deploys both orgs' Stage, and `main` deploys both orgs' Produc
 app's API reference shows the endpoint of the environment it is opened from. The URLs below use `<stage host>`, the
 primary org's Stage host.
 
-The public environment landing page is served at `/` on every host. It links to each environment's self-guided and facilitator assessments, the primary org's environments first and the standby org's in a separate section. Each admin viewer opens through Experience Cloud Shell with its own IMS org selected. `build-pages.js` generates those sections from `environments.json`. The admin UI is at `/admin.html` and requires sign-in.
+The public environment landing page is served at `/` on every host. It links to the self-guided and facilitator assessments of the Stage and Production environments of one org: the org whose host serves the page (on any other host, such as localhost, the primary org). People can't choose the org. Its admin viewer links open Experience Cloud Shell with that IMS org selected. `build-pages.js` generates one section per org from `environments.json`, and a script on the page keeps only the right one. The admin UI is at `/admin.html` and requires sign-in.
 
 | Piece | Where |
 |---|---|

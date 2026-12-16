@@ -150,8 +150,9 @@ function aemFacilitator (master, snippet, config = envs.CONFIG) {
   return { file: AEM_FILE, html: applyWrapUp(html, aemSnippet) }
 }
 
-// The public landing page (web-src/index.html): the primary org's Stage and Production panels, then a compact
-// section per other org (a standby org, for testing), all between these markers.
+// The public landing page (web-src/index.html): one group of Stage and Production panels per org, between these
+// markers. Every org's landing page is the same file, so a script keeps only the group of the org whose host serves
+// the page; on any other host (localhost, landing.adobe.com, ...) it keeps the primary org. People can't pick an org.
 const ENV_START = '<!-- >>> environments: built by scripts/build-pages.js from environments.json, do not edit here -->'
 const ENV_END = '<!-- <<< environments -->'
 const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>'
@@ -231,23 +232,26 @@ function environmentPanel (env, pad) {
   return panel.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
 }
 
+// keeps the org group whose hosts include this page's host, else the primary one (data-primary), and removes the rest
+const ORG_SCRIPT = `<script>
+  (function () {
+    var groups = [].slice.call(document.querySelectorAll('.environments[data-org]'))
+    var here = groups.filter(function (g) { return g.getAttribute('data-hosts').split(' ').indexOf(location.hostname) !== -1 })[0] ||
+      groups.filter(function (g) { return g.hasAttribute('data-primary') })[0]
+    groups.forEach(function (g) { if (g === here) g.hidden = false; else g.remove() })
+  })()
+</script>`
+
 function environmentSections (config = envs.CONFIG) {
   const all = envs.environments(config)
-  const primaryPanels = all.filter((e) => e.primary).map((e) => environmentPanel(e, 8)).join('\n')
-  const standby = envs.orgKeys(config).slice(1).map((org) => {
-    const o = config.orgs[org]
-    const panels = all.filter((e) => e.org === org).map((e) => environmentPanel(e, 10)).join('\n')
-    return `      <section class="standby-org" aria-labelledby="${org}-org-heading">
-        <div class="standby-intro">
-          <h2 id="${org}-org-heading">${o.name} org (standby)</h2>
-          <p>${o.label}. For testing only: the live pages and their data use the ${config.orgs[config.primary].label} org above.</p>
-        </div>
-        <div class="environments">
-${panels}
-        </div>
-      </section>`
+  const groups = envs.orgKeys(config).map((org) => {
+    const mine = all.filter((e) => e.org === org)
+    const hosts = mine.map((e) => new URL(e.host).hostname).join(' ')
+    const primary = org === config.primary
+    const panels = mine.map((e) => environmentPanel(e, 8)).join('\n')
+    return `      <div class="environments" data-org="${org}" data-hosts="${hosts}"${primary ? ' data-primary' : ' hidden'}>\n${panels}\n      </div>`
   })
-  return [`      <div class="environments">\n${primaryPanels}\n      </div>`, ...standby].join('\n')
+  return [...groups, ORG_SCRIPT.split('\n').map((l) => '      ' + l).join('\n')].join('\n')
 }
 
 function landing (html, config = envs.CONFIG) {

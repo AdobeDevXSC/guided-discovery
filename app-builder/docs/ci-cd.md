@@ -105,7 +105,7 @@ The cutover makes the Marketing org the primary. Both orgs keep deploying until 
 2. **Switch the primary org.** In `environments.json`, set `"primary": "marketing"`. Then run
    `node scripts/build-pages.js` and `npm test`. The rebuild:
    - points both masters, and the built pages, at the Marketing hosts (`API_HOST_OUTSIDE_APP_BUILDER`);
-   - makes the landing page list the Marketing environments first, with the old org as the standby.
+   - makes the Marketing environments the ones the landing page shows on hosts outside both orgs (each org's own hosts always show that org).
 3. **Merge.** Open a pull request with the rebuilt files and merge it. Both orgs deploy, Marketing first.
 4. **Hand over the pages.** Give the rebuilt `web-src/self-guided.html`, `web-src/facilitator.html` and
    `web-src/aem-facilitator.html` to the landing.adobe.com page owner to upload. From then on, people's answers go to

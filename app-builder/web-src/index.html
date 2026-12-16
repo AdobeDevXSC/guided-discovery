@@ -81,18 +81,7 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
       .endpoint-url code { min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: all; }
       .admin-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
       .admin-link .resource-title { color: var(--blue-hover); }
-
-      /* a standby org (environments.json), for testing: same links, more compact */
-      .standby-org { margin-top: 32px; padding-top: 20px; border-top: 1px dashed var(--border-hover); }
-      .standby-intro { margin-bottom: 14px; }
-      .standby-intro h2 { font-size: 17px; }
-      .standby-intro p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-      .standby-org .environment-heading { padding: 12px 16px; }
-      .standby-org .environment h2 { font-size: 16px; }
-      .standby-org .environment-content { padding: 12px 16px 14px; }
-      .standby-org .resource-link { min-height: 44px; padding: 6px 8px; }
-      .standby-org .facilitator-entry { padding: 8px 0 8px 8px; }
-      .standby-org .product-group, .standby-org .endpoint-group, .standby-org .admin-group { margin-top: 14px; padding-top: 12px; }
+      .environments[hidden] { display: none; }
 
       .access-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 20px; padding: 14px 16px; border: 1px solid #d3e6ff; border-radius: 6px; background: #f2f8ff; }
       .info-icon { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--blue); color: white; font-size: 13px; font-weight: 700; line-height: 1; }
@@ -129,7 +118,7 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
         <p>Select Stage or Production, then choose an AA-to-CJA or AEM Sites assessment. Additional products will appear here as they become available.</p>
       </div>
       <!-- >>> environments: built by scripts/build-pages.js from environments.json, do not edit here -->
-      <div class="environments">
+      <div class="environments" data-org="old" data-hosts="20409-157ochretakin-stage.adobeio-static.net 20409-157ochretakin.adobeio-static.net" data-primary>
         <section class="environment" aria-labelledby="stage-heading">
           <div class="environment-heading">
             <h2 id="stage-heading">Stage</h2>
@@ -259,142 +248,144 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
           </div>
         </section>
       </div>
-      <section class="standby-org" aria-labelledby="marketing-org-heading">
-        <div class="standby-intro">
-          <h2 id="marketing-org-heading">Marketing org (standby)</h2>
-          <p>ACS Growth Marketing. For testing only: the live pages and their data use the Adobe (current) org above.</p>
-        </div>
-        <div class="environments">
-          <section class="environment" aria-labelledby="marketing-stage-heading">
-            <div class="environment-heading">
-              <h2 id="marketing-stage-heading">Marketing Stage</h2>
-              <span class="environment-label">Testing environment</span>
-            </div>
-            <div class="environment-content">
-              <h3 class="product-heading">AA-to-CJA</h3>
+      <div class="environments" data-org="marketing" data-hosts="4441287-575darkurial-stage.adobeio-static.net 4441287-575darkurial.adobeio-static.net" hidden>
+        <section class="environment" aria-labelledby="marketing-stage-heading">
+          <div class="environment-heading">
+            <h2 id="marketing-stage-heading">Marketing Stage</h2>
+            <span class="environment-label">Testing environment</span>
+          </div>
+          <div class="environment-content">
+            <h3 class="product-heading">AA-to-CJA</h3>
+            <h4 class="assessment-label">Assessments</h4>
+            <ul class="link-list">
+              <li class="assessment-row"><a class="resource-link" href="https://4441287-575darkurial-stage.adobeio-static.net/self-guided.html" target="_blank" rel="noopener noreferrer">
+                <span class="resource-copy"><span class="resource-title">Self-guided assessment</span><span class="resource-description">Complete an assessment independently</span></span>
+                <span class="resource-arrow" aria-hidden="true">›</span>
+              </a><a class="download-link" href="https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=self-guided" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Stage self-guided assessment HTML" title="Download HTML for hosting">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
+              </a></li>
+              <li class="facilitator-entry">
+                <div class="resource-copy">
+                  <span class="resource-title">Facilitator-led assessment</span>
+                  <span class="resource-description">One form; choose a view</span>
+                </div>
+                <div class="view-options" aria-label="Facilitator assessment views">
+                  <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
+                  <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
+                </div>
+                <a class="download-link" href="https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Stage facilitator-led assessment HTML" title="Download HTML for hosting">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
+                </a>
+              </li>
+            </ul>
+            <div class="product-group">
+              <h3 class="product-heading">AEM Sites</h3>
               <h4 class="assessment-label">Assessments</h4>
               <ul class="link-list">
-                <li class="assessment-row"><a class="resource-link" href="https://4441287-575darkurial-stage.adobeio-static.net/self-guided.html" target="_blank" rel="noopener noreferrer">
-                  <span class="resource-copy"><span class="resource-title">Self-guided assessment</span><span class="resource-description">Complete an assessment independently</span></span>
-                  <span class="resource-arrow" aria-hidden="true">›</span>
-                </a><a class="download-link" href="https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=self-guided" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Stage self-guided assessment HTML" title="Download HTML for hosting">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
-                </a></li>
                 <li class="facilitator-entry">
                   <div class="resource-copy">
-                    <span class="resource-title">Facilitator-led assessment</span>
-                    <span class="resource-description">One form; choose a view</span>
+                    <span class="resource-title">AEM Sites facilitator-led assessment</span>
+                    <span class="resource-description">Workshop review; choose a view</span>
                   </div>
-                  <div class="view-options" aria-label="Facilitator assessment views">
-                    <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
-                    <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
+                  <div class="view-options" aria-label="AEM Sites facilitator assessment views">
+                    <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/aem-facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
+                    <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/aem-facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
                   </div>
-                  <a class="download-link" href="https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Stage facilitator-led assessment HTML" title="Download HTML for hosting">
+                  <a class="download-link" href="https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Stage AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
                   </a>
                 </li>
               </ul>
-              <div class="product-group">
-                <h3 class="product-heading">AEM Sites</h3>
-                <h4 class="assessment-label">Assessments</h4>
-                <ul class="link-list">
-                  <li class="facilitator-entry">
-                    <div class="resource-copy">
-                      <span class="resource-title">AEM Sites facilitator-led assessment</span>
-                      <span class="resource-description">Workshop review; choose a view</span>
-                    </div>
-                    <div class="view-options" aria-label="AEM Sites facilitator assessment views">
-                      <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/aem-facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
-                      <a class="view-option" href="https://4441287-575darkurial-stage.adobeio-static.net/aem-facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
-                    </div>
-                    <a class="download-link" href="https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Stage AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
-                    </a>
-                  </li>
-                </ul>
-              </div>
-              <div class="endpoint-group">
-                <h3>Form submission endpoint</h3>
-                <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
-                <p class="endpoint-url"><span class="endpoint-method">POST</span><code>https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessments</code></p>
-              </div>
-              <div class="admin-group">
-                <h3>Administration</h3>
-                <ul class="link-list">
-                  <li><a class="resource-link admin-link" href="https://experience.adobe.com/?devMode=true&amp;orgId=acsgrowthmarketing#/@acsgrowthmarketing/custom-apps/?localDevUrl=https%3A%2F%2F4441287-575darkurial-stage.adobeio-static.net%2Fadmin.html" target="_blank" rel="noopener noreferrer">
-                    <span class="resource-copy"><span class="resource-title">Open admin viewer</span><span class="resource-description">Profiles, questions, settings, and API reference · Sign-in required</span></span>
-                    <span class="resource-arrow" aria-hidden="true">↗</span>
-                  </a></li>
-                </ul>
-              </div>
             </div>
-          </section>
-          <section class="environment" aria-labelledby="marketing-production-heading">
-            <div class="environment-heading">
-              <h2 id="marketing-production-heading">Marketing Production</h2>
-              <span class="environment-label">Live environment</span>
+            <div class="endpoint-group">
+              <h3>Form submission endpoint</h3>
+              <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
+              <p class="endpoint-url"><span class="endpoint-method">POST</span><code>https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/assessments</code></p>
             </div>
-            <div class="environment-content">
-              <h3 class="product-heading">AA-to-CJA</h3>
+            <div class="admin-group">
+              <h3>Administration</h3>
+              <ul class="link-list">
+                <li><a class="resource-link admin-link" href="https://experience.adobe.com/?devMode=true&amp;orgId=acsgrowthmarketing#/@acsgrowthmarketing/custom-apps/?localDevUrl=https%3A%2F%2F4441287-575darkurial-stage.adobeio-static.net%2Fadmin.html" target="_blank" rel="noopener noreferrer">
+                  <span class="resource-copy"><span class="resource-title">Open admin viewer</span><span class="resource-description">Profiles, questions, settings, and API reference · Sign-in required</span></span>
+                  <span class="resource-arrow" aria-hidden="true">↗</span>
+                </a></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+        <section class="environment" aria-labelledby="marketing-production-heading">
+          <div class="environment-heading">
+            <h2 id="marketing-production-heading">Marketing Production</h2>
+            <span class="environment-label">Live environment</span>
+          </div>
+          <div class="environment-content">
+            <h3 class="product-heading">AA-to-CJA</h3>
+            <h4 class="assessment-label">Assessments</h4>
+            <ul class="link-list">
+              <li class="assessment-row"><a class="resource-link" href="https://4441287-575darkurial.adobeio-static.net/self-guided.html" target="_blank" rel="noopener noreferrer">
+                <span class="resource-copy"><span class="resource-title">Self-guided assessment</span><span class="resource-description">Complete an assessment independently</span></span>
+                <span class="resource-arrow" aria-hidden="true">›</span>
+              </a><a class="download-link" href="https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=self-guided" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Production self-guided assessment HTML" title="Download HTML for hosting">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
+              </a></li>
+              <li class="facilitator-entry">
+                <div class="resource-copy">
+                  <span class="resource-title">Facilitator-led assessment</span>
+                  <span class="resource-description">One form; choose a view</span>
+                </div>
+                <div class="view-options" aria-label="Facilitator assessment views">
+                  <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
+                  <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
+                </div>
+                <a class="download-link" href="https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Production facilitator-led assessment HTML" title="Download HTML for hosting">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
+                </a>
+              </li>
+            </ul>
+            <div class="product-group">
+              <h3 class="product-heading">AEM Sites</h3>
               <h4 class="assessment-label">Assessments</h4>
               <ul class="link-list">
-                <li class="assessment-row"><a class="resource-link" href="https://4441287-575darkurial.adobeio-static.net/self-guided.html" target="_blank" rel="noopener noreferrer">
-                  <span class="resource-copy"><span class="resource-title">Self-guided assessment</span><span class="resource-description">Complete an assessment independently</span></span>
-                  <span class="resource-arrow" aria-hidden="true">›</span>
-                </a><a class="download-link" href="https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=self-guided" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Production self-guided assessment HTML" title="Download HTML for hosting">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
-                </a></li>
                 <li class="facilitator-entry">
                   <div class="resource-copy">
-                    <span class="resource-title">Facilitator-led assessment</span>
-                    <span class="resource-description">One form; choose a view</span>
+                    <span class="resource-title">AEM Sites facilitator-led assessment</span>
+                    <span class="resource-description">Workshop review; choose a view</span>
                   </div>
-                  <div class="view-options" aria-label="Facilitator assessment views">
-                    <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
-                    <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
+                  <div class="view-options" aria-label="AEM Sites facilitator assessment views">
+                    <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/aem-facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
+                    <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/aem-facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
                   </div>
-                  <a class="download-link" href="https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Production facilitator-led assessment HTML" title="Download HTML for hosting">
+                  <a class="download-link" href="https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Production AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
                   </a>
                 </li>
               </ul>
-              <div class="product-group">
-                <h3 class="product-heading">AEM Sites</h3>
-                <h4 class="assessment-label">Assessments</h4>
-                <ul class="link-list">
-                  <li class="facilitator-entry">
-                    <div class="resource-copy">
-                      <span class="resource-title">AEM Sites facilitator-led assessment</span>
-                      <span class="resource-description">Workshop review; choose a view</span>
-                    </div>
-                    <div class="view-options" aria-label="AEM Sites facilitator assessment views">
-                      <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/aem-facilitator.html?view=practitioner" target="_blank" rel="noopener noreferrer">Practitioner view</a>
-                      <a class="view-option" href="https://4441287-575darkurial.adobeio-static.net/aem-facilitator.html?view=executive" target="_blank" rel="noopener noreferrer">Executive view</a>
-                    </div>
-                    <a class="download-link" href="https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=aem-facilitator" target="_blank" rel="noopener noreferrer" aria-label="Download the Marketing Production AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>
-                    </a>
-                  </li>
-                </ul>
-              </div>
-              <div class="endpoint-group">
-                <h3>Form submission endpoint</h3>
-                <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
-                <p class="endpoint-url"><span class="endpoint-method">POST</span><code>https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessments</code></p>
-              </div>
-              <div class="admin-group">
-                <h3>Administration</h3>
-                <ul class="link-list">
-                  <li><a class="resource-link admin-link" href="https://experience.adobe.com/?devMode=true&amp;orgId=acsgrowthmarketing#/@acsgrowthmarketing/custom-apps/?localDevUrl=https%3A%2F%2F4441287-575darkurial.adobeio-static.net%2Fadmin.html" target="_blank" rel="noopener noreferrer">
-                    <span class="resource-copy"><span class="resource-title">Open admin viewer</span><span class="resource-description">Profiles, questions, settings, and API reference · Sign-in required</span></span>
-                    <span class="resource-arrow" aria-hidden="true">↗</span>
-                  </a></li>
-                </ul>
-              </div>
             </div>
-          </section>
-        </div>
-      </section>
+            <div class="endpoint-group">
+              <h3>Form submission endpoint</h3>
+              <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
+              <p class="endpoint-url"><span class="endpoint-method">POST</span><code>https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/assessments</code></p>
+            </div>
+            <div class="admin-group">
+              <h3>Administration</h3>
+              <ul class="link-list">
+                <li><a class="resource-link admin-link" href="https://experience.adobe.com/?devMode=true&amp;orgId=acsgrowthmarketing#/@acsgrowthmarketing/custom-apps/?localDevUrl=https%3A%2F%2F4441287-575darkurial.adobeio-static.net%2Fadmin.html" target="_blank" rel="noopener noreferrer">
+                  <span class="resource-copy"><span class="resource-title">Open admin viewer</span><span class="resource-description">Profiles, questions, settings, and API reference · Sign-in required</span></span>
+                  <span class="resource-arrow" aria-hidden="true">↗</span>
+                </a></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+      <script>
+        (function () {
+          var groups = [].slice.call(document.querySelectorAll('.environments[data-org]'))
+          var here = groups.filter(function (g) { return g.getAttribute('data-hosts').split(' ').indexOf(location.hostname) !== -1 })[0] ||
+            groups.filter(function (g) { return g.hasAttribute('data-primary') })[0]
+          groups.forEach(function (g) { if (g === here) g.hidden = false; else g.remove() })
+        })()
+      </script>
       <!-- <<< environments -->
       <aside class="access-note" aria-label="Sign-in information">
         <span class="info-icon" aria-hidden="true">i</span>
