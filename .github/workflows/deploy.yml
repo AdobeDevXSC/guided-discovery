@@ -62,8 +62,12 @@ jobs:
           root="$(dirname "$(dirname "$(readlink -f "$(command -v aio)")")")"; echo "aio CLI at $root"; test -f "$root/package.json"
           cd "$RUNNER_TEMP"
           tgz=$(npm pack @lezer/lr@1.4.13 --silent)
-          find "$root" -type d -path '*/node_modules/@lezer/lr' | while read -r d; do
-            rm -rf "$d" && mkdir -p "$d" && tar -xzf "$tgz" -C "$d" --strip-components=1 && echo "pinned $d"
+          # the CLI's install is owned by root
+          for d in $(find "$root" -type d -path '*/node_modules/@lezer/lr'); do
+            sudo rm -rf "$d"
+            sudo mkdir -p "$d"
+            sudo tar -xzf "$tgz" -C "$d" --strip-components=1 --no-same-owner
+            echo "pinned $d to $(node -p "require('$d/package.json').version")"
           done
 
       # OAuth server-to-server credentials of the workspace; lets the CLI deploy (and provision the database)
