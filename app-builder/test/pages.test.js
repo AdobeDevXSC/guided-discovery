@@ -1,11 +1,12 @@
 // The hosted pages are built from the masters: self-guided.html and facilitator.html from the guided discovery
-// master, aem-facilitator.html from the AEM Sites master (scripts/build-pages.js).
+// master, aem-facilitator.html from the AEM Sites master, facilitator-attendees.html from its own master (only for
+// orgs with the facilitator-attendees feature) (scripts/build-pages.js).
 const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
 const vm = require('vm')
-const { build, aemFacilitator, landing: buildLanding, baseLine, MASTER, AEM_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END } = require('../scripts/build-pages')
-const { CONFIG, environments, shellOrgFor, hostOf } = require('../environments')
+const { build, aemFacilitator, facilitatorAttendees, landing: buildLanding, baseLine, MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END, GUARD_START, GUARD_STOP } = require('../scripts/build-pages')
+const { CONFIG, environments, shellOrgFor, hostOf, hasFeature } = require('../environments')
 
 const master = fs.readFileSync(MASTER, 'utf8')
 const snippet = fs.readFileSync(SNIPPET, 'utf8')
@@ -15,20 +16,25 @@ const FAC = built['facilitator.html']
 const aemMaster = fs.readFileSync(AEM_MASTER, 'utf8')
 const AEM = aemFacilitator(aemMaster, snippet).html
 built['aem-facilitator.html'] = AEM
+const attendeesMaster = fs.readFileSync(ATTENDEES_MASTER, 'utf8')
+const ATT = facilitatorAttendees(attendeesMaster, snippet).html
+built['facilitator-attendees.html'] = ATT
+const ATT_ORG = Object.keys(CONFIG.orgs).find((org) => hasFeature(org, 'facilitator-attendees'))
+const ATT_LINE = baseLine(CONFIG, ATT_ORG)
 
 test('web-src has exactly the pages the master builds, and they are up to date', () => {
-  assert.deepStrictEqual(Object.keys(built).sort(), ['aem-facilitator.html', 'facilitator.html', 'self-guided.html'])
+  assert.deepStrictEqual(Object.keys(built).sort(), ['aem-facilitator.html', 'facilitator-attendees.html', 'facilitator.html', 'self-guided.html'])
   for (const [file, html] of Object.entries(built)) {
     const onDisk = fs.readFileSync(path.join(__dirname, '..', 'web-src', file), 'utf8')
     assert.ok(onDisk === html, `web-src/${file} is out of date: run node scripts/build-pages.js`)
   }
   const pages = fs.readdirSync(path.join(__dirname, '..', 'web-src')).filter((f) => /\.html$/.test(f))
-  assert.ok(!pages.some((f) => /^facilitator-/.test(f)), 'only self-guided.html and facilitator.html are assessment pages')
+  assert.strictEqual(pages.filter((f) => /^facilitator-/.test(f)).join(), 'facilitator-attendees.html', 'facilitator-attendees.html is the only other facilitator page')
 })
 
 test('every page follows the environment serving it and carries the wrap-up code once', () => {
-  for (const html of [SELF, FAC, AEM]) {
-    assert.strictEqual(html.split(BASE_LINE).length - 1, 1)
+  for (const html of [SELF, FAC, AEM, ATT]) {
+    assert.strictEqual(html.split(html === ATT ? ATT_LINE : BASE_LINE).length - 1, 1)
     assert.ok(!html.includes("const BASE='https://"))
     assert.strictEqual(html.split('window.WRAPUP_GUIDE = ').length - 1, 2) // initial value + the finished guide
     assert.ok(html.indexOf('window.generateModernizationGuide = ') < html.lastIndexOf(SYNC_END.trim().split('\n')[0]))
@@ -54,12 +60,16 @@ test('the public landing page links to each environment and routes admin links t
   const admin = fs.readFileSync(path.join(webSrc, 'admin.html'), 'utf8')
   assert.ok(landing.includes('href="./admin.html"'))
   const envs = environments()
-  for (const host of envs.map((e) => e.namespace)) {
+  for (const { namespace: host, org } of envs) {
+    // the facilitator-led entry: the page with attendees where the org has the feature, else today's page
+    const [fac, notFac] = hasFeature(org, 'facilitator-attendees') ? ['facilitator-attendees', 'facilitator'] : ['facilitator', 'facilitator-attendees']
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/self-guided.html`))
-    assert.ok(landing.includes(`https://${host}.adobeio-static.net/facilitator.html?view=practitioner`))
-    assert.ok(landing.includes(`https://${host}.adobeio-static.net/facilitator.html?view=executive`))
+    assert.ok(landing.includes(`https://${host}.adobeio-static.net/${fac}.html?view=practitioner`))
+    assert.ok(landing.includes(`https://${host}.adobeio-static.net/${fac}.html?view=executive`))
+    assert.ok(!landing.includes(`https://${host}.adobeio-static.net/${notFac}.html`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=self-guided`))
-    assert.ok(landing.includes(`https://${host}.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=facilitator`))
+    assert.ok(landing.includes(`https://${host}.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=${fac}"`))
+    assert.ok(!landing.includes(`https://${host}.adobeio-static.net/api/v1/web/marketingprototype/assessment-download?form=${notFac}"`))
     assert.ok(landing.includes(`https%3A%2F%2F${host}.adobeio-static.net%2Fadmin.html`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/aem-facilitator.html?view=practitioner`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/aem-facilitator.html?view=executive`))
@@ -71,7 +81,10 @@ test('the public landing page links to each environment and routes admin links t
     assert.strictEqual((landing.match(new RegExp(`orgId=${org.shellOrg}#/@${org.shellOrg}/custom-apps/`, 'g')) || []).length, Object.keys(org.targets).length)
   }
   assert.strictEqual((landing.match(/Facilitator-led assessment/g) || []).length, n)
-  assert.strictEqual((landing.match(/One form; choose a view/g) || []).length, n)
+  const withAttendees = envs.filter((e) => hasFeature(e.org, 'facilitator-attendees')).length
+  assert.ok(withAttendees > 0 && withAttendees < n)
+  assert.strictEqual((landing.match(/One form; choose a view/g) || []).length, n - withAttendees)
+  assert.strictEqual((landing.match(/One form with attendees; choose a view/g) || []).length, withAttendees)
   assert.strictEqual((landing.match(/class="view-option"/g) || []).length, 4 * n)
   assert.strictEqual((landing.match(/class="download-link"/g) || []).length, 3 * n)
   assert.strictEqual((landing.match(/Download HTML for hosting/g) || []).length, 3 * n)
@@ -92,7 +105,7 @@ test('the public landing page links to each environment and routes admin links t
 })
 
 test('every inline script parses', () => {
-  for (const html of [SELF, FAC, AEM]) {
+  for (const html of [SELF, FAC, AEM, ATT]) {
     for (const m of html.matchAll(/<script(?![^>]*\bsrc\b)[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(m[1])
   }
 })
@@ -166,6 +179,62 @@ test('the AEM master must keep its App Builder settings', () => {
   assert.throws(() => aemFacilitator(aemMaster.replace(BASE_LINE, ''), snippet), /must contain exactly once/)
 })
 
+test('the attendees page saves as facilitator-led with its attendees, is its own master, and uses the feature org\'s API', () => {
+  assert.ok(ATT === attendeesMaster, 'pages-master/facilitator-attendees.html is out of date: run node scripts/build-pages.js')
+  assert.strictEqual(ATT_ORG, 'marketing')
+  assert.ok(ATT_LINE.includes(`'${hostOf(CONFIG.orgs.marketing.targets[CONFIG.apiHostOutsideAppBuilder])}'`))
+  assert.ok(!ATT.includes(CONFIG.orgs.old.targets.stage) && !ATT.includes(CONFIG.orgs.old.targets.production))
+  assert.ok(ATT.includes("const ASSESSMENT='facilitator-led';"))
+  assert.ok(ATT.includes("const SOURCE='app-builder:/facilitator-attendees.html';"))
+  assert.ok(ATT.includes("{op:'save',responseId:state.responseId,attendees:list}"))
+  assert.ok(ATT.includes('window.__gdSetAttendees=setList;'))
+  assert.strictEqual(ATT.split(`${ATT_LINE}\n${GUARD_STOP}`).length - 1, 1)
+  assert.strictEqual(ATT.split(GUARD_START).length - 1, 1)
+  assert.strictEqual(facilitatorAttendees(ATT, snippet).html, ATT, 'rebuilding the built page changes nothing')
+  assert.throws(() => facilitatorAttendees(attendeesMaster.replace("const SOURCE='app-builder:/facilitator-attendees.html';", ''), snippet), /must contain exactly once/)
+})
+
+// runs the attendees page's availability guard for a page served from `hostname`
+function guardRuns (html, hostname) {
+  const code = html.match(/<script>\n(\(function\(\)\{\n {2}var h=location\.hostname[\s\S]*?)<\/script>/)[1]
+  const doc = { readyState: 'complete', body: { innerHTML: '' }, addEventListener () {} }
+  const win = {}
+  vm.runInNewContext(code, { location: { hostname }, window: win, document: doc })
+  return { unavailable: Boolean(win.__gdUnavailable), body: doc.body.innerHTML }
+}
+
+test('the attendees page runs only on its feature org\'s hosts and anywhere outside App Builder', () => {
+  for (const e of environments()) {
+    const r = guardRuns(ATT, new URL(e.host).hostname)
+    assert.strictEqual(r.unavailable, !hasFeature(e.org, 'facilitator-attendees'), e.host)
+    if (r.unavailable) assert.ok(r.body.includes('This assessment isn&rsquo;t available in this environment.'))
+  }
+  assert.strictEqual(guardRuns(ATT, 'landing.adobe.com').unavailable, false)
+  assert.strictEqual(guardRuns(ATT, 'localhost').unavailable, false)
+  assert.strictEqual(guardRuns(ATT, 'other-ns.adobeio-static.net').unavailable, true)
+  // the App Builder code stops before any API call on such a host
+  const stop = ATT.indexOf(GUARD_STOP)
+  assert.ok(stop > ATT.indexOf(ATT_LINE) && stop < ATT.indexOf('async function api('))
+})
+
+test('the feature flag decides the attendees page\'s org and the landing links', () => {
+  const swapped = {
+    ...CONFIG,
+    orgs: {
+      old: { ...CONFIG.orgs.old, features: ['facilitator-attendees'] },
+      marketing: { ...CONFIG.orgs.marketing, features: [] }
+    }
+  }
+  const html = facilitatorAttendees(attendeesMaster, snippet, swapped).html
+  assert.ok(html.includes(baseLine(swapped, 'old')))
+  assert.strictEqual(guardRuns(html, new URL(hostOf(CONFIG.orgs.old.targets.stage)).hostname).unavailable, false)
+  assert.strictEqual(guardRuns(html, new URL(hostOf(CONFIG.orgs.marketing.targets.stage)).hostname).unavailable, true)
+  const landing = buildLanding(fs.readFileSync(LANDING, 'utf8'), swapped)
+  assert.ok(landing.includes(`${hostOf(CONFIG.orgs.old.targets.stage)}/facilitator-attendees.html?view=executive`))
+  assert.ok(landing.includes(`${hostOf(CONFIG.orgs.marketing.targets.stage)}/facilitator.html?view=executive`))
+  assert.ok(!landing.includes(`${hostOf(CONFIG.orgs.marketing.targets.stage)}/facilitator-attendees.html`))
+})
+
 // the cutover switch: with `primary` set to marketing, a rebuild points the pages and the landing page at that org
 const SWITCHED = { ...CONFIG, primary: 'marketing' }
 const MARKETING = CONFIG.orgs.marketing.targets
@@ -181,6 +250,8 @@ test('switching primary to marketing points the pages API host at the marketing 
     assert.ok(html.includes(line))
     assert.ok(!html.includes(OLD.stage) && !html.includes(OLD.production))
   }
+  // the attendees page follows its feature, not `primary`: marketing either way
+  assert.strictEqual(facilitatorAttendees(attendeesMaster, snippet, SWITCHED).html, ATT)
   // a master already rewritten for marketing builds the current pages again once primary is switched back
   assert.strictEqual(build(master.replace(BASE_LINE, line), fs.readFileSync(SNIPPET, 'utf8'))[0].html, SELF)
 })

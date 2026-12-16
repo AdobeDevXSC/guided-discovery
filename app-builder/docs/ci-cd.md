@@ -7,6 +7,10 @@ The app deploys, from the same code, to two Adobe IMS orgs. Their orgs, namespac
   the live data use it.
 - **The Marketing org** (ACS Growth Marketing, `acsgrowthmarketing`, project 575DarkUrial) is a warm standby until the
   cutover (below). It gets every deploy, so it is ready when the switch is made.
+- **Per-org features.** Both orgs get the same code; an org's `"features"` list in `environments.json` switches features
+  on for it alone. `"facilitator-attendees"` is on for Marketing only: the facilitator page with attendees
+  (`facilitator-attendees.html`), its download (`form=facilitator-attendees`) and saving attendees work there, and are
+  refused elsewhere. Change the list, rebuild the pages (`node scripts/build-pages.js`) and deploy.
 
 | Workflow | Runs when | Deploys to, in order |
 | --- | --- | --- |
@@ -105,10 +109,11 @@ The cutover makes the Marketing org the primary. Both orgs keep deploying until 
 2. **Switch the primary org.** In `environments.json`, set `"primary": "marketing"`. Then run
    `node scripts/build-pages.js` and `npm test`. The rebuild:
    - points both masters, and the built pages, at the Marketing hosts (`API_HOST_OUTSIDE_APP_BUILDER`);
+     `facilitator-attendees.html` already points there (it follows the orgs with the `facilitator-attendees` feature, not `primary`);
    - makes the Marketing environments the ones the landing page shows on hosts outside both orgs (each org's own hosts always show that org).
 3. **Merge.** Open a pull request with the rebuilt files and merge it. Both orgs deploy, Marketing first.
 4. **Hand over the pages.** Give the rebuilt `web-src/self-guided.html`, `web-src/facilitator.html` and
-   `web-src/aem-facilitator.html` to the landing.adobe.com page owner to upload. From then on, people's answers go to
+   `web-src/aem-facilitator.html` (and `web-src/facilitator-attendees.html` if it is hosted there) to the landing.adobe.com page owner to upload. From then on, people's answers go to
    the Marketing org.
 5. **Copy the delta.** Once the new pages are live, run `copy-data.js` again, dry run first, to bring over what people
    saved in the old org in the meantime.

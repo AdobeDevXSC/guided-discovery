@@ -1,5 +1,5 @@
 const { main } = require('../actions/assessment-download')
-const { environments } = require('../environments')
+const { environments, hasFeature } = require('../environments')
 
 const ENVS = environments()
 const PROD = ENVS.find((e) => e.primary && e.target === 'production').namespace
@@ -65,6 +65,29 @@ describe('assessment download action', () => {
     const result = await main({ form: 'self-guided' })
     expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/self-guided.html`)
     expect(result.body).toContain(`const API_HOST_OUTSIDE_APP_BUILDER='https://${ns}.adobeio-static.net';`)
+  })
+
+  test.each(ENVS.map((e) => [e.name, e.namespace, hasFeature(e.org, 'facilitator-attendees')]))('in %s the facilitator-attendees form follows the org feature', async (name, ns, on) => {
+    process.env.__OW_NAMESPACE = ns
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      text: async () => `<script>const API_HOST_OUTSIDE_APP_BUILDER = 'https://stage.example';</script>`
+    })
+    const result = await main({ form: 'facilitator-attendees' })
+    if (on) {
+      expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/facilitator-attendees.html`)
+      expect(result.statusCode).toBe(200)
+      expect(result.headers['Content-Disposition']).toBe('attachment; filename="aa-to-cja-facilitator-attendees.html"')
+    } else {
+      expect(result.statusCode).toBe(404)
+      expect(global.fetch).not.toHaveBeenCalled()
+    }
+  })
+
+  test('the facilitator-attendees form is on in at least one org and off in another', () => {
+    const orgs = [...new Set(ENVS.map((e) => e.org))]
+    expect(orgs.some((o) => hasFeature(o, 'facilitator-attendees'))).toBe(true)
+    expect(orgs.some((o) => !hasFeature(o, 'facilitator-attendees'))).toBe(true)
   })
 
   test('returns an error when the generated page cannot be fetched', async () => {

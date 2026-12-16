@@ -168,6 +168,34 @@ function validateView (assessment, input) {
   return { view: input }
 }
 
+// Other people from the person's company who join a facilitator session (facilitator-attendees page).
+// The person who started the assessment is the profile, not an attendee. Unknown fields are dropped.
+const MAX_ATTENDEES = 11
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const ATTENDEE_FIELDS = { firstName: { max: 100, required: true }, lastName: { max: 100, required: true }, email: { max: 200 }, role: { max: 120 } }
+
+/** { attendees, errors }: the cleaned list, or errors keyed like attendees.0.firstName. */
+function validateAttendees (input) {
+  const errors = {}
+  if (!Array.isArray(input)) return { errors: { attendees: 'must be an array' } }
+  if (input.length > MAX_ATTENDEES) return { errors: { attendees: `at most ${MAX_ATTENDEES}` } }
+  const attendees = input.map((a, i) => {
+    if (!isObj(a)) { errors[`attendees.${i}`] = 'must be an object'; return null }
+    const out = {}
+    for (const [field, rule] of Object.entries(ATTENDEE_FIELDS)) {
+      const raw = a[field]
+      if (raw !== undefined && raw !== null && typeof raw !== 'string') { errors[`attendees.${i}.${field}`] = 'must be a string'; continue }
+      const v = str(raw)
+      if (rule.required && !v) errors[`attendees.${i}.${field}`] = 'required'
+      else if (v.length > rule.max) errors[`attendees.${i}.${field}`] = `at most ${rule.max} characters`
+      else if (field === 'email' && v && !EMAIL_RE.test(v)) errors[`attendees.${i}.${field}`] = 'not a valid email address'
+      out[field] = v
+    }
+    return out
+  })
+  return Object.keys(errors).length ? { errors } : { attendees, errors }
+}
+
 const INDEXES = [
   { spec: { responseId: 1 }, options: { unique: true } },
   { spec: { userId: 1, assessment: 1 }, options: {} },
@@ -177,6 +205,6 @@ const INDEXES = [
 ]
 
 module.exports = {
-  COLLECTION, LEGACY_COLLECTION, SCHEMA_VERSION, STATUSES, INDEXES, VIEWS,
-  validateView, leadRefId, cleanSource, validateProgress, sectionIdOf, validateStructured
+  COLLECTION, LEGACY_COLLECTION, SCHEMA_VERSION, STATUSES, INDEXES, VIEWS, MAX_ATTENDEES,
+  validateView, validateAttendees, leadRefId, cleanSource, validateProgress, sectionIdOf, validateStructured
 }

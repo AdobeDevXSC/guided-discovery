@@ -230,8 +230,9 @@ function TemplateCard({
         and the guide is this template filled with it, which is much faster than writing the whole document.
         Use <code>{'{{#each list}}…{{/each}}'}</code> for repeated items and <code>{'{{computed.readinessPct}}'}</code>,
         <code>{' {{computed.company}}'}</code>, <code>{'{{computed.contactName}}'}</code>, <code>{'{{computed.email}}'}</code> (from the profile), <code>{'{{computed.band}}'}</code>, <code>{'{{computed.date}}'}</code>,
-        <code>{' {{computed.engagement.label}}'}</code> and <code>{'{{#each computed.capabilities}}{{label}}{{/each}}'}</code> for
-        facts taken from the scoring rules. Claude&rsquo;s text is always escaped.
+        <code>{' {{computed.engagement.label}}'}</code>, <code>{'{{#each computed.capabilities}}{{label}}{{/each}}'}</code> and
+        <code>{'{{#each computed.attendees}}{{this}}{{/each}}'}</code> (the person, then anyone else who attended, as &ldquo;Name, Role&rdquo;; empty when nobody else did) for
+        facts taken from the scoring rules and the response. Claude&rsquo;s text is always escaped.
       </p>
       <InUseNote kind="template" assessment={assessment} saved={template} inUse={inUse} />
       <form onSubmit={(e) => { e.preventDefault(); save(); }}>

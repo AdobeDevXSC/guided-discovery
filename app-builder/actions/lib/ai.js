@@ -56,8 +56,36 @@ function computedFacts ({ assessment, response, profile }) {
     band: r.headline ? labelOf(rules.headlines, r.headline) : '',
     engagement: size ? { label: size.label, title: size.title, duration: size.duration } : (r.engagement ? { label: words(r.engagement), title: '', duration: '' } : null),
     capabilities: caps,
-    capabilityCount: caps.length
+    capabilityCount: caps.length,
+    attendees: attendeeLines(response, p)
   }
+}
+
+const attendeeList = (response) => (Array.isArray(response && response.attendees) ? response.attendees : [])
+  .filter((a) => a && typeof a === 'object')
+
+/**
+ * The session's attendees for the template, the person who started it first: "First Last, Job title" (or
+ * "First Last, Role" for the others; no role, no comma). Empty when nobody else attended. Never emails.
+ */
+function attendeeLines (response, profile) {
+  const people = attendeeList(response)
+  if (!people.length) return []
+  const line = (first, last, role) => {
+    const name = [first, last].map((v) => String(v || '').trim()).filter(Boolean).join(' ')
+    const r = String(role || '').trim()
+    return (r && name ? `${name}, ${r}` : name || r).slice(0, 240)
+  }
+  const p = profile || {}
+  return [line(p.firstName, p.lastName, p.jobTitle), ...people.map((a) => line(a.firstName, a.lastName, a.role))].filter(Boolean)
+}
+
+/** One line for Claude about who else attended: how many and their roles, never names or emails. */
+function attendeeSummary (response) {
+  const people = attendeeList(response)
+  if (!people.length) return null
+  const roles = [...new Set(people.map((a) => String(a.role || '').trim().slice(0, 120)).filter(Boolean))]
+  return `Attendees: ${people.length} ${people.length === 1 ? 'person' : 'people'} besides the lead${roles.length ? `; roles: ${roles.join(', ')}` : ''}`
 }
 
 /** A reply that is one HTML document inside a ```html fence (and maybe notes after it) as just the document. */
@@ -127,6 +155,7 @@ function buildInput ({ assessment, response, sections }) {
   const out = [
     `Assessment: ${ASSESSMENT_LABELS[assessment] || assessment}${response.view ? ` (${VIEW_LABELS[response.view] || response.view})` : ''}`,
     `Status: ${response.status}${response.completedAt ? `, completed ${response.completedAt}` : ''}`,
+    ...[attendeeSummary(response)].filter(Boolean),
     ''
   ]
   for (const s of sheet) {
@@ -256,6 +285,8 @@ module.exports = {
   WRAPUP_PROMPT,
   profileLines,
   computedFacts,
+  attendeeLines,
+  attendeeSummary,
   unfenceHtml,
   deckDocument,
   MODEL,

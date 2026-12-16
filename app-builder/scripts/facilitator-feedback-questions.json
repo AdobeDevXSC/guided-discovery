@@ -1,0 +1,888 @@
+{
+  "assessment": "facilitator-led",
+  "source": "pages-master/facilitator-attendees.html (WORKSHOP FEEDBACK UPDATES, Dec 2026)",
+  "questions": [
+    {
+      "questionId": "business-segment",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "Who does your business mainly sell to?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 100,
+      "options": [
+        {
+          "key": "b2b",
+          "label": "Other businesses (B2B)"
+        },
+        {
+          "key": "b2c",
+          "label": "Consumers directly (B2C)"
+        },
+        {
+          "key": "b2b2c",
+          "label": "Consumers through partners or other businesses (B2B2C)"
+        }
+      ]
+    },
+    {
+      "questionId": "cja-experience",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "How familiar are you with Customer Journey Analytics today?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 101,
+      "options": [
+        {
+          "key": "haven-t-used-it",
+          "label": "Haven't used it"
+        },
+        {
+          "key": "seen-a-demo-or-overview",
+          "label": "Seen a demo or overview"
+        },
+        {
+          "key": "used-it-hands-on",
+          "label": "Used it hands-on"
+        },
+        {
+          "key": "use-it-regularly",
+          "label": "Use it regularly"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "cja-poc",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "Is your organization already testing or using Customer Journey Analytics, for example in a proof of concept, a pilot or production?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 102,
+      "options": [
+        {
+          "key": "yes-and-i-m-involved",
+          "label": "Yes, and I'm involved"
+        },
+        {
+          "key": "yes-but-i-m-not-involved",
+          "label": "Yes, but I'm not involved"
+        },
+        {
+          "key": "already-live-in-production",
+          "label": "Already live in production"
+        },
+        {
+          "key": "no",
+          "label": "No"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "cja-estate",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "How much of your Adobe Analytics estate runs in CJA today?",
+      "help": "Asked when CJA is already live in production.",
+      "type": "single",
+      "required": false,
+      "order": 103,
+      "options": [
+        {
+          "key": "a-pilot-or-one-use-case",
+          "label": "A pilot or one use case"
+        },
+        {
+          "key": "several-use-cases-adobe-analytics-still-the-main-tool",
+          "label": "Several use cases, Adobe Analytics still the main tool"
+        },
+        {
+          "key": "most-reporting-finishing-the-move",
+          "label": "Most reporting, finishing the move"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "metrics-suggested",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "Which of these metrics matter most to your team?",
+      "help": "The page shows the metrics for the business type and industry.",
+      "type": "multiple",
+      "required": false,
+      "order": 104,
+      "options": [
+        {
+          "key": "conversion-rate",
+          "label": "Conversion rate"
+        },
+        {
+          "key": "average-order-value",
+          "label": "Average order value"
+        },
+        {
+          "key": "revenue-per-visitor",
+          "label": "Revenue per visitor"
+        },
+        {
+          "key": "customer-lifetime-value",
+          "label": "Customer lifetime value"
+        },
+        {
+          "key": "repeat-purchase-or-retention-rate",
+          "label": "Repeat purchase or retention rate"
+        },
+        {
+          "key": "cart-or-checkout-abandonment",
+          "label": "Cart or checkout abandonment"
+        },
+        {
+          "key": "app-engagement-and-retention",
+          "label": "App engagement and retention"
+        },
+        {
+          "key": "cost-per-acquisition",
+          "label": "Cost per acquisition"
+        },
+        {
+          "key": "marketing-qualified-leads",
+          "label": "Marketing-qualified leads"
+        },
+        {
+          "key": "pipeline-created-or-influenced",
+          "label": "Pipeline created or influenced"
+        },
+        {
+          "key": "lead-to-opportunity-conversion",
+          "label": "Lead-to-opportunity conversion"
+        },
+        {
+          "key": "opportunity-win-rate",
+          "label": "Opportunity win rate"
+        },
+        {
+          "key": "sales-cycle-length",
+          "label": "Sales cycle length"
+        },
+        {
+          "key": "account-engagement",
+          "label": "Account engagement"
+        },
+        {
+          "key": "buying-group-coverage",
+          "label": "Buying-group coverage"
+        },
+        {
+          "key": "renewal-and-expansion-revenue",
+          "label": "Renewal and expansion revenue"
+        },
+        {
+          "key": "partner-or-channel-sell-through",
+          "label": "Partner or channel sell-through"
+        },
+        {
+          "key": "lead-quality-passed-to-partners",
+          "label": "Lead quality passed to partners"
+        },
+        {
+          "key": "consumer-registrations-or-activations",
+          "label": "Consumer registrations or activations"
+        },
+        {
+          "key": "partner-portal-engagement",
+          "label": "Partner portal engagement"
+        },
+        {
+          "key": "share-of-sales-by-channel",
+          "label": "Share of sales by channel"
+        },
+        {
+          "key": "loyalty-member-share-of-sales",
+          "label": "Loyalty member share of sales"
+        },
+        {
+          "key": "return-rate",
+          "label": "Return rate"
+        },
+        {
+          "key": "online-to-store-conversion",
+          "label": "Online-to-store conversion"
+        },
+        {
+          "key": "application-completion-rate",
+          "label": "Application completion rate"
+        },
+        {
+          "key": "products-per-customer",
+          "label": "Products per customer"
+        },
+        {
+          "key": "digital-self-service-rate",
+          "label": "Digital self-service rate"
+        },
+        {
+          "key": "appointment-completion-rate",
+          "label": "Appointment completion rate"
+        },
+        {
+          "key": "new-patient-acquisition",
+          "label": "New patient acquisition"
+        },
+        {
+          "key": "portal-adoption",
+          "label": "Portal adoption"
+        },
+        {
+          "key": "subscriber-churn",
+          "label": "Subscriber churn"
+        },
+        {
+          "key": "direct-booking-share",
+          "label": "Direct booking share"
+        },
+        {
+          "key": "watch-time-or-session-length",
+          "label": "Watch time or session length"
+        },
+        {
+          "key": "trial-to-paid-conversion",
+          "label": "Trial-to-paid conversion"
+        },
+        {
+          "key": "product-qualified-leads",
+          "label": "Product-qualified leads"
+        },
+        {
+          "key": "net-revenue-retention",
+          "label": "Net revenue retention"
+        },
+        {
+          "key": "churn-rate",
+          "label": "Churn rate"
+        },
+        {
+          "key": "calls-avoided-by-self-service",
+          "label": "Calls avoided by self-service"
+        },
+        {
+          "key": "average-revenue-per-user",
+          "label": "Average revenue per user"
+        },
+        {
+          "key": "digital-payment-share",
+          "label": "Digital payment share"
+        },
+        {
+          "key": "service-completion-rate",
+          "label": "Service completion rate"
+        },
+        {
+          "key": "calls-avoided-by-digital-self-service",
+          "label": "Calls avoided by digital self-service"
+        },
+        {
+          "key": "member-renewal-or-donation-conversion",
+          "label": "Member renewal or donation conversion"
+        },
+        {
+          "key": "enrollment-completion",
+          "label": "Enrollment completion"
+        },
+        {
+          "key": "quote-requests",
+          "label": "Quote requests"
+        },
+        {
+          "key": "lead-to-quote-conversion",
+          "label": "Lead-to-quote conversion"
+        },
+        {
+          "key": "dealer-or-distributor-lead-conversion",
+          "label": "Dealer or distributor lead conversion"
+        },
+        {
+          "key": "not-sure-yet",
+          "label": "Not sure yet"
+        }
+      ]
+    },
+    {
+      "questionId": "metrics-custom",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "Other metrics you track or care about",
+      "help": "",
+      "type": "text",
+      "required": false,
+      "order": 105,
+      "options": []
+    },
+    {
+      "questionId": "participant-team",
+      "section": "discovery",
+      "sectionTitle": "Discovery",
+      "title": "Your team",
+      "help": "The team the person named at the start.",
+      "type": "text",
+      "required": false,
+      "order": 106,
+      "options": []
+    },
+    {
+      "questionId": "tp-source-count",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "Besides Adobe Analytics, how many other data sources would you want to analyze alongside it?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 100,
+      "options": [
+        {
+          "key": "none",
+          "label": "None"
+        },
+        {
+          "key": "1-to-2",
+          "label": "1 to 2"
+        },
+        {
+          "key": "3-to-5",
+          "label": "3 to 5"
+        },
+        {
+          "key": "6-to-10",
+          "label": "6 to 10"
+        },
+        {
+          "key": "more-than-10",
+          "label": "More than 10"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "cja-source-count",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "How many of those data sources are in the proof of concept, or already connected to CJA?",
+      "help": "Asked when a proof of concept is running or CJA is live.",
+      "type": "single",
+      "required": false,
+      "order": 101,
+      "options": [
+        {
+          "key": "none",
+          "label": "None"
+        },
+        {
+          "key": "1-to-2",
+          "label": "1 to 2"
+        },
+        {
+          "key": "3-to-5",
+          "label": "3 to 5"
+        },
+        {
+          "key": "6-to-10",
+          "label": "6 to 10"
+        },
+        {
+          "key": "more-than-10",
+          "label": "More than 10"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "tp-tools",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "Which other tools hold customer or behavioral data today?",
+      "help": "",
+      "type": "multiple",
+      "required": false,
+      "order": 102,
+      "options": [
+        {
+          "key": "session-replay-or-digital-experience-e-g-glassbox-quantum",
+          "label": "Session replay or digital experience (e.g. Glassbox, Quantum Metric, Contentsquare)"
+        },
+        {
+          "key": "crm-e-g-salesforce-microsoft-dynamics",
+          "label": "CRM (e.g. Salesforce, Microsoft Dynamics)"
+        },
+        {
+          "key": "marketing-automation-e-g-marketo-engage-hubspot-eloqua",
+          "label": "Marketing automation (e.g. Marketo Engage, HubSpot, Eloqua)"
+        },
+        {
+          "key": "account-intelligence-e-g-6sense-demandbase-zoominfo",
+          "label": "Account intelligence (e.g. 6sense, Demandbase, ZoomInfo)"
+        },
+        {
+          "key": "other-web-or-product-analytics-e-g-google-analytics",
+          "label": "Other web or product analytics (e.g. Google Analytics, Amplitude)"
+        },
+        {
+          "key": "tag-manager-or-customer-data-platform-e-g-tealium-segment",
+          "label": "Tag manager or customer data platform (e.g. Tealium, Segment, mParticle)"
+        },
+        {
+          "key": "data-warehouse-or-lake-e-g-snowflake-databricks-bigquery",
+          "label": "Data warehouse or lake (e.g. Snowflake, Databricks, BigQuery)"
+        },
+        {
+          "key": "voice-of-customer-or-surveys-e-g-qualtrics-medallia",
+          "label": "Voice of customer or surveys (e.g. Qualtrics, Medallia)"
+        },
+        {
+          "key": "commerce-or-order-management",
+          "label": "Commerce or order management"
+        },
+        {
+          "key": "call-center-or-service-platform",
+          "label": "Call center or service platform"
+        },
+        {
+          "key": "loyalty-platform",
+          "label": "Loyalty platform"
+        },
+        {
+          "key": "in-store-point-of-sale",
+          "label": "In-store point of sale"
+        },
+        {
+          "key": "core-banking-or-policy-system",
+          "label": "Core banking or policy system"
+        },
+        {
+          "key": "call-center",
+          "label": "Call center"
+        },
+        {
+          "key": "patient-portal",
+          "label": "Patient portal"
+        },
+        {
+          "key": "subscription-or-billing-platform",
+          "label": "Subscription or billing platform"
+        },
+        {
+          "key": "booking-engine-or-property-system",
+          "label": "Booking engine or property system"
+        },
+        {
+          "key": "product-usage-or-telemetry",
+          "label": "Product usage or telemetry"
+        },
+        {
+          "key": "community-or-support-portal",
+          "label": "Community or support portal"
+        },
+        {
+          "key": "billing-or-licensing",
+          "label": "Billing or licensing"
+        },
+        {
+          "key": "billing-system",
+          "label": "Billing system"
+        },
+        {
+          "key": "contact-center-platform",
+          "label": "Contact center platform"
+        },
+        {
+          "key": "field-service",
+          "label": "Field service"
+        },
+        {
+          "key": "case-management-or-constituent-system",
+          "label": "Case management or constituent system"
+        },
+        {
+          "key": "student-information-system",
+          "label": "Student information system"
+        },
+        {
+          "key": "donor-or-member-management",
+          "label": "Donor or member management"
+        },
+        {
+          "key": "dealer-or-distributor-system",
+          "label": "Dealer or distributor system"
+        },
+        {
+          "key": "erp-or-order-management",
+          "label": "ERP or order management"
+        },
+        {
+          "key": "quoting-tool-cpq",
+          "label": "Quoting tool (CPQ)"
+        },
+        {
+          "key": "none",
+          "label": "None"
+        }
+      ]
+    },
+    {
+      "questionId": "tp-tools-other",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "Name the specific tools, or any not listed",
+      "help": "",
+      "type": "text",
+      "required": false,
+      "order": 103,
+      "options": []
+    },
+    {
+      "questionId": "id-stitch-method",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "How do you match people across devices and channels today?",
+      "help": "",
+      "type": "multiple",
+      "required": false,
+      "order": 104,
+      "options": [
+        {
+          "key": "we-don-t-stitch-identities-today",
+          "label": "We don't stitch identities today"
+        },
+        {
+          "key": "login-or-crm-id-captured-in-adobe-analytics",
+          "label": "Login or CRM ID captured in Adobe Analytics"
+        },
+        {
+          "key": "cross-device-analytics-or-a-device-graph",
+          "label": "Cross-Device Analytics or a device graph"
+        },
+        {
+          "key": "third-party-identity-provider-e-g-liveramp-experian",
+          "label": "Third-party identity provider (e.g. LiveRamp, Experian)"
+        },
+        {
+          "key": "another-cdp-builds-the-identity-graph",
+          "label": "Another CDP builds the identity graph"
+        },
+        {
+          "key": "stitched-in-our-data-warehouse",
+          "label": "Stitched in our data warehouse"
+        },
+        {
+          "key": "form-fill-or-marketing-automation-cookie",
+          "label": "Form fill or marketing automation cookie"
+        },
+        {
+          "key": "reverse-ip-or-account-identification-tool",
+          "label": "Reverse-IP or account identification tool"
+        },
+        {
+          "key": "matched-later-in-crm-or-marketing-automation",
+          "label": "Matched later in CRM or marketing automation"
+        },
+        {
+          "key": "partner-supplied-id-or-hashed-email",
+          "label": "Partner-supplied ID or hashed email"
+        },
+        {
+          "key": "registration-warranty-or-loyalty-id",
+          "label": "Registration, warranty or loyalty ID"
+        },
+        {
+          "key": "loyalty-id",
+          "label": "Loyalty ID"
+        },
+        {
+          "key": "customer-or-account-number-after-login",
+          "label": "Customer or account number after login"
+        },
+        {
+          "key": "patient-portal-or-member-id",
+          "label": "Patient portal or member ID"
+        },
+        {
+          "key": "subscriber-or-booking-account",
+          "label": "Subscriber or booking account"
+        },
+        {
+          "key": "account-or-tenant-id",
+          "label": "Account or tenant ID"
+        },
+        {
+          "key": "account-holder-id",
+          "label": "Account-holder ID"
+        },
+        {
+          "key": "constituent-student-or-member-id",
+          "label": "Constituent, student or member ID"
+        },
+        {
+          "key": "dealer-or-customer-account-id",
+          "label": "Dealer or customer account ID"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "id-stitch-notes",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "Anything else about how you match people today?",
+      "help": "",
+      "type": "text",
+      "required": false,
+      "order": 105,
+      "options": []
+    },
+    {
+      "questionId": "tp-activation",
+      "section": "identity",
+      "sectionTitle": "Identity",
+      "title": "Where do you send audiences or data outside Adobe today?",
+      "help": "",
+      "type": "multiple",
+      "required": false,
+      "order": 106,
+      "options": [
+        {
+          "key": "paid-media-or-dsps",
+          "label": "Paid media or DSPs"
+        },
+        {
+          "key": "social-advertising-platforms",
+          "label": "Social advertising platforms"
+        },
+        {
+          "key": "email-or-marketing-automation",
+          "label": "Email or marketing automation"
+        },
+        {
+          "key": "crm-or-sales-outreach",
+          "label": "CRM or sales outreach"
+        },
+        {
+          "key": "personalization-or-testing-tools",
+          "label": "Personalization or testing tools"
+        },
+        {
+          "key": "call-center",
+          "label": "Call center"
+        },
+        {
+          "key": "account-based-advertising",
+          "label": "Account-based advertising"
+        },
+        {
+          "key": "alerts-to-account-owners",
+          "label": "Alerts to account owners"
+        },
+        {
+          "key": "partner-portals-or-co-marketing-tools",
+          "label": "Partner portals or co-marketing tools"
+        },
+        {
+          "key": "retail-media-or-partner-ad-platforms",
+          "label": "Retail media or partner ad platforms"
+        },
+        {
+          "key": "in-store-or-loyalty-app",
+          "label": "In-store or loyalty app"
+        },
+        {
+          "key": "branch-or-advisor-systems",
+          "label": "Branch or advisor systems"
+        },
+        {
+          "key": "patient-outreach-tools",
+          "label": "Patient outreach tools"
+        },
+        {
+          "key": "ad-server-or-video-platform",
+          "label": "Ad server or video platform"
+        },
+        {
+          "key": "contact-center",
+          "label": "Contact center"
+        },
+        {
+          "key": "case-system",
+          "label": "Case system"
+        },
+        {
+          "key": "dealer-or-partner-portal",
+          "label": "Dealer or partner portal"
+        },
+        {
+          "key": "we-don-t-activate-data-outside-adobe",
+          "label": "We don't activate data outside Adobe"
+        },
+        {
+          "key": "not-sure",
+          "label": "Not sure"
+        }
+      ]
+    },
+    {
+      "questionId": "gov-regulation-notes",
+      "section": "governance",
+      "sectionTitle": "Governance",
+      "title": "Does any of this data fall under a specific regulation we should plan around?",
+      "help": "Asked for regulated industries.",
+      "type": "text",
+      "required": false,
+      "order": 100,
+      "options": []
+    },
+    {
+      "questionId": "budget-source",
+      "section": "roles",
+      "sectionTitle": "Roles",
+      "title": "Where would funding for this work most likely come from?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 100,
+      "options": [
+        {
+          "key": "existing-analytics-or-martech-budget",
+          "label": "Existing analytics or martech budget"
+        },
+        {
+          "key": "marketing-budget",
+          "label": "Marketing budget"
+        },
+        {
+          "key": "it-or-technology-budget",
+          "label": "IT or technology budget"
+        },
+        {
+          "key": "shared-across-business-units",
+          "label": "Shared across business units"
+        },
+        {
+          "key": "new-budget-needs-a-business-case",
+          "label": "New budget, needs a business case"
+        },
+        {
+          "key": "revenue-operations-or-sales-budget",
+          "label": "Revenue operations or sales budget"
+        },
+        {
+          "key": "channel-or-partner-marketing-funds",
+          "label": "Channel or partner marketing funds"
+        },
+        {
+          "key": "a-grant-or-appropriation",
+          "label": "A grant or appropriation"
+        },
+        {
+          "key": "a-procurement-vehicle-or-cooperative-contract",
+          "label": "A procurement vehicle or cooperative contract"
+        },
+        {
+          "key": "not-sure-yet",
+          "label": "Not sure yet"
+        }
+      ]
+    },
+    {
+      "questionId": "budget-owner",
+      "section": "roles",
+      "sectionTitle": "Roles",
+      "title": "Is the person who holds that budget the same as your executive sponsor?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 101,
+      "options": [
+        {
+          "key": "yes-the-same-person",
+          "label": "Yes, the same person"
+        },
+        {
+          "key": "no-someone-else-holds-the-budget",
+          "label": "No, someone else holds the budget"
+        },
+        {
+          "key": "not-sure-yet",
+          "label": "Not sure yet"
+        }
+      ]
+    },
+    {
+      "questionId": "budget-owner-name",
+      "section": "roles",
+      "sectionTitle": "Roles",
+      "title": "Who holds the budget? (name or team)",
+      "help": "",
+      "type": "text",
+      "required": false,
+      "order": 102,
+      "options": []
+    },
+    {
+      "questionId": "budget-timing",
+      "section": "roles",
+      "sectionTitle": "Roles",
+      "title": "Where is the budget conversation today?",
+      "help": "",
+      "type": "single",
+      "required": false,
+      "order": 103,
+      "options": [
+        {
+          "key": "already-approved",
+          "label": "Already approved"
+        },
+        {
+          "key": "planned-for-the-next-budget-cycle",
+          "label": "Planned for the next budget cycle"
+        },
+        {
+          "key": "not-discussed-yet",
+          "label": "Not discussed yet"
+        },
+        {
+          "key": "depends-on-the-proof-of-concept-result",
+          "label": "Depends on the proof of concept result"
+        },
+        {
+          "key": "tied-to-the-fiscal-year-cycle",
+          "label": "Tied to the fiscal-year cycle"
+        },
+        {
+          "key": "not-sure-yet",
+          "label": "Not sure yet"
+        }
+      ]
+    }
+  ]
+}

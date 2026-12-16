@@ -43,7 +43,8 @@ const DATASETS = {
 //   GET ?dataset=questions&assessment=self-guided -> { ok, items } the question bank, in page order
 //   GET ?dataset=profile-answers&submissionId=... -> { ok, submission, runs } the initial form (profile,
 //        consent, source; null if the profile is gone) and every response linked to that profile,
-//        each laid out against the whole question bank (answered or not), newest first
+//        each laid out against the whole question bank (answered or not), newest first, with its
+//        attendees ([{firstName,lastName,email,role}]) when the session listed any
 //   GET ?dataset=settings &assessment= -> { ok, ai: {provider, hasKey, keyHint, updatedAt, updatedBy}, prompts,
 //        assessment, skill, template, inUse: { skill, template } }
 //        the API key is never returned, only whether one is saved and its last 4 characters.
@@ -293,7 +294,8 @@ const SAMPLE_COMPUTED = {
   contactLine: 'Jordan Lee | jordan.lee@xyzcompany.com', date: 'January 1, 2027', readinessPct: 62, band: 'Building your case',
   engagement: { label: 'Standard', title: 'Standard engagement', duration: '6 weeks' },
   capabilities: [{ label: 'Connected Data', description: 'Sample description' }, { label: 'Journey Mapping', description: 'Sample description' }],
-  capabilityCount: 2
+  capabilityCount: 2,
+  attendees: ['Jordan Lee, Director of Analytics', 'Sam Patel, Analytics engineer', 'Ana Diaz, Marketing operations']
 }
 
 // Deletes one LLM log entry (e.g. a wrap-up) by its explicit analysisId. Never by filter. A query that is
@@ -544,6 +546,7 @@ async function profileAnswers (params) {
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
           completedAt: r.completedAt || null,
+          ...(Array.isArray(r.attendees) && r.attendees.length ? { attendees: r.attendees } : {}),
           sections: questions.answerSheet(banks.get(r.assessment), r.sections)
         })
       }

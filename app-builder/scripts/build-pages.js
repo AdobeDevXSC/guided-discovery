@@ -15,6 +15,12 @@
 // It also builds the AEM Sites facilitator page from its own master (pages-master/aem-facilitator.html):
 //   web-src/aem-facilitator.html  the master as it is, with the current wrap-up guide code; saves as "aem-sites"
 //                                 with the view from ?view=executive|practitioner
+// and the facilitator page with attendees from its master (pages-master/facilitator-attendees.html):
+//   web-src/facilitator-attendees.html  the master as it is, with the current wrap-up guide code; saves as
+//                                 "facilitator-led" with the view and the attendee list. Only for orgs with the
+//                                 "facilitator-attendees" feature (environments.json): its API host outside App Builder
+//                                 is the first such org's, and served from another org's App Builder host it shows
+//                                 "This assessment isn't available in this environment." and calls no API.
 //
 // Hosts come from environments.json: the API base line (API_HOST_OUTSIDE_APP_BUILDER) uses the primary org's host,
 // and a master carrying the line for any *.adobeio-static.net host is accepted and rewritten, so switching `primary`
@@ -28,6 +34,7 @@ const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
 const SNIPPET = path.join(ROOT, 'web-src', 'wrapup-guide.snippet.js')
 const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
+const ATTENDEES_MASTER = path.join(ROOT, 'pages-master', 'facilitator-attendees.html')
 const LANDING = path.join(ROOT, 'web-src', 'index.html')
 const API_PATH = '/api/v1/web/marketingprototype'
 
@@ -40,11 +47,11 @@ function replaceOnce (html, from, to) {
 // The API of the environment serving the page. Served from App Builder (*.adobeio-static.net) it uses its own host;
 // hosted anywhere else (localhost, landing.adobe.com, ...) it uses API_HOST_OUTSIDE_APP_BUILDER: the primary org's
 // environment named by apiHostOutsideAppBuilder in environments.json (Stage) unless changed.
-function baseLine (config = envs.CONFIG) {
+function baseLine (config = envs.CONFIG, org = config.primary) {
   const other = envs.TARGETS.find((t) => t !== config.apiHostOutsideAppBuilder)
-  const otherHost = envs.hostOf(config.orgs[config.primary].targets[other])
+  const otherHost = envs.hostOf(config.orgs[org].targets[other])
   return [
-    `const API_HOST_OUTSIDE_APP_BUILDER='${envs.apiHostOutsideAppBuilder(config)}'; // when hosted outside App Builder: set to ${otherHost} for ${other}`,
+    `const API_HOST_OUTSIDE_APP_BUILDER='${envs.apiHostOutsideAppBuilder(config, org)}'; // when hosted outside App Builder: set to ${otherHost} for ${other}`,
     `const BASE=(location.hostname.endsWith('.adobeio-static.net')?location.origin:API_HOST_OUTSIDE_APP_BUILDER)+'${API_PATH}';`
   ].join('\n')
 }
@@ -150,6 +157,56 @@ function aemFacilitator (master, snippet, config = envs.CONFIG) {
   return { file: AEM_FILE, html: applyWrapUp(html, aemSnippet) }
 }
 
+// The facilitator page with attendees carries its own App Builder block like the AEM page. It belongs to the orgs with
+// the feature: its API host outside App Builder is the first of them, and a guard (a script at the end of <head>, and
+// a line after the API base that stops the App Builder code) keeps it from running on any other App Builder host.
+const ATTENDEES_FEATURE = 'facilitator-attendees'
+const ATTENDEES_FILE = 'facilitator-attendees.html'
+const GUARD_START = '<!-- >>> app-builder availability guard: managed by scripts/build-pages.js from environments.json, do not edit here -->'
+const GUARD_END = '<!-- <<< app-builder availability guard -->'
+const GUARD_STOP = "if(window.__gdUnavailable)throw new Error('This assessment is not available in this environment.'); // app-builder availability guard"
+const UNAVAILABLE = 'This assessment isn&rsquo;t available in this environment.'
+
+function featureHosts (feature, config = envs.CONFIG) {
+  return envs.environments(config).filter((e) => envs.hasFeature(e.org, feature, config)).map((e) => new URL(e.host).hostname)
+}
+
+function availabilityGuard (hosts) {
+  return `${GUARD_START}
+<script>
+(function(){
+  var h=location.hostname,ok=${JSON.stringify(hosts)};
+  if(!/\\.adobeio-static\\.net$/.test(h)||ok.indexOf(h)!==-1)return;
+  window.__gdUnavailable=true;
+  function show(){document.body.innerHTML='<main role="alert" style="max-width:640px;margin:15vh auto;padding:0 24px;font:18px/1.5 system-ui,sans-serif;text-align:center"><h1 style="font-size:28px">${UNAVAILABLE}</h1><p>Ask your Adobe contact for the right link.</p></main>';}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show);else show();
+})();
+</script>
+${GUARD_END}`
+}
+
+function facilitatorAttendees (master, snippet, config = envs.CONFIG) {
+  const where = `pages-master/${ATTENDEES_FILE}`
+  const found = master.match(BASE_ANCHOR) || []
+  if (found.length !== 1 || found[0].startsWith("const BASE='")) throw new Error(`${where} must contain exactly once: the API base line (API_HOST_OUTSIDE_APP_BUILDER)`)
+  for (const line of ["const ASSESSMENT='facilitator-led';", `const SOURCE='app-builder:/${ATTENDEES_FILE}';`]) {
+    if (master.split(line).length !== 2) throw new Error(`${where} must contain exactly once: ${line.slice(0, 80)}`)
+  }
+  if (!master.includes(WRAP_START)) throw new Error(`${where} has no wrap-up markers`)
+  const org = envs.featureOrgs(ATTENDEES_FEATURE, config)[0] || config.primary
+  let html = master.split(`\n${GUARD_STOP}`).join('')
+  html = replaceOnce(html, baseAnchor(html), `${baseLine(config, org)}\n${GUARD_STOP}`)
+  const guard = availabilityGuard(featureHosts(ATTENDEES_FEATURE, config))
+  const a = html.indexOf(GUARD_START)
+  if (a >= 0) {
+    if (html.split(GUARD_START).length !== 2 || html.split(GUARD_END).length !== 2) throw new Error(`the availability guard markers in ${where} are not a single pair`)
+    html = html.slice(0, a) + guard + html.slice(html.indexOf(GUARD_END) + GUARD_END.length)
+  } else {
+    html = replaceOnce(html, '\n</head>\n', `\n${guard}\n</head>\n`)
+  }
+  return { file: ATTENDEES_FILE, html: applyWrapUp(html, snippet) }
+}
+
 // The public landing page (web-src/index.html): one group of Stage and Production panels per org, between these
 // markers. Every org's landing page is the same file, so a script keeps only the group of the org whose host serves
 // the page; on any other host (localhost, landing.adobe.com, ...) it keeps the primary org. People can't pick an org.
@@ -160,8 +217,11 @@ const EXT = 'target="_blank" rel="noopener noreferrer"'
 const TARGET_LABELS = { stage: 'Testing environment', production: 'Live environment' }
 
 // one environment panel, indented by `pad` spaces
-function environmentPanel (env, pad) {
+function environmentPanel (env, pad, config = envs.CONFIG) {
   const { host, name } = env
+  // orgs with the attendees feature get the facilitator page with attendees instead of today's
+  const withAttendees = envs.hasFeature(env.org, ATTENDEES_FEATURE, config)
+  const fac = withAttendees ? 'facilitator-attendees' : 'facilitator'
   const api = host + API_PATH
   const id = `${env.primary ? '' : `${env.org}-`}${env.target}-heading`
   const shell = `https://experience.adobe.com/?devMode=true&amp;orgId=${env.shellOrg}#/@${env.shellOrg}/custom-apps/?localDevUrl=${encodeURIComponent(`${host}/admin.html`)}`
@@ -183,13 +243,13 @@ function environmentPanel (env, pad) {
       <li class="facilitator-entry">
         <div class="resource-copy">
           <span class="resource-title">Facilitator-led assessment</span>
-          <span class="resource-description">One form; choose a view</span>
+          <span class="resource-description">${withAttendees ? 'One form with attendees; choose a view' : 'One form; choose a view'}</span>
         </div>
         <div class="view-options" aria-label="Facilitator assessment views">
-          <a class="view-option" href="${host}/facilitator.html?view=practitioner" ${EXT}>Practitioner view</a>
-          <a class="view-option" href="${host}/facilitator.html?view=executive" ${EXT}>Executive view</a>
+          <a class="view-option" href="${host}/${fac}.html?view=practitioner" ${EXT}>Practitioner view</a>
+          <a class="view-option" href="${host}/${fac}.html?view=executive" ${EXT}>Executive view</a>
         </div>
-        <a class="download-link" href="${api}/assessment-download?form=facilitator" ${EXT} aria-label="Download the ${name} facilitator-led assessment HTML" title="Download HTML for hosting">
+        <a class="download-link" href="${api}/assessment-download?form=${fac}" ${EXT} aria-label="Download the ${name} facilitator-led assessment HTML" title="Download HTML for hosting">
           ${DOWNLOAD_ICON}
         </a>
       </li>
@@ -248,7 +308,7 @@ function environmentSections (config = envs.CONFIG) {
     const mine = all.filter((e) => e.org === org)
     const hosts = mine.map((e) => new URL(e.host).hostname).join(' ')
     const primary = org === config.primary
-    const panels = mine.map((e) => environmentPanel(e, 8)).join('\n')
+    const panels = mine.map((e) => environmentPanel(e, 8, config)).join('\n')
     return `      <div class="environments" data-org="${org}" data-hosts="${hosts}"${primary ? ' data-primary' : ' hidden'}>\n${panels}\n      </div>`
   })
   return [...groups, ORG_SCRIPT.split('\n').map((l) => '      ' + l).join('\n')].join('\n')
@@ -275,15 +335,17 @@ function main () {
   const snippet = fs.readFileSync(SNIPPET, 'utf8')
   const pages = build(master, snippet)
   const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
-  for (const { file, html } of [...pages, aem]) write(path.join(ROOT, 'web-src', file), html)
+  const attendees = facilitatorAttendees(fs.readFileSync(ATTENDEES_MASTER, 'utf8'), snippet)
+  for (const { file, html } of [...pages, aem, attendees]) write(path.join(ROOT, 'web-src', file), html)
   // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
   if (masterPath === MASTER) write(MASTER, pages[0].html)
   write(AEM_MASTER, aem.html)
+  write(ATTENDEES_MASTER, attendees.html)
   write(LANDING, landing(fs.readFileSync(LANDING, 'utf8')))
 }
 
 if (require.main === module) main()
 module.exports = {
-  build, selfGuided, facilitator, aemFacilitator, landing, baseLine,
-  MASTER, AEM_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END
+  build, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, landing, baseLine,
+  MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
 }

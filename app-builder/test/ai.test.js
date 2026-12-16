@@ -197,3 +197,40 @@ describe('deckDocument', () => {
     expect(ai.deckDocument('')).toBeNull()
   })
 })
+
+describe('attendees on the wrap-up', () => {
+  const fs = require('fs')
+  const ai = require('../actions/lib/ai')
+  const tpl = require('../actions/lib/template')
+  const profile = { firstName: 'Jordan', lastName: 'Lee', email: 'jordan@example.com', jobTitle: 'Director of Analytics', organization: 'Acme' }
+  const attendees = [
+    { firstName: 'Ana', lastName: 'Diaz', email: 'ana@example.com', role: 'Analytics lead' },
+    { firstName: 'Ben', lastName: 'Ode', email: 'ben@example.com', role: '' }
+  ]
+  const response = { status: 'completed', sections: {}, attendees }
+
+  test('the template facts list the lead first, then each attendee, without emails', () => {
+    const facts = ai.computedFacts({ assessment: 'facilitator-led', response, profile })
+    expect(facts.attendees).toEqual(['Jordan Lee, Director of Analytics', 'Ana Diaz, Analytics lead', 'Ben Ode'])
+    expect(ai.computedFacts({ assessment: 'facilitator-led', response: { ...response, attendees: [] }, profile }).attendees).toEqual([])
+    expect(ai.computedFacts({ assessment: 'self-guided', response: { status: 'completed' }, profile }).attendees).toEqual([])
+  })
+
+  test('Claude is told how many attended and their roles, never names or emails', () => {
+    const input = ai.buildInput({ assessment: 'facilitator-led', response, sections: new Map() })
+    expect(input).toContain('Attendees: 2 people besides the lead; roles: Analytics lead')
+    expect(input).not.toMatch(/\bAna\b|Diaz|\bBen\b|example\.com/)
+    expect(ai.buildInput({ assessment: 'facilitator-led', response: { status: 'completed' }, sections: new Map() })).not.toContain('Attendees')
+    expect(ai.attendeeSummary({ attendees: [attendees[1]] })).toBe('Attendees: 1 person besides the lead')
+  })
+
+  test('the deck lists attendees on the cover only when there are any', () => {
+    const text = fs.readFileSync(`${__dirname}/../templates/analytics-modernization-deck.html`, 'utf8')
+    const sample = JSON.parse(fs.readFileSync(`${__dirname}/../templates/analytics-modernization-deck.sample.json`, 'utf8'))
+    const facts = ai.computedFacts({ assessment: 'facilitator-led', response, profile })
+    const html = tpl.render(text, sample, facts)
+    expect(html).toContain('<b>Attendees:</b> Jordan Lee, Director of Analytics; Ana Diaz, Analytics lead; Ben Ode</p>')
+    expect(html).not.toContain('ana@example.com')
+    expect(tpl.render(text, sample, { ...facts, attendees: [] })).not.toContain('Attendees:')
+  })
+})

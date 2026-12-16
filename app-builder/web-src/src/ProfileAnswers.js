@@ -30,6 +30,20 @@ function Run({ run, open, auth }) {
         {answered} of {total} questions answered
         {r ? ` · ${r.readinessLabel ? `${r.readinessLabel} ready · ` : ''}${r.headlineLabel || words(r.headline)} · ${(r.engagementDetail && r.engagementDetail.label) || words(r.engagement)} engagement · ${(r.matchedCapabilities || []).length} capabilities` : ''}
       </p>
+      {run.attendees && run.attendees.length > 0 && (
+        <div className="attendees">
+          <strong>Attendees</strong>
+          <ul>
+            {run.attendees.map((a, i) => (
+              <li key={i}>
+                {[a.firstName, a.lastName].filter(Boolean).join(' ')}
+                {a.role ? `, ${a.role}` : ''}
+                {a.email ? <span className="muted"> · {a.email}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {run.status === 'completed' && <AiAnalyses responseId={run.responseId} auth={auth} />}
       {run.sections.map((s) => {
         const done = s.questions.filter((q) => q.values.length).length;
