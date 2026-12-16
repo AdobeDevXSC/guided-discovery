@@ -55,6 +55,17 @@ jobs:
           os: ubuntu-latest
           version: 10.x.x
 
+      # @lezer/lr 1.4.14 breaks Parcel's JSON parsing in the CLI's bundled Parcel ("Undefined dialect json
+      # specified" while building web assets). Pin the CLI's copy to 1.4.13 until a fixed release ships.
+      - name: Pin @lezer/lr in the aio CLI
+        run: |
+          root="$(npm root -g)/@adobe/aio-cli"; test -d "$root"
+          cd "$RUNNER_TEMP"
+          tgz=$(npm pack @lezer/lr@1.4.13 --silent)
+          find "$root" -type d -path '*/node_modules/@lezer/lr' | while read -r d; do
+            rm -rf "$d" && mkdir -p "$d" && tar -xzf "$tgz" -C "$d" --strip-components=1 && echo "pinned $d"
+          done
+
       # OAuth server-to-server credentials of the workspace; lets the CLI deploy (and provision the database)
       - name: Sign in to Adobe I/O
         uses: adobe/aio-apps-action@4.1.0
