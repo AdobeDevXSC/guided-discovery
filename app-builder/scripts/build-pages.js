@@ -163,7 +163,7 @@ function environmentPanel (env, pad) {
   const { host, name } = env
   const api = host + API_PATH
   const id = `${env.primary ? '' : `${env.org}-`}${env.target}-heading`
-  const shell = `https://experience.adobe.com/?devMode=true&amp;orgId=${env.shellOrg}#/custom-apps/?localDevUrl=${encodeURIComponent(`${host}/admin.html`)}`
+  const shell = `https://experience.adobe.com/?devMode=true&amp;orgId=${env.shellOrg}#/@${env.shellOrg}/custom-apps/?localDevUrl=${encodeURIComponent(`${host}/admin.html`)}`
   const panel = `<section class="environment" aria-labelledby="${id}">
   <div class="environment-heading">
     <h2 id="${id}">${name}</h2>

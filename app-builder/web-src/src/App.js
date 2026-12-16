@@ -247,7 +247,9 @@ export default function App() {
     return <Notice title="Connecting to Experience Cloud…"><p>Waiting for your Adobe sign-in.</p></Notice>;
   }
   if (auth.status === 'outside') {
-    const shell = `https://experience.adobe.com/?devMode=true&orgId=${shellOrgFor(window.location.hostname)}#/custom-apps/?localDevUrl=${encodeURIComponent(window.location.href.split('#')[0])}`;
+    const org = shellOrgFor(window.location.hostname);
+    // the org goes in both the query and the hash; without the hash Experience Cloud opens the last-used org
+    const shell = `https://experience.adobe.com/?devMode=true&orgId=${org}#/@${org}/custom-apps/?localDevUrl=${encodeURIComponent(window.location.href.split('#')[0])}`;
     return (
       <Notice title="Open this app in Experience Cloud Shell">
         <p>
