@@ -9,6 +9,7 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
 - `app-builder/web-src/self-guided.html` and `facilitator.html`: **built** from the master by `node scripts/build-pages.js`. Never edit them by hand. The facilitator page takes `?view=executive|practitioner`.
   - **These copies are for testing only.** The real pages are hosted outside App Builder, on landing.adobe.com. Whatever is deployed from here is not what users see. After a change, the built file is handed to the page's owner to upload there.
   - Because the real pages run on landing.adobe.com, the API must allow that origin (CORS), and the page reaches the API through `API_HOST_OUTSIDE_APP_BUILDER`.
+- `app-builder/pages-master/facilitator-attendees.html`: the master of the facilitator page with an attendee list ("Anyone joining you today?") and the workshop feedback questions. `build-pages.js` builds `web-src/facilitator-attendees.html` from it as it is (API base, availability guard, wrap-up code) and writes them back to the master. Only for orgs with the `facilitator-attendees` feature (Marketing). Its questions are in `scripts/facilitator-feedback-questions.json`, seeded into those orgs' databases only.
 - `app-builder/web-src/wrapup-guide.snippet.js`: source of the wrap-up code the build inserts into both pages (between the `app-builder wrap-up` markers).
 - `app-builder/templates/`: the wrap-up deck template and its sample data. `app-builder/docs/`: data models and API formats.
 
@@ -18,6 +19,7 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
   - `"primary"` is the cutover switch. It names the org the landing.adobe.com pages and the live data use: the old org until the cutover in `docs/ci-cd.md`.
   - `build-pages.js` takes the pages' `API_HOST_OUTSIDE_APP_BUILDER` (the primary org's Stage by default) and the landing page's environment sections from it.
   - Pages served from App Builder follow the host serving them.
+  - An org's optional `"features"` list switches features on for that org only. `"facilitator-attendees"` (Marketing only) enables the attendees page, its landing links and download, and saving `attendees` on responses; elsewhere the page shows "This assessment isn't available in this environment.", the download is a 404 and the API refuses attendees with a 400. Actions read it through `actions/lib/features.js` (by `__OW_NAMESPACE`).
 - GitHub Actions deploy through the reusable `deploy.yml`.
   - Every branch push deploys Marketing Stage, then the old org's Stage.
   - A merge to `main` deploys Marketing Production, then the old org's Production, each after its own approval.
@@ -27,6 +29,7 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
 
 ## Rules
 - Run commands from `app-builder/`. Run `npm test` before a PR. After changing the master or `scripts/build-pages.js`, run `node scripts/build-pages.js` and commit the built pages.
+- Attendees (`firstName`, `lastName`, `email`, `role`) are saved on the response. Their emails are shown in the admin viewer only: never in the wrap-up guide and never sent to Claude (Claude gets only the count and roles).
 - The page's dropdown values (country, primary product, industry) must match the server's lists in `actions/assessments/options.json` exactly. A value the server does not list is rejected with a 400 and the person cannot start.
 - The App Builder database holds real people's data. Delete test records only by the explicit IDs you created; never filter deletes by date.
 - Question and option keys are stable IDs stored with answers. Never rename or reuse them.

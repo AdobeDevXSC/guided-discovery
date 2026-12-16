@@ -17,6 +17,11 @@
 // changes which questions are required. The file's order wins, so a question added in the viewer
 // that is not in the file keeps its own order and may need moving there. Combine with --dry-run
 // to list the changes first.
+//
+// A question may give its own integer `order` (its position in the section). Use it when a file adds
+// questions to sections already saved by another file or the viewer, for example
+// scripts/facilitator-feedback-questions.json, whose questions start at 100 so they come after the
+// facilitator-led questions already saved in Discovery, Identity, Governance and Roles.
 const fs = require('fs')
 const path = require('path')
 const { generateAccessToken } = require('@adobe/aio-sdk').Core.AuthClient
@@ -57,7 +62,9 @@ function plan (bank, now) {
     const extras = {}
     if (q.sourceId) extras.sourceId = q.sourceId
     if (q.condition) extras.condition = q.condition
-    return { assessment: bank.assessment, ...doc, ...extras, sectionOrder: sectionOrder.get(doc.section), order: n }
+    // an explicit `order` places questions after ones already saved in the same section
+    const at = Number.isInteger(q.order) && q.order >= 0 ? q.order : n
+    return { assessment: bank.assessment, ...doc, ...extras, sectionOrder: sectionOrder.get(doc.section), order: at }
   })
   const keys = docs.map((d) => d.questionId)
   const dupes = keys.filter((k, i) => keys.indexOf(k) !== i)

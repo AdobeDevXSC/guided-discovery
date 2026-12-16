@@ -10,6 +10,10 @@ const hostOf = (namespace) => `https://${namespace}.adobeio-static.net`
 function check (config) {
   if (!config.orgs || !config.orgs[config.primary]) throw new Error(`environments.json: primary "${config.primary}" is not one of its orgs`)
   if (!TARGETS.includes(config.apiHostOutsideAppBuilder)) throw new Error(`environments.json: apiHostOutsideAppBuilder must be one of ${TARGETS.join(', ')}`)
+  for (const [key, o] of Object.entries(config.orgs)) {
+    const f = o.features
+    if (f !== undefined && (!Array.isArray(f) || !f.every((x) => typeof x === 'string' && x))) throw new Error(`environments.json: features of org "${key}" must be a list of names`)
+  }
   return config
 }
 
@@ -40,7 +44,43 @@ const environmentForHost = (hostname, config = CONFIG) => environments(config).f
 // the Experience Cloud Shell org of the environment serving the admin app; the primary org anywhere else
 const shellOrgFor = (hostname, config = CONFIG) => (environmentForHost(hostname, config) || environments(config)[0]).shellOrg
 
-// the host pages use when hosted outside App Builder (e.g. landing.adobe.com)
-const apiHostOutsideAppBuilder = (config = CONFIG) => hostOf(check(config).orgs[config.primary].targets[config.apiHostOutsideAppBuilder])
+// the host pages use when hosted outside App Builder (e.g. landing.adobe.com): the primary org's, or the given org's
+const apiHostOutsideAppBuilder = (config = CONFIG, org = config.primary) => hostOf(check(config).orgs[org].targets[config.apiHostOutsideAppBuilder])
 
-module.exports = { CONFIG, TARGETS, TARGET_NAMES, hostOf, orgKeys, environments, environmentForHost, shellOrgFor, apiHostOutsideAppBuilder }
+// Features are switched on per org with an optional "features" list, e.g. "features": ["facilitator-attendees"].
+// An org without the list has none of them.
+const hasFeature = (org, name, config = CONFIG) => {
+  const o = check(config).orgs[org]
+  return Boolean(o && Array.isArray(o.features) && o.features.includes(name))
+}
+
+// the orgs with a feature, the primary org first
+const featureOrgs = (name, config = CONFIG) => orgKeys(config).filter((org) => hasFeature(org, name, config))
+
+// the org key a runtime namespace (Stage or Production) belongs to, or undefined
+const orgForNamespace = (namespace, config = CONFIG) => {
+  const e = environments(config).find((x) => x.namespace === namespace)
+  return e ? e.org : undefined
+}
+
+// whether a feature is on for the org of this namespace (false for unknown namespaces)
+const featureEnabledForNamespace = (namespace, name, config = CONFIG) => {
+  const org = orgForNamespace(namespace, config)
+  return Boolean(org) && hasFeature(org, name, config)
+}
+
+module.exports = {
+  CONFIG,
+  TARGETS,
+  TARGET_NAMES,
+  hostOf,
+  orgKeys,
+  environments,
+  environmentForHost,
+  shellOrgFor,
+  apiHostOutsideAppBuilder,
+  hasFeature,
+  featureOrgs,
+  orgForNamespace,
+  featureEnabledForNamespace
+}

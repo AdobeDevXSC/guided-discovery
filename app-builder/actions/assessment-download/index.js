@@ -1,3 +1,6 @@
+const features = require('../lib/features')
+
+// feature: the environments.json feature an org needs for the form (404 elsewhere)
 const DOWNLOADS = {
   'self-guided': {
     file: 'self-guided.html',
@@ -10,6 +13,11 @@ const DOWNLOADS = {
   'aem-facilitator': {
     file: 'aem-facilitator.html',
     name: 'aem-sites-facilitator.html'
+  },
+  'facilitator-attendees': {
+    file: 'facilitator-attendees.html',
+    name: 'aa-to-cja-facilitator-attendees.html',
+    feature: features.ATTENDEES
   }
 }
 
@@ -30,6 +38,9 @@ async function main (params) {
   if (!namespace || !/^[a-z0-9-]+$/.test(namespace)) {
     console.error('Assessment download unavailable: invalid runtime namespace')
     return { statusCode: 500, headers: errorHeaders, body: 'Assessment download is unavailable' }
+  }
+  if (download.feature && !features.enabled(download.feature, namespace)) {
+    return { statusCode: 404, headers: errorHeaders, body: 'This assessment form is not available in this environment' }
   }
 
   const host = `https://${namespace}.adobeio-static.net`

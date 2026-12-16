@@ -2,8 +2,9 @@ const crypto = require('crypto')
 const { computeSummary } = require('../lib/scoring')
 const {
   COLLECTION, SCHEMA_VERSION, INDEXES,
-  leadRefId, cleanSource, validateProgress, sectionIdOf, validateStructured, validateView
+  leadRefId, cleanSource, validateProgress, sectionIdOf, validateStructured, validateView, validateAttendees
 } = require('./schema')
+const features = require('../lib/features')
 const assessments = require('../assessments/schema')
 const { withCors } = require('../lib/cors')
 const { withDb, findOneOrNull, ensureIndexes } = require('../lib/db')
@@ -60,6 +61,9 @@ function readBody (params) {
 //   POST {op:'link', responseId, leadRef}                    -> 200 {linked} (only if not yet linked)
 //   POST {op:'save', responseId, section, rev, data, progress?} -> 200 {rev, savedAt}; 409 if rev is stale
 //   POST {op:'save', responseId, progress}                   -> 200 (progress only)
+//   POST {op:'save', responseId, attendees:[{firstName, lastName, email?, role?}, ...]} -> 200; replaces the
+//        response's attendees (up to 11; alone or with section/progress, also after completion). Only in orgs
+//        with the facilitator-attendees feature (environments.json), else 400
 //   POST {op:'answer', responseId, userId?, section, question, value}
 //        -> 200 {userId, saved, revs, savedAt}; 400 if the response isn't linked to a user
 //   POST {op:'answer', responseId, userId?, answers:[{section, question, value}, ...]} (up to 50, all or nothing)
@@ -267,8 +271,12 @@ async function link (client, col, responseId, params) {
 
 async function save (client, col, responseId, params) {
   const hasSection = params.section !== undefined
-  if (!hasSection && params.progress === undefined) {
-    return reply(400, { ok: false, error: 'section or progress required' })
+  const hasAttendees = params.attendees !== undefined
+  if (!hasSection && params.progress === undefined && !hasAttendees) {
+    return reply(400, { ok: false, error: 'section, progress or attendees required' })
+  }
+  if (hasAttendees && !features.enabled(features.ATTENDEES)) {
+    return reply(400, { ok: false, error: 'attendees are not available in this environment' })
   }
   const sectionId = hasSection ? sectionIdOf(params.section) : null
   if (hasSection && !sectionId) return reply(400, { ok: false, errors: { section: 'unknown section' } })
@@ -290,6 +298,8 @@ async function save (client, col, responseId, params) {
   }
   const p = validateProgress(params.progress)
   Object.assign(errors, p.errors)
+  const a = hasAttendees ? validateAttendees(params.attendees) : { errors: {} }
+  Object.assign(errors, a.errors)
   if (hasErrors(errors)) return reply(400, { ok: false, errors })
 
   const now = new Date().toISOString()
@@ -301,10 +311,12 @@ async function save (client, col, responseId, params) {
     set[`sections.${sectionId}`] = entry
   }
   if (p.progress) set.progress = { ...(doc.progress || {}), ...p.progress }
+  if (a.attendees) set.attendees = a.attendees
+  const attendeesOnly = hasAttendees && !hasSection && params.progress === undefined
   if (doc.status === 'completed') {
-    // edits after completion keep the server-side recommendation current
+    // edits after completion keep the server-side recommendation current (attendees don't change it)
     const sections = hasSection ? { ...(doc.sections || {}), [sectionId]: entry } : doc.sections
-    const result = await scoredResult(client, doc.assessment, sections)
+    const result = attendeesOnly ? null : await scoredResult(client, doc.assessment, sections)
     if (result) set.result = { ...result, computedAt: now }
   } else {
     set.status = 'in_progress'
@@ -531,6 +543,7 @@ async function resume (col, responseId) {
     sections,
     revs,
     progress: doc.progress || { completed: [] },
+    attendees: Array.isArray(doc.attendees) ? doc.attendees : [],
     result: doc.result,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,

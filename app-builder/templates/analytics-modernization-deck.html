@@ -118,6 +118,8 @@ body{font-family:var(--body);color:#000;-webkit-font-smoothing:antialiased}
 .cover .ev{position:absolute;left:96px;top:770px}
 .cover .ev p{margin:0;font:400 34px/44px var(--body)}
 .cover .ev .en{font-weight:700}
+.cover .at{position:absolute;left:96px;top:900px;width:1728px;margin:0;font:400 24px/32px var(--body)}
+.cover .at b{font-weight:700}
 .divider .dt{position:absolute;left:96px;top:393px;margin:0;font:900 144px/1 var(--display);letter-spacing:-4px}
 
 @page{size:1920px 1080px;margin:0}
@@ -139,6 +141,7 @@ body{font-family:var(--body);color:#000;-webkit-font-smoothing:antialiased}
 <h1 class="ct">Analytics modernization<br>assessment</h1>
 <div class="grp"><p class="co">{{computed.company}}</p>{{#if computed.contactLine}}<p class="cc">{{computed.contactLine}}</p>{{/if}}</div>
 <div class="ev"><p class="en">The Analytics Modernization Workshop</p><p>{{event_line}}</p></div>
+{{#if computed.attendees}}<p class="at"><b>Attendees:</b> {{#each computed.attendees}}{{#if @index}}; {{/if}}{{this}}{{/each}}</p>{{/if}}
 </section></div>
 {{!-- field event_line: workshop date and place, for example "Wednesday, December 2, 2026; San Jose" (or the date only) --}}
 
