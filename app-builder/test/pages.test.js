@@ -68,7 +68,7 @@ test('the public landing page links to each environment and routes admin links t
   // one panel per environment, each org's admin links signing in through its own org
   const n = envs.length
   for (const org of Object.values(CONFIG.orgs)) {
-    assert.strictEqual((landing.match(new RegExp(`orgId=${org.shellOrg}\\b`, 'g')) || []).length, Object.keys(org.targets).length)
+    assert.strictEqual((landing.match(new RegExp(`orgId=${org.shellOrg}#/@${org.shellOrg}/custom-apps/`, 'g')) || []).length, Object.keys(org.targets).length)
   }
   assert.strictEqual((landing.match(/Facilitator-led assessment/g) || []).length, n)
   assert.strictEqual((landing.match(/One form; choose a view/g) || []).length, n)
