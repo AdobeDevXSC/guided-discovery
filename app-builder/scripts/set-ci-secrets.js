@@ -4,11 +4,16 @@
 //
 //   node scripts/set-ci-secrets.js stage                      # from ./.env and ./.aio (your stage workspace)
 //   node scripts/set-ci-secrets.js production --env-file .env.production --aio-file 157OchreTakin-20409-Production.json
-//     (the workspace file supplies the credential and runtime values; .env.production only needs AI_KEY_PUBLIC and AI_KEY_PRIVATE)
+//   node scripts/set-ci-secrets.js marketing-stage --env-file .env.marketing-stage --aio-file 575DarkUrial-4441287-Stage.json
+//   node scripts/set-ci-secrets.js marketing-production --env-file .env.marketing-production --aio-file 575DarkUrial-4441287-Production.json
+//     (the workspace file supplies the credential and runtime values; the env file only needs AI_KEY_PUBLIC and
+//     AI_KEY_PRIVATE, the same pair in every environment)
 //   add --dry-run to list what would be set without changing anything
 //
 // Needs the GitHub CLI signed in with permission to manage this repository's environments and secrets.
-// The environment is created if it does not exist. Add required reviewers to "production" in the GitHub UI.
+// The environment is created if it does not exist. Add required reviewers to "production" and
+// "marketing-production" in the GitHub UI. The environments are the old org's (stage, production) and the
+// Marketing org's (marketing-stage, marketing-production); see docs/ci-cd.md.
 const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
@@ -17,8 +22,9 @@ const args = process.argv.slice(2)
 const envName = args.find((a) => !a.startsWith('--'))
 const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback }
 const dry = args.includes('--dry-run')
-if (!['stage', 'production'].includes(envName)) {
-  console.error('usage: node scripts/set-ci-secrets.js <stage|production> [--env-file .env] [--aio-file .aio] [--dry-run]')
+const ENVIRONMENTS = ['stage', 'production', 'marketing-stage', 'marketing-production']
+if (!ENVIRONMENTS.includes(envName)) {
+  console.error(`usage: node scripts/set-ci-secrets.js <${ENVIRONMENTS.join('|')}> [--env-file .env] [--aio-file .aio] [--dry-run]`)
   process.exit(1)
 }
 
@@ -62,6 +68,15 @@ const secrets = {
   ADMIN_IMS_SCOPES: envVars.ADMIN_IMS_SCOPES || list(c('scopes')) || join(s2s.scopes),
   AI_KEY_PUBLIC: envVars.AI_KEY_PUBLIC,
   AI_KEY_PRIVATE: envVars.AI_KEY_PRIVATE
+}
+
+// the GitHub environment must get the workspace environments.json lists for it (stage/production: the old org)
+const { CONFIG } = require('../environments')
+const org = envName.startsWith('marketing-') ? 'marketing' : 'old'
+const expected = ((CONFIG.orgs[org] || {}).targets || {})[envName.replace(/^marketing-/, '')]
+if (expected && secrets.AIO_RUNTIME_NAMESPACE && secrets.AIO_RUNTIME_NAMESPACE !== expected) {
+  console.error(`The files are for namespace ${secrets.AIO_RUNTIME_NAMESPACE}, but environments.json lists ${expected} for "${envName}". Nothing was set.`)
+  process.exit(1)
 }
 
 const missing = Object.entries(secrets).filter(([, v]) => v === undefined || v === '').map(([k]) => k)

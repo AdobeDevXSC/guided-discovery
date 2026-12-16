@@ -4,10 +4,12 @@
 // alone, so edits made in the admin viewer are never overwritten. Every question is checked with
 // the same rules as the viewer's editor before anything is written.
 //
-//   node scripts/seed-questions.js --file 157OchreTakin-20409-Stage.json --questions scripts/aem-sites-questions.json --dry-run
-//   node scripts/seed-questions.js --file 157OchreTakin-20409-Stage.json --questions scripts/aem-sites-questions.json
+//   node scripts/seed-questions.js --file <workspace>.json --questions scripts/aem-sites-questions.json --dry-run
+//   node scripts/seed-questions.js --file <workspace>.json --questions scripts/aem-sites-questions.json
 //
-// --file is the workspace JSON of the target environment (Stage or Production).
+// --file is the workspace JSON of the target environment, downloaded from Developer Console: any of the
+// environments in environments.json (each org's Stage or Production). Each org has its own database, so seed each
+// one you use (or copy the bank across with copy-settings.js --questions).
 //
 // --sync also brings saved questions of this assessment that are in the file in line with it, but
 // only their `required`, `order` and `sectionOrder` (never titles, options or anything else, and

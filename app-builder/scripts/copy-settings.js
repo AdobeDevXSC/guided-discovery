@@ -1,57 +1,48 @@
 #!/usr/bin/env node
-// Copies the admin settings from the Stage database to the Production database, once, after Production is
-// deployed (the deploy provisions its database):
+// Copies the admin settings from one workspace's database (the source) to another's (the target): Stage to
+// Production in one org, or the old org to the Marketing org (see environments.json and docs/ci-cd.md).
 //   - app_settings: the encrypted Bedrock API key and the wrap-up skills and templates (every key: the shared
 //                   'skill' / 'template' and the per-assessment 'skill:<id>' / 'template:<id>')
 //   - ai_prompts:   the saved prompts
-// The saved API key is copied exactly as stored (encrypted). It stays readable in Production because the
-// workflow uses the same AI_KEY_PUBLIC / AI_KEY_PRIVATE pair.
+//   - with --questions: the question bank (assessment_questions) and the RFI intake definitions (profile_questions)
+// The saved API key is copied exactly as stored (encrypted). It stays readable in the target only when the target
+// is deployed with the same AI_KEY_PUBLIC / AI_KEY_PRIVATE pair as the source (every environment uses one pair).
 //
-//   node scripts/copy-settings.js --prod-file 157OchreTakin-20409-Production.json --dry-run
-//   node scripts/copy-settings.js --prod-file 157OchreTakin-20409-Production.json
-//   options: --provision   create the Production database first if it does not exist
-//            --overwrite   replace documents that already exist in Production (default: leave them alone)
-//            --questions   also copy the question bank (assessment_questions)
+//   node scripts/copy-settings.js --target-file 157OchreTakin-20409-Production.json --dry-run
+//   node scripts/copy-settings.js --source-file 157OchreTakin-20409-Stage.json --target-file 575DarkUrial-4441287-Stage.json --questions --update --dry-run
+//   options: --source-file  the source workspace file (default: the workspace in .env, or --env-file)
+//            --target-file  the target workspace file (--prod-file is the older name)
+//            --provision    create the target database first if it does not exist
+//            --update       overwrite documents that already exist in the target with the source's values
+//                           (--overwrite is an alias; default: leave them alone)
+//            --questions    also copy the question bank and the RFI intake definitions
+//            --dry-run      list what would change and write nothing
 //
-// Reads Stage with the ADMIN_IMS_* values in .env and Production with the credential in the workspace file.
-// Only adds or (with --overwrite) updates documents by their own key; it never deletes anything, and it
-// prints names and counts, never values.
-const fs = require('fs')
-const path = require('path')
-const { generateAccessToken } = require('@adobe/aio-sdk').Core.AuthClient
-const libDb = require('@adobe/aio-lib-db')
+// Workspace files are downloaded from Developer Console; each needs the OAuth Server-to-Server credential with the
+// App Builder Data Services scopes. Only adds or (with --update) updates documents by their own key; it never
+// deletes anything, and it prints names and counts, never values.
+const { fromWorkspaceFile, fromEnvFile, dbOf, all } = require('./lib/workspace-db')
 
 const args = process.argv.slice(2)
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d }
 const dry = args.includes('--dry-run')
-const overwrite = args.includes('--overwrite')
-const prodFile = opt('--prod-file')
-if (!prodFile) { console.error('usage: node scripts/copy-settings.js --prod-file <Production workspace json> [--dry-run] [--overwrite] [--questions]'); process.exit(1) }
-
-const env = {}
-fs.readFileSync(path.resolve(opt('--env-file', '.env')), 'utf8').split('\n').forEach((l) => { const m = l.match(/^([^#=\s]+)=(.*)$/); if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '') })
-const prod = JSON.parse(fs.readFileSync(path.resolve(prodFile), 'utf8')).project
-const pd = prod.workspace.details
-const s2s = (pd.credentials.find((c) => c.oauth_server_to_server) || {}).oauth_server_to_server
-
-const targets = {
-  stage: {
-    namespace: env.AIO_runtime_namespace,
-    creds: { clientId: env.ADMIN_IMS_CLIENT_ID, clientSecret: env.ADMIN_IMS_CLIENT_SECRET, orgId: env.ADMIN_IMS_ORG_ID, scopes: env.ADMIN_IMS_SCOPES.split(',') }
-  },
-  production: {
-    namespace: pd.runtime.namespaces[0].name,
-    creds: { clientId: s2s.client_id, clientSecret: s2s.client_secrets[0], orgId: prod.org.ims_org_id, scopes: s2s.scopes }
-  }
+const update = args.includes('--update') || args.includes('--overwrite')
+const sourceFile = opt('--source-file')
+const targetFile = opt('--target-file', opt('--prod-file'))
+if (!targetFile) {
+  console.error('usage: node scripts/copy-settings.js [--source-file <workspace json>] --target-file <workspace json> [--dry-run] [--provision] [--update] [--questions]')
+  process.exit(1)
 }
 
-// collection -> the field that identifies a document in it
-const COLLECTIONS = { app_settings: 'key', ai_prompts: 'promptId', ...(args.includes('--questions') ? { assessment_questions: 'questionId' } : {}) }
+const source = sourceFile ? fromWorkspaceFile(sourceFile) : fromEnvFile(opt('--env-file', '.env'))
+const target = fromWorkspaceFile(targetFile)
+if (source.namespace === target.namespace) { console.error(`the source and the target are the same workspace (${source.namespace})`); process.exit(1) }
 
-async function base (name) {
-  const t = targets[name]
-  const token = await generateAccessToken({ ...t.creds, scopes: t.creds.scopes })
-  return libDb.init({ token: token.access_token, ow: { namespace: t.namespace }, region: 'amer' })
+// collection -> the fields that identify a document in it
+const COLLECTIONS = {
+  app_settings: ['key'],
+  ai_prompts: ['promptId'],
+  ...(args.includes('--questions') ? { assessment_questions: ['assessment', 'questionId'], profile_questions: ['questionId'] } : {})
 }
 
 // CI deploys with an aio CLI that does not act on `database: auto-provision`, so a new workspace's database
@@ -71,38 +62,35 @@ async function ensureProvisioned (db, label) {
   throw new Error(`the ${label} database is still ${st.status}; run again in a few minutes`)
 }
 
-async function all (col) {
-  try { return await col.find({}).limit(5000).toArray() } catch (e) { if (/not found|does not exist/i.test(e.message)) return []; throw e }
-}
-
 async function main () {
-  console.log(`Stage ${targets.stage.namespace}  ->  Production ${targets.production.namespace}${dry ? '   (dry run)' : ''}`)
-  const fromBase = await base('stage')
-  const toBase = await base('production')
-  await ensureProvisioned(toBase, 'Production')
-  if (dry && (await toBase.provisionStatus()).status !== 'PROVISIONED') { console.log('\n--dry-run: Production has no database yet, so nothing more to compare.'); return }
+  console.log(`source ${source.label} (${source.namespace})  ->  target ${target.label} (${target.namespace})${dry ? '   (dry run)' : ''}${update ? '   (--update)' : ''}`)
+  const fromBase = await dbOf(source)
+  const toBase = await dbOf(target)
+  await ensureProvisioned(toBase, 'target')
+  if (dry && (await toBase.provisionStatus()).status !== 'PROVISIONED') { console.log('\n--dry-run: the target has no database yet, so nothing more to compare.'); return }
   const from = await fromBase.connect()
   const to = await toBase.connect()
   try {
-    for (const [name, idField] of Object.entries(COLLECTIONS)) {
-      const source = await all(from.collection(name))
-      const existing = new Map((await all(to.collection(name))).map((d) => [d[idField], d]))
-      let added = 0; let replaced = 0; let kept = 0
-      for (const doc of source) {
+    for (const [name, idFields] of Object.entries(COLLECTIONS)) {
+      const keyOf = (d) => (idFields.every((f) => d[f]) ? idFields.map((f) => d[f]).join('/') : '')
+      const docs = await all(from.collection(name))
+      const existing = new Set((await all(to.collection(name))).map(keyOf))
+      let added = 0; let updated = 0; let kept = 0
+      for (const doc of docs) {
         const { _id, ...rest } = doc
-        const id = rest[idField]
-        if (!id) { console.log(`  ${name}: skipped a document with no ${idField}`); continue }
+        const id = keyOf(rest)
+        if (!id) { console.log(`  ${name}: skipped a document with no ${idFields.join(' / ')}`); continue }
         const label = `${name}/${id}`
         if (existing.has(id)) {
-          if (!overwrite) { kept += 1; console.log(`  keep     ${label} (already in Production)`); continue }
-          if (!dry) await to.collection(name).updateOne({ [idField]: id }, { $set: rest })
-          replaced += 1; console.log(`  replace  ${label}`)
+          if (!update) { kept += 1; console.log(`  keep     ${label} (already in the target)`); continue }
+          if (!dry) await to.collection(name).updateOne(Object.fromEntries(idFields.map((f) => [f, rest[f]])), { $set: rest })
+          updated += 1; console.log(`  update   ${label}`)
         } else {
           if (!dry) await to.collection(name).insertOne(rest)
           added += 1; console.log(`  add      ${label}`)
         }
       }
-      console.log(`${name}: ${source.length} in Stage, ${added} added, ${replaced} replaced, ${kept} left as they were`)
+      console.log(`${name}: ${docs.length} in the source, ${added} added, ${updated} updated, ${kept} left as they were`)
     }
   } finally {
     await from.close()

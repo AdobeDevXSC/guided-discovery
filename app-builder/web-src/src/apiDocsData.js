@@ -7,16 +7,17 @@
 //              success: { status, body }, errors: [{ status, when, body }], curl, fetch, notes?: [text] }
 // Text strings may contain `code` spans (backticks), rendered as <code>.
 
-// The two environments. The reference shows the API of the one this admin app is served from, so Production's
-// docs show the Production endpoint and Stage's show Stage's (anywhere else, e.g. local development: Stage).
-export const ENVIRONMENTS = [
-  { name: 'Stage', host: 'https://20409-157ochretakin-stage.adobeio-static.net' },
-  { name: 'Production', host: 'https://20409-157ochretakin.adobeio-static.net' },
-];
+import { environments } from '../../environments';
+
+// Every deployed environment (app-builder/environments.json), the primary org's first: Stage, Production, then the
+// standby org's (e.g. Marketing Stage, Marketing Production). The reference shows the API of the one this admin app
+// is served from (anywhere else, e.g. local development: the primary org's Stage).
+export const ENVIRONMENTS = environments();
 const here = typeof window !== 'undefined' ? window.location.origin : '';
-const APP_HOST = (ENVIRONMENTS.find((e) => e.host === here) || ENVIRONMENTS[0]).host;
+const APP_ENV = ENVIRONMENTS.find((e) => e.host === here) || ENVIRONMENTS[0];
+const APP_HOST = APP_ENV.host;
 const API_PATH = '/api/v1/web/marketingprototype';
-export const ENV_NAME = (ENVIRONMENTS.find((e) => e.host === APP_HOST) || {}).name;
+export const ENV_NAME = APP_ENV.name;
 export const BASE_URL = APP_HOST + API_PATH;
 
 const json = (v) => JSON.stringify(v, null, 2);

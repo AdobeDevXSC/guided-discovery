@@ -15,13 +15,21 @@
 // It also builds the AEM Sites facilitator page from its own master (pages-master/aem-facilitator.html):
 //   web-src/aem-facilitator.html  the master as it is, with the current wrap-up guide code; saves as "aem-sites"
 //                                 with the view from ?view=executive|practitioner
+//
+// Hosts come from environments.json: the API base line (API_HOST_OUTSIDE_APP_BUILDER) uses the primary org's host,
+// and a master carrying the line for any *.adobeio-static.net host is accepted and rewritten, so switching `primary`
+// and rebuilding updates both masters. It also rebuilds the environment sections of the landing page
+// (web-src/index.html, between the environments markers). Only files that changed are written.
 const fs = require('fs')
 const path = require('path')
+const envs = require('../environments')
 
 const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
 const SNIPPET = path.join(ROOT, 'web-src', 'wrapup-guide.snippet.js')
 const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
+const LANDING = path.join(ROOT, 'web-src', 'index.html')
+const API_PATH = '/api/v1/web/marketingprototype'
 
 function replaceOnce (html, from, to) {
   const count = html.split(from).length - 1
@@ -30,12 +38,20 @@ function replaceOnce (html, from, to) {
 }
 
 // The API of the environment serving the page. Served from App Builder (*.adobeio-static.net) it uses its own host;
-// hosted anywhere else (localhost, landing.adobe.com, ...) it uses API_HOST_OUTSIDE_APP_BUILDER: Stage unless changed.
-const BASE_LINE = [
-  "const API_HOST_OUTSIDE_APP_BUILDER='https://20409-157ochretakin-stage.adobeio-static.net'; // when hosted outside App Builder: set to https://20409-157ochretakin.adobeio-static.net for production",
-  "const BASE=(location.hostname.endsWith('.adobeio-static.net')?location.origin:API_HOST_OUTSIDE_APP_BUILDER)+'/api/v1/web/marketingprototype';"
-].join('\n')
-const MASTER_BASE = "const BASE='https://20409-157ochretakin-stage.adobeio-static.net/api/v1/web/marketingprototype';"
+// hosted anywhere else (localhost, landing.adobe.com, ...) it uses API_HOST_OUTSIDE_APP_BUILDER: the primary org's
+// environment named by apiHostOutsideAppBuilder in environments.json (Stage) unless changed.
+function baseLine (config = envs.CONFIG) {
+  const other = envs.TARGETS.find((t) => t !== config.apiHostOutsideAppBuilder)
+  const otherHost = envs.hostOf(config.orgs[config.primary].targets[other])
+  return [
+    `const API_HOST_OUTSIDE_APP_BUILDER='${envs.apiHostOutsideAppBuilder(config)}'; // when hosted outside App Builder: set to ${otherHost} for ${other}`,
+    `const BASE=(location.hostname.endsWith('.adobeio-static.net')?location.origin:API_HOST_OUTSIDE_APP_BUILDER)+'${API_PATH}';`
+  ].join('\n')
+}
+const BASE_LINE = baseLine()
+// The API base line in a master: the pair this script writes, for any App Builder host (so a master built for another
+// environment or org is accepted), or the original single line.
+const BASE_ANCHOR = /const API_HOST_OUTSIDE_APP_BUILDER='https:\/\/[a-z0-9-]+\.adobeio-static\.net';[^\n]*\nconst BASE=\(location\.hostname\.endsWith\('\.adobeio-static\.net'\)\?location\.origin:API_HOST_OUTSIDE_APP_BUILDER\)\+'\/api\/v1\/web\/marketingprototype';|const BASE='https:\/\/[a-z0-9-]+\.adobeio-static\.net\/api\/v1\/web\/marketingprototype';/g
 // the end of the App Builder sync block in the master: the wrap-up code goes just before it
 const SYNC_END = '\n})();\n</script>\n</body>'
 // The wrap-up code is wrapped in markers so a master that already carries it (e.g. the updated master handed back
@@ -53,19 +69,23 @@ function applyWrapUp (html, snippet) {
   return replaceOnce(html, SYNC_END, `\n${block}\n${SYNC_END.slice(1)}`)
 }
 
-// the API base line in the master: the original one, or the one this script writes
-const baseAnchor = (html) => (html.includes(BASE_LINE) ? BASE_LINE : MASTER_BASE)
+// the API base line in the master, exactly as it appears there
+function baseAnchor (html) {
+  const found = html.match(BASE_ANCHOR) || []
+  if (found.length !== 1) throw new Error(`expected exactly one match, found ${found.length}: the API base line`)
+  return found[0]
+}
 
-function withAppBuilderAdditions (html, snippet) {
-  html = replaceOnce(html, baseAnchor(html), BASE_LINE)
+function withAppBuilderAdditions (html, snippet, config) {
+  html = replaceOnce(html, baseAnchor(html), baseLine(config))
   return applyWrapUp(html, snippet)
 }
 
-function selfGuided (master, snippet) {
-  return { file: 'self-guided.html', html: withAppBuilderAdditions(master, snippet) }
+function selfGuided (master, snippet, config = envs.CONFIG) {
+  return { file: 'self-guided.html', html: withAppBuilderAdditions(master, snippet, config) }
 }
 
-function facilitator (master, snippet) {
+function facilitator (master, snippet, config = envs.CONFIG) {
   const file = 'facilitator.html'
   const edits = [
     [/<title>([^<]*)<\/title>/, (m, t) => `<title>${t} · Facilitator session</title>`],
@@ -85,7 +105,7 @@ const VIEW_PROFILE = new URLSearchParams(location.search).get('view') === 'execu
     ["{op:'start',assessment:'self-guided',leadRef:state.submissionId,source:'aem-eds:/acs/cja-migration-assessment',",
       '{op:\'start\',assessment:ASSESSMENT,view:VIEW_PROFILE,leadRef:state.submissionId,source:SOURCE,'],
     [baseAnchor(master),
-      `${BASE_LINE}
+      `${baseLine(config)}
 // every profile, response and answer from this page is stored as the facilitator-led assessment,
 // with this page's view (executive or practitioner, from the link) on the response
 const ASSESSMENT='facilitator-led';
@@ -107,36 +127,159 @@ const SOURCE='app-builder:/${file}';`],
   return { file, html }
 }
 
-function build (master, snippet) {
-  return [selfGuided(master, snippet), facilitator(master, snippet)]
+function build (master, snippet, config = envs.CONFIG) {
+  return [selfGuided(master, snippet, config), facilitator(master, snippet, config)]
 }
 
-// The AEM page carries its own App Builder block (API base, aem-sites keys); the build checks it and brings the
-// wrap-up code up to date, with the guide's file name and the page that shows it adapted to this page.
+// The AEM page carries its own App Builder block (API base, aem-sites keys); the build checks it, rewrites the API
+// base line for the configured host and brings the wrap-up code up to date, with the guide's file name and the page that shows it adapted to this page.
 const AEM_FILE = 'aem-facilitator.html'
 const AEM_SNIPPET_EDITS = [
   ["'-Analytics-Modernization-Guide'", "'-Experience-Manager-Modernization-Guide'"],
   ["if (window.CURRENT_PAGE_ID === 'onepager') renderOnePager();", "if (window.CURRENT_PAGE_ID === 'summary') renderSummary();"]
 ]
-function aemFacilitator (master, snippet) {
-  for (const line of [BASE_LINE, "const ASSESSMENT='aem-sites';", `const SOURCE='app-builder:/${AEM_FILE}';`]) {
+function aemFacilitator (master, snippet, config = envs.CONFIG) {
+  const found = master.match(BASE_ANCHOR) || []
+  if (found.length !== 1 || found[0].startsWith("const BASE='")) throw new Error(`pages-master/${AEM_FILE} must contain exactly once: the API base line (API_HOST_OUTSIDE_APP_BUILDER)`)
+  for (const line of ["const ASSESSMENT='aem-sites';", `const SOURCE='app-builder:/${AEM_FILE}';`]) {
     if (master.split(line).length !== 2) throw new Error(`pages-master/${AEM_FILE} must contain exactly once: ${line.slice(0, 80)}`)
   }
   if (!master.includes(WRAP_START)) throw new Error(`pages-master/${AEM_FILE} has no wrap-up markers`)
+  const html = replaceOnce(master, found[0], baseLine(config))
   const aemSnippet = AEM_SNIPPET_EDITS.reduce((text, [from, to]) => replaceOnce(text, from, to), snippet)
-  return { file: AEM_FILE, html: applyWrapUp(master, aemSnippet) }
+  return { file: AEM_FILE, html: applyWrapUp(html, aemSnippet) }
+}
+
+// The public landing page (web-src/index.html): the primary org's Stage and Production panels, then a compact
+// section per other org (a standby org, for testing), all between these markers.
+const ENV_START = '<!-- >>> environments: built by scripts/build-pages.js from environments.json, do not edit here -->'
+const ENV_END = '<!-- <<< environments -->'
+const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5 4.5-4.5"></path><path d="M5 16v4h14v-4"></path></svg>'
+const EXT = 'target="_blank" rel="noopener noreferrer"'
+const TARGET_LABELS = { stage: 'Testing environment', production: 'Live environment' }
+
+// one environment panel, indented by `pad` spaces
+function environmentPanel (env, pad) {
+  const { host, name } = env
+  const api = host + API_PATH
+  const id = `${env.primary ? '' : `${env.org}-`}${env.target}-heading`
+  const shell = `https://experience.adobe.com/?devMode=true&amp;orgId=${env.shellOrg}#/custom-apps/?localDevUrl=${encodeURIComponent(`${host}/admin.html`)}`
+  const panel = `<section class="environment" aria-labelledby="${id}">
+  <div class="environment-heading">
+    <h2 id="${id}">${name}</h2>
+    <span class="environment-label">${TARGET_LABELS[env.target]}</span>
+  </div>
+  <div class="environment-content">
+    <h3 class="product-heading">AA-to-CJA</h3>
+    <h4 class="assessment-label">Assessments</h4>
+    <ul class="link-list">
+      <li class="assessment-row"><a class="resource-link" href="${host}/self-guided.html" ${EXT}>
+        <span class="resource-copy"><span class="resource-title">Self-guided assessment</span><span class="resource-description">Complete an assessment independently</span></span>
+        <span class="resource-arrow" aria-hidden="true">›</span>
+      </a><a class="download-link" href="${api}/assessment-download?form=self-guided" ${EXT} aria-label="Download the ${name} self-guided assessment HTML" title="Download HTML for hosting">
+        ${DOWNLOAD_ICON}
+      </a></li>
+      <li class="facilitator-entry">
+        <div class="resource-copy">
+          <span class="resource-title">Facilitator-led assessment</span>
+          <span class="resource-description">One form; choose a view</span>
+        </div>
+        <div class="view-options" aria-label="Facilitator assessment views">
+          <a class="view-option" href="${host}/facilitator.html?view=practitioner" ${EXT}>Practitioner view</a>
+          <a class="view-option" href="${host}/facilitator.html?view=executive" ${EXT}>Executive view</a>
+        </div>
+        <a class="download-link" href="${api}/assessment-download?form=facilitator" ${EXT} aria-label="Download the ${name} facilitator-led assessment HTML" title="Download HTML for hosting">
+          ${DOWNLOAD_ICON}
+        </a>
+      </li>
+    </ul>
+    <div class="product-group">
+      <h3 class="product-heading">AEM Sites</h3>
+      <h4 class="assessment-label">Assessments</h4>
+      <ul class="link-list">
+        <li class="facilitator-entry">
+          <div class="resource-copy">
+            <span class="resource-title">AEM Sites facilitator-led assessment</span>
+            <span class="resource-description">Workshop review; choose a view</span>
+          </div>
+          <div class="view-options" aria-label="AEM Sites facilitator assessment views">
+            <a class="view-option" href="${host}/aem-facilitator.html?view=practitioner" ${EXT}>Practitioner view</a>
+            <a class="view-option" href="${host}/aem-facilitator.html?view=executive" ${EXT}>Executive view</a>
+          </div>
+          <a class="download-link" href="${api}/assessment-download?form=aem-facilitator" ${EXT} aria-label="Download the ${name} AEM Sites facilitator-led assessment HTML" title="Download HTML for hosting">
+            ${DOWNLOAD_ICON}
+          </a>
+        </li>
+      </ul>
+    </div>
+    <div class="endpoint-group">
+      <h3>Form submission endpoint</h3>
+      <p>For reference: where the assessment form posts its profile and answers (JSON).</p>
+      <p class="endpoint-url"><span class="endpoint-method">POST</span><code>${api}/assessments</code></p>
+    </div>
+    <div class="admin-group">
+      <h3>Administration</h3>
+      <ul class="link-list">
+        <li><a class="resource-link admin-link" href="${shell}" ${EXT}>
+          <span class="resource-copy"><span class="resource-title">Open admin viewer</span><span class="resource-description">Profiles, questions, settings, and API reference · Sign-in required</span></span>
+          <span class="resource-arrow" aria-hidden="true">↗</span>
+        </a></li>
+      </ul>
+    </div>
+  </div>
+</section>`
+  return panel.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
+}
+
+function environmentSections (config = envs.CONFIG) {
+  const all = envs.environments(config)
+  const primaryPanels = all.filter((e) => e.primary).map((e) => environmentPanel(e, 8)).join('\n')
+  const standby = envs.orgKeys(config).slice(1).map((org) => {
+    const o = config.orgs[org]
+    const panels = all.filter((e) => e.org === org).map((e) => environmentPanel(e, 10)).join('\n')
+    return `      <section class="standby-org" aria-labelledby="${org}-org-heading">
+        <div class="standby-intro">
+          <h2 id="${org}-org-heading">${o.name} org (standby)</h2>
+          <p>${o.label}. For testing only: the live pages and their data use the ${config.orgs[config.primary].label} org above.</p>
+        </div>
+        <div class="environments">
+${panels}
+        </div>
+      </section>`
+  })
+  return [`      <div class="environments">\n${primaryPanels}\n      </div>`, ...standby].join('\n')
+}
+
+function landing (html, config = envs.CONFIG) {
+  if (html.split(ENV_START).length !== 2 || html.split(ENV_END).length !== 2 || html.indexOf(ENV_END) < html.indexOf(ENV_START)) {
+    throw new Error('the environments markers in web-src/index.html are not a single pair')
+  }
+  const a = html.indexOf(ENV_START) + ENV_START.length
+  const lineStart = html.lastIndexOf('\n', html.indexOf(ENV_END)) + 1
+  return `${html.slice(0, a)}\n${environmentSections(config)}\n${html.slice(lineStart)}`
+}
+
+function write (file, html) {
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === html) return
+  fs.writeFileSync(file, html)
+  console.log(`wrote ${path.relative(ROOT, file)}`)
 }
 
 function main () {
-  const masterPath = process.argv[2] || MASTER
+  const masterPath = path.resolve(process.argv[2] || MASTER)
   const master = fs.readFileSync(masterPath, 'utf8')
   const snippet = fs.readFileSync(SNIPPET, 'utf8')
+  const pages = build(master, snippet)
   const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
-  for (const { file, html } of [...build(master, snippet), aem]) {
-    fs.writeFileSync(path.join(ROOT, 'web-src', file), html)
-    console.log(`wrote web-src/${file}`)
-  }
+  for (const { file, html } of [...pages, aem]) write(path.join(ROOT, 'web-src', file), html)
+  // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
+  if (masterPath === MASTER) write(MASTER, pages[0].html)
+  write(AEM_MASTER, aem.html)
+  write(LANDING, landing(fs.readFileSync(LANDING, 'utf8')))
 }
 
 if (require.main === module) main()
-module.exports = { build, selfGuided, facilitator, aemFacilitator, MASTER, AEM_MASTER, SNIPPET, BASE_LINE, SYNC_END, WRAP_START, WRAP_END }
+module.exports = {
+  build, selfGuided, facilitator, aemFacilitator, landing, baseLine,
+  MASTER, AEM_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END
+}

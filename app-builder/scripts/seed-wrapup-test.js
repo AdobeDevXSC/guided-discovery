@@ -9,9 +9,11 @@
 // easy to spot in the admin viewer. Each run creates new records.
 const options = require('../actions/assessments/options.json')
 
-const BASE = process.env.GD_BASE || 'https://20409-157ochretakin-stage.adobeio-static.net/api/v1/web/marketingprototype'
+// default: the primary org's Stage (environments.json); GD_BASE / GD_PAGE point it elsewhere
+const STAGE = require('../environments').environments().find((e) => e.primary && e.target === 'stage').host
+const BASE = process.env.GD_BASE || `${STAGE}/api/v1/web/marketingprototype`
 const SOURCE = 'seed:wrapup-test'
-const PAGE = process.env.GD_PAGE || 'https://20409-157ochretakin-stage.adobeio-static.net/facilitator.html?view=practitioner'
+const PAGE = process.env.GD_PAGE || `${STAGE}/facilitator.html?view=practitioner`
 
 const pick = (list, re, fallback) => list.find((x) => re.test(x)) || fallback || list[0]
 

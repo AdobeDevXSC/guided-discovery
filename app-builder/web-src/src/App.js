@@ -12,10 +12,12 @@ import LlmLogPage from './LlmLogPage';
 import AnswerErrorsPage from './AnswerErrorsPage';
 import { ASSESSMENTS, ASSESSMENT_GROUPS, answerColumns } from './datasets';
 import { ENV_NAME } from './apiDocsData';
+import { shellOrgFor } from '../../environments';
 import './App.css';
 
 const ASSESSMENT_KEYS = Object.keys(ASSESSMENTS);
-const ENVIRONMENT_LABEL = ENV_NAME === 'Production' ? 'PROD' : 'STAGE';
+// STAGE, PROD, or the standby org's, e.g. MARKETING STAGE
+const ENVIRONMENT_LABEL = ENV_NAME.replace(/Production$/, 'Prod').toUpperCase();
 
 // The assessment tabs, grouped by product (CJA, AEM). Used by Profiles and Questions.
 function AssessmentTabs({ assessment, onSwitch }) {
@@ -245,7 +247,7 @@ export default function App() {
     return <Notice title="Connecting to Experience Cloud…"><p>Waiting for your Adobe sign-in.</p></Notice>;
   }
   if (auth.status === 'outside') {
-    const shell = `https://experience.adobe.com/?devMode=true&orgId=adobe-lamont-crook#/custom-apps/?localDevUrl=${encodeURIComponent(window.location.href.split('#')[0])}`;
+    const shell = `https://experience.adobe.com/?devMode=true&orgId=${shellOrgFor(window.location.hostname)}#/custom-apps/?localDevUrl=${encodeURIComponent(window.location.href.split('#')[0])}`;
     return (
       <Notice title="Open this app in Experience Cloud Shell">
         <p>
