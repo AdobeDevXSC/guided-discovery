@@ -1,0 +1,259 @@
+{
+  "assessment": "facilitator-led",
+  "questionId": "owners",
+  "options": [
+    {
+      "id": "bt-revops-lead",
+      "label": "Revenue or Sales Operations Lead",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Lead and pipeline reports built in the CRM, separate from web and campaign analytics."
+        },
+        {
+          "label": "Moving to",
+          "text": "Leads, accounts and pipeline joined to digital journeys in one account view in CJA."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Reading the buying journey at the account and buying-group level, not one lead at a time."
+        },
+        {
+          "label": "Quick win",
+          "text": "Join one quarter of CRM opportunity data to website visits for your top accounts."
+        }
+      ]
+    },
+    {
+      "id": "bt-partner-manager",
+      "label": "Channel or Partner Marketing Manager",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Partner performance reported separately."
+        },
+        {
+          "label": "Moving to",
+          "text": "Connected consumer and partner journey reporting."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Measure partner influence where sharing is permitted."
+        },
+        {
+          "label": "Quick win",
+          "text": "Review one partner referral journey."
+        }
+      ]
+    },
+    {
+      "id": "ind-merch-lead",
+      "label": "Merchandising or E-commerce Lead",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Product and promotion results read from separate web, app and store reports."
+        },
+        {
+          "label": "Moving to",
+          "text": "One view of product, promotion and loyalty performance across web, app and stores."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Reading product performance as a person-level journey, not a channel report."
+        },
+        {
+          "label": "Quick win",
+          "text": "Rebuild one promotion report in CJA with store sales next to online orders."
+        }
+      ]
+    },
+    {
+      "id": "ind-risk-lead",
+      "label": "Risk, Compliance and Privacy Lead",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Reviewing analytics requests one at a time, often after the data is already collected."
+        },
+        {
+          "label": "Moving to",
+          "text": "Labels and usage policies set up front in Experience Platform, so the rules travel with the data."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Turning policy into data governance and data usage labels."
+        },
+        {
+          "label": "Quick win",
+          "text": "Agree the label set for login and account data before identity work starts."
+        }
+      ]
+    },
+    {
+      "id": "ind-privacy-officer",
+      "label": "Privacy and Compliance Officer",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Approving analytics use of health-related data case by case."
+        },
+        {
+          "label": "Moving to",
+          "text": "Labels and consent rules defined once in Experience Platform and enforced on every dataset."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Mapping health and consent obligations to data governance labels and policies."
+        },
+        {
+          "label": "Quick win",
+          "text": "Review the schema and identity design before any patient data is connected."
+        }
+      ]
+    },
+    {
+      "id": "ind-mlr-reviewer",
+      "label": "Medical, Legal and Regulatory Reviewer",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Reviewing campaign content and claims after they're built."
+        },
+        {
+          "label": "Moving to",
+          "text": "Reviewing audiences and patient or healthcare professional journeys early, alongside the content."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Checking segment definitions, not only content, for regulatory fit."
+        },
+        {
+          "label": "Quick win",
+          "text": "Agree which patient and healthcare professional data can be combined before the first segment is built."
+        }
+      ]
+    },
+    {
+      "id": "ind-content-lead",
+      "label": "Content or Editorial Lead",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Content performance seen as page views and plays in one channel at a time."
+        },
+        {
+          "label": "Moving to",
+          "text": "Content performance tied to subscriptions, renewals and churn across every device."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Judging content by what people do next, not only by reach."
+        },
+        {
+          "label": "Quick win",
+          "text": "Compare watch or reading time for subscribers who renew with those who lapse."
+        }
+      ]
+    },
+    {
+      "id": "ind-product-lead",
+      "label": "Product or Growth Lead",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Product usage data kept in a separate product analytics tool, away from marketing data."
+        },
+        {
+          "label": "Moving to",
+          "text": "Product usage and marketing touchpoints in one person or account view in CJA."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Joining product telemetry to marketing and sales journeys."
+        },
+        {
+          "label": "Quick win",
+          "text": "Build one trial-to-paid flow that includes in-product events."
+        }
+      ]
+    },
+    {
+      "id": "ind-care-lead",
+      "label": "Customer Care or Contact Center Lead",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Contact center data reported separately from digital journeys."
+        },
+        {
+          "label": "Moving to",
+          "text": "Calls, chats and digital self-service in one view of each account holder."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Using what people did online before they called to plan self-service and agent support."
+        },
+        {
+          "label": "Quick win",
+          "text": "Show which web pages people visited in the hour before they called."
+        }
+      ]
+    },
+    {
+      "id": "ind-records-contact",
+      "label": "Records, Privacy and Procurement Contact",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Reviewing new tools late, often after a team has already picked one."
+        },
+        {
+          "label": "Moving to",
+          "text": "Involved early on records retention, privacy and procurement requirements for the new platform."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Mapping records and privacy obligations to sandboxes and data governance labels."
+        },
+        {
+          "label": "Quick win",
+          "text": "Confirm the procurement path and any data-residency needs before schema work starts."
+        }
+      ]
+    },
+    {
+      "id": "ind-channel-manager",
+      "label": "Sales Operations or Channel Manager",
+      "bucket": "both",
+      "fields": [
+        {
+          "label": "Moving from",
+          "text": "Dealer and distributor leads tracked outside analytics, with little view of what happens after hand-off."
+        },
+        {
+          "label": "Moving to",
+          "text": "Leads, quotes and dealer outcomes joined to digital research in one account view."
+        },
+        {
+          "label": "New skill to build",
+          "text": "Tracking the hand-off to partners as part of the journey."
+        },
+        {
+          "label": "Quick win",
+          "text": "Join one month of dealer lead outcomes to website quote requests."
+        }
+      ]
+    }
+  ]
+}
