@@ -8464,8 +8464,11 @@ function collect(){
  // Governance: "control:in-place|gap", one per sorted control
  put('governance','status',GOVERNANCE_BUCKETS.filter(b=>GOV_STATUS[b.id]==='in-place'||GOV_STATUS[b.id]==='gap').map(b=>b.id+':'+GOV_STATUS[b.id]));
  // Roles: "role=Owner name" (up to 120 characters) and "role:follow-up"
+ // only roles the published catalog lists (business-type and industry cards are added there per environment);
+ // any other role would make the server reject the whole section
+ const ownersQ=questionOf('roles','owners'),roleKeys=new Set(((ownersQ&&ownersQ.options)||[]).map(o=>o.key));
  const owners=[];
- for(const r of ROLES.filter(r=>!r.industryRole)){ // industry role cards are not in the published catalog yet
+ for(const r of ROLES.filter(r=>roleKeys.has(r.id))){
   const name=String(ROLE_OWNERS[r.id]||'').trim().slice(0,120);
   if(name)owners.push(r.id+'='+name);
   if(ROLE_FLAGGED.has(r.id))owners.push(r.id+':follow-up');

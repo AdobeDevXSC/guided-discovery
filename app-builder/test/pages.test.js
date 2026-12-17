@@ -304,3 +304,19 @@ test('the admin viewer signs in through the org whose namespace serves it, else 
   assert.strictEqual(shellOrgFor('localhost'), CONFIG.orgs[CONFIG.primary].shellOrg)
   assert.strictEqual(shellOrgFor('localhost', SWITCHED), 'acsgrowthmarketing')
 })
+
+describe('facilitator-attendees role cards', () => {
+  const { missingOptions } = require('../scripts/add-question-options')
+  const spec = require('../scripts/owner-role-options.json')
+  test('the roles file lists every business-type and industry role card the page shows', () => {
+    const ids = [...new Set([...attendeesMaster.matchAll(/id:\s*["']((?:ind|bt)-[a-z-]+)["'],\s*name:\s*(["'])[^"']*\2,\s*initials:/g)].map((m) => m[1]))]
+    expect(spec.options.map((o) => o.id).sort()).toEqual(ids.sort())
+  })
+  test('the page sends only roles the published question lists', () => {
+    expect(attendeesMaster).toMatch(/ROLES\.filter\(r=>roleKeys\.has\(r\.id\)\)/)
+  })
+  test('missingOptions adds only options not saved yet', () => {
+    expect(missingOptions([{ id: 'analyst' }], [{ id: 'analyst', label: 'A' }, { id: 'bt-x', label: 'X' }]).map((o) => o.id)).toEqual(['bt-x'])
+    expect(() => missingOptions([], [{ id: 'y' }])).toThrow(/label/)
+  })
+})
