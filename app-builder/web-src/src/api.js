@@ -12,6 +12,8 @@ async function call(url, init) {
     const err = new Error((body && (body.error || body.message)) || (body && body.errors ? 'Please fix the highlighted fields.' : `Request failed (${res.status})`));
     err.status = res.status;
     err.errors = (body && body.errors) || null;
+    err.code = (body && body.code) || null;
+    err.details = (body && body.details) || null;
     throw err;
   }
   return body;
@@ -190,8 +192,67 @@ export async function saveMcpAccess({
   });
 }
 
-export async function deletePrompt({ token, org, promptId }) {
-  return postAdmin(token, org, { op: 'prompt-delete', promptId });
+// Content history and drafts. kind: 'questions' | 'skill' | 'template' | 'prompt'; without assessment, the shared
+// content. All reject with status 404 where the server keeps no history.
+const getContent = (token, org, params) => {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== ''));
+  return call(`${ENDPOINT}?${qs}`, { headers: authHeaders(token, org) });
+};
+
+/** Versions, failed publishes and discarded drafts, newest first -> { items, nextOffset }. */
+export async function fetchContentHistory({
+  token, org, assessment, kind, limit, offset,
+}) {
+  return getContent(token, org, {
+    dataset: 'content-history', assessment, kind, limit, offset,
+  });
+}
+
+/** One version -> { version, changes, diff, warnings, live }; `diff` is what restoring it would change now. */
+export async function fetchContentVersion({
+  token, org, assessment, kind, version,
+}) {
+  return getContent(token, org, {
+    dataset: 'content-history', assessment, kind, version,
+  });
+}
+
+/** The open draft and its changes -> { live, draft | null, diff, conflict, liveChanges, warnings, publishing }. */
+export async function fetchContentDraft({
+  token, org, assessment, kind,
+}) {
+  return getContent(token, org, { dataset: 'content-draft', assessment, kind });
+}
+
+/** Rejects with details.reason 'live_changed' when live content changed; `overwrite` ({ version, hash }) confirms that. */
+export async function publishDraft({
+  token, org, assessment, kind, versionId, revision, overwrite, editor,
+}) {
+  return postAdmin(token, org, {
+    op: 'content-publish', assessment, kind, versionId, revision, overwrite, editor,
+  });
+}
+
+export async function discardDraft({
+  token, org, assessment, kind, versionId, revision, editor,
+}) {
+  return postAdmin(token, org, {
+    op: 'content-discard', assessment, kind, versionId, revision, editor,
+  });
+}
+
+export async function restoreVersion({
+  token, org, assessment, kind, version, seen, editor,
+}) {
+  return postAdmin(token, org, {
+    op: 'content-restore', assessment, kind, version, seen, editor,
+  });
+}
+
+export async function deletePrompt({
+  token, org, promptId, editor,
+}) {
+  return postAdmin(token, org, { op: 'prompt-delete', promptId, editor });
 }
 
 export async function deleteLlmEntry({ token, org, analysisId }) {

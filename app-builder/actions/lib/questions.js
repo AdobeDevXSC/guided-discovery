@@ -5,7 +5,10 @@
 // (guided-discovery-section) so validation and scoring read it unchanged:
 //   { assessment, questionId, section, sectionTitle, sectionOrder, order,
 //     title, help, display, required, options:[{id, label, ...}], choices, itemsFrom, ...,
-//     createdAt, updatedAt, updatedBy }
+//     retired?, createdAt, updatedAt, updatedBy }
+// A question with `retired: true` is no longer asked: it is left out of what the pages are given
+// (publicSections) but stays in the bank, so saved answers keep their labels and scores, and answers
+// from pages that still show it are accepted.
 const crypto = require('crypto')
 
 const COLLECTION = 'assessment_questions'
@@ -67,14 +70,18 @@ async function sectionsOf (client, assessment) {
 // The stored document in section-schema shape (id instead of questionId, bookkeeping dropped).
 function asQuestion (d) {
   const {
-    _id, assessment, questionId, section, sectionTitle, sectionOrder, order, createdAt, updatedAt, updatedBy, ...rest
+    _id, assessment, questionId, section, sectionTitle, sectionOrder, order, createdAt, updatedAt, updatedBy, retired, ...rest
   } = d
-  return { id: questionId, ...rest }
+  return { id: questionId, ...rest, ...(retired === true ? { retired: true } : {}) }
 }
 
-/** What a caller needs to show the questions and post answers (public, no bookkeeping). */
+/**
+ * What a caller needs to show the questions and post answers (public, no bookkeeping). Retired
+ * questions are left out, and so is a section with nothing else in it.
+ */
 function publicSections (sections) {
-  return [...sections.values()].map(({ data }) => ({
+  const asked = [...sections.values()].map(({ data }) => ({ ...data, questions: data.questions.filter((q) => !q.retired) }))
+  return asked.filter((data) => data.questions.length).map((data) => ({
     section: data.sectionId,
     title: data.eyebrow || data.sectionId,
     questions: data.questions.map((q) => ({
@@ -190,6 +197,7 @@ function notSelected (q, raw, questionsOfSection, sectionAnswers) {
 /**
  * One response's answers laid out against the whole bank: every section and question in page order,
  * with its labelled values (empty when unanswered), plus answers to questions no longer in the bank.
+ * A retired question is marked `retired: true`.
  */
 function answerSheet (sections, responseSections) {
   const out = []
@@ -205,7 +213,8 @@ function answerSheet (sections, responseSections) {
         help: q.help || '',
         type: TYPE_OF_DISPLAY[q.display] || q.display,
         values: (given[q.id] || []).map((v) => labelValue(q, v, data.questions)),
-        notSelected: notSelected(q, given[q.id], data.questions, given)
+        notSelected: notSelected(q, given[q.id], data.questions, given),
+        ...(q.retired ? { retired: true } : {})
       }))
     })
   }
@@ -229,6 +238,6 @@ function valueText (v) {
 }
 
 module.exports = {
-  COLLECTION, INDEXES, NEW_TYPES, TYPE_OF_DISPLAY, sectionsOf, publicSections, validateEdit, forget, asQuestion,
+  COLLECTION, INDEXES, ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY, sectionsOf, publicSections, validateEdit, forget, asQuestion,
   labelValue, notSelected, answerSheet, valueText
 }

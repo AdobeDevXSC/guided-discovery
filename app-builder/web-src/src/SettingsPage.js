@@ -5,6 +5,7 @@ import {
 } from './api';
 import { unzipSync } from 'fflate';
 import { fmt } from './Detail';
+import ContentHistory from './ContentHistory';
 
 // Files in a skill zip that are read as resources; anything else (images, binaries) is skipped.
 const TEXT_FILE = /\.(md|markdown|txt|json|ya?ml|csv|tsv|html?|xml|css|js|ts|py|sql)$/i;
@@ -445,7 +446,7 @@ function PromptEditor({
   const remove = async () => {
     setSaving(true);
     try {
-      await deletePrompt({ token, org, promptId: prompt.promptId });
+      await deletePrompt({ token, org, promptId: prompt.promptId, editor });
       onDeleted(prompt.promptId);
     } catch (e) {
       setMessage({ ok: false, text: errorText(e, 'delete prompts') });
@@ -599,6 +600,8 @@ export default function SettingsPage({ token, org, profile }) {
   const [assessment, setAssessment] = useState('');
   const [editing, setEditing] = useState(null);
   const [refresh, setRefresh] = useState(0);
+  const [saves, setSaves] = useState(0);
+  const saved = () => setSaves((n) => n + 1);
   const editor = profile && (profile.email || profile.name);
 
   const load = useCallback(async () => {
@@ -628,11 +631,15 @@ export default function SettingsPage({ token, org, profile }) {
   const onPromptSaved = (p) => {
     setState((s) => ({ ...s, prompts: byName([...s.prompts.filter((x) => x.promptId !== p.promptId), p]) }));
     setEditing((e) => ({ ...p, openKey: e.openKey }));
+    saved();
   };
   const onPromptDeleted = (id) => {
     setState((s) => ({ ...s, prompts: s.prompts.filter((x) => x.promptId !== id) }));
     setEditing(null);
+    saved();
   };
+  // published or restored from the history: show what is live now, not what was open for editing
+  const onContentChanged = () => { setEditing(null); load(); };
 
   return (
     <>
@@ -669,7 +676,18 @@ export default function SettingsPage({ token, org, profile }) {
               assessment={assessment}
               inUse={state.inUse && state.inUse.skill}
               skill={state.skill}
-              onSaved={(skill) => setState((s) => ({ ...s, skill, inUse: { ...s.inUse, skill: 'saved' } }))}
+              onSaved={(skill) => { setState((s) => ({ ...s, skill, inUse: { ...s.inUse, skill: 'saved' } })); saved(); }}
+            />
+            <ContentHistory
+              key={`skill-history-${assessment}`}
+              token={token}
+              org={org}
+              editor={editor}
+              assessment={assessment}
+              kind="skill"
+              label="wrap-up skill"
+              refresh={`${refresh}-${saves}`}
+              onChanged={onContentChanged}
             />
             <TemplateCard
               key={`template-${assessment}`}
@@ -679,7 +697,22 @@ export default function SettingsPage({ token, org, profile }) {
               assessment={assessment}
               inUse={state.inUse && state.inUse.template}
               template={state.template}
-              onSaved={(template) => (template ? setState((s) => ({ ...s, template, inUse: { ...s.inUse, template: 'saved' } })) : load())}
+              onSaved={(template) => {
+                if (template) setState((s) => ({ ...s, template, inUse: { ...s.inUse, template: 'saved' } }));
+                else load();
+                saved();
+              }}
+            />
+            <ContentHistory
+              key={`template-history-${assessment}`}
+              token={token}
+              org={org}
+              editor={editor}
+              assessment={assessment}
+              kind="template"
+              label="wrap-up template"
+              refresh={`${refresh}-${saves}`}
+              onChanged={onContentChanged}
             />
 
             <section className="settings-card" aria-labelledby="prompts-h">
@@ -706,6 +739,17 @@ export default function SettingsPage({ token, org, profile }) {
                 ))}
               </ul>
             </section>
+
+            <ContentHistory
+              key={`prompt-history`}
+              token={token}
+              org={org}
+              editor={editor}
+              kind="prompt"
+              label="shared prompt"
+              refresh={`${refresh}-${saves}`}
+              onChanged={onContentChanged}
+            />
 
             <CopilotAccess token={token} org={org} editor={editor} refresh={refresh} />
           </div>

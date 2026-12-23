@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchProfileQuestions, fetchQuestions, saveProfileQuestion, saveQuestion,
 } from './api';
+import ContentHistory from './ContentHistory';
 import { toCsv, download } from './csv';
 import { TYPE_LABELS, questionTable, templateTable } from '../../actions/lib/question-csv';
 
@@ -36,6 +37,7 @@ const blank = (section) => ({
 });
 const toDraft = (q) => ({
   isNew: false,
+  retired: q.retired,
   questionId: q.questionId,
   section: q.section,
   sectionTitle: q.sectionTitle,
@@ -186,6 +188,7 @@ function Editor({
           </>
         ) : (
           <p className="muted">
+            {draft.retired && <><span className="pill">Retired</span> No longer asked. Answers already given are kept.<br /></>}
             Section: <strong>{draft.sectionTitle}</strong> <code>{draft.section}</code> · {TYPE_LABELS[draft.display] || draft.display}
           </p>
         )}
@@ -285,6 +288,8 @@ export default function QuestionsPage({
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState(null);
   const [message, setMessage] = useState(null);
+  const [saves, setSaves] = useState(0);
+  const editor = profile && (profile.email || profile.name);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -345,7 +350,6 @@ export default function QuestionsPage({
           ...(d.isNew ? { section: d.section.trim(), sectionTitle: d.sectionTitle, type: d.type } : { update: true }),
         };
     try {
-      const editor = profile && (profile.email || profile.name);
       const res = isProfileQuestion
         ? await saveProfileQuestion({ token, org, question, editor })
         : await saveQuestion({ token, org, assessment, question, editor });
@@ -357,6 +361,7 @@ export default function QuestionsPage({
       });
       setDraft(isProfileQuestion ? toProfileDraft(saved) : toDraft(saved));
       setMessage({ ok: true, text: res.created ? 'Question added.' : 'Saved.' });
+      if (!isProfileQuestion) setSaves((n) => n + 1);
     } catch (e) {
       setErrors(e.errors);
       setMessage({ ok: false, text: e.status === 401 || e.status === 403 ? 'Your Adobe account is not authorized to edit questions.' : e.message });
@@ -374,7 +379,7 @@ export default function QuestionsPage({
           </p>
         </div>
         <div className="actions">
-          <button type="button" className="ghost" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+          <button type="button" className="ghost" onClick={() => { load(); setSaves((n) => n + 1); }} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
           <button
             type="button"
             className="ghost"
@@ -429,7 +434,7 @@ export default function QuestionsPage({
                 >
                   <td>{q.sectionTitle || q.section}</td>
                   <td><code>{q.questionId}</code></td>
-                  <td className="q-text">{q.title}</td>
+                  <td className="q-text">{q.title}{q.retired && <span className="pill retired">Retired</span>}</td>
                   <td>{q.field ? PROFILE_TYPE_LABELS[q.type] : typeLabel(q)}</td>
                   <td title={(q.options || []).map((o) => `${o.id}: ${o.label}`).join('\n')}>{(q.options || []).length || '—'}</td>
                   <td>{q.required ? 'Yes' : ''}</td>
@@ -465,6 +470,18 @@ export default function QuestionsPage({
           />
         )}
       </div>
+
+      <ContentHistory
+        key={assessment}
+        token={token}
+        org={org}
+        editor={editor}
+        assessment={assessment}
+        kind="questions"
+        label="questions"
+        refresh={saves}
+        onChanged={() => { setDraft(null); load(); }}
+      />
     </>
   );
 }

@@ -6,8 +6,10 @@ The answers someone gives in an assessment: one document per person per assessme
 
 ## Where the questions come from
 
-Questions live in the **question bank**, collection `assessment_questions`. There's one document per question, in `actions/lib/questions.js`: `{ assessment, questionId, section, sectionTitle, sectionOrder, order, title, help, display, required, options:[{id, label, ...}], choices?, itemsFrom?, ..., createdAt, updatedAt, updatedBy }`.
+Questions live in the **question bank**, collection `assessment_questions`. There's one document per question, in `actions/lib/questions.js`: `{ assessment, questionId, section, sectionTitle, sectionOrder, order, title, help, display, required, options:[{id, label, ...}], choices?, itemsFrom?, retired?, ..., createdAt, updatedAt, updatedBy }`.
 - **Editing:** the admin viewer's Questions page (admin op `question-save`). Keys are fixed once saved; saved options can be relabelled but not removed, and the answer type can't change.
+- **Retired:** a question with `retired: true` is no longer given to the pages and isn't needed to complete a section or an assessment. The document is never deleted: answers to it are still accepted (older pages may send them), labelled, exported and scored. A question without the field is in use.
+- **History:** in orgs with the `content-mcp` feature every save is recorded as a version. See `content-history.md`.
 - **Reading:** `GET ?op=questions` on this action (public).
 - **Origin:** the bank was seeded on 2026-10-22 from the original section documents (23 questions). The seed script is in git history at tag `eds-final`. On 2026-11-05 the 23 `self-guided` questions were copied to `facilitator-led`; since then each assessment's questions are edited separately.
 

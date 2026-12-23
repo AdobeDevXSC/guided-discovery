@@ -1,0 +1,45 @@
+# Content history and drafts
+
+In orgs with the `content-mcp` feature (`environments.json`), every change to an assessment's questions, wrap-up skill and template, the shared skill and template, and the shared prompt is a version that can be restored. Other orgs save directly and never open this collection.
+
+The code is `actions/lib/versions.js` (the store), `versions-kinds.js` (how each kind is read and written), `versions-questions.js` (editing and checking questions), `versions-diff.js` and `versions-util.js`. The comment at the top of `versions.js` says how a publish is locked, repaired and undone, and what can still go wrong. People use it on the admin viewer's Questions and Settings pages.
+
+## Collection `content_versions`
+
+The live content stays where it was: `assessment_questions`, `app_settings` and `ai_prompts`. This collection holds what is around it. `_id` says what a record is, and keeps it unique:
+
+| `_id` | `record` | What it is |
+|---|---|---|
+| `v:<assessment>:<kind>:<version>` | `history` | A numbered version |
+| `d:<versionId>:<revision>` | `history` | A discarded draft |
+| `draft:<assessment>:<kind>` | `draft` | The one shared draft |
+| `lock:<assessment>:<kind>` | `lock` | Who is changing the item now, until when |
+
+`kind` is `questions`, `skill`, `template` or `prompt`. `assessment` is `*` for the shared skill and template, and always for the prompt.
+
+| Field | Meaning |
+|---|---|
+| `versionId` | uuid. A published draft's version names it in `fromDraft` |
+| `version` | From 1. Missing on a discarded draft |
+| `status` | `draft`, `publishing`, `published`, `failed` or `discarded` |
+| `source` | `first` (the content before history was turned on), `save`, `publish`, `restore`, or `outside` (changed without the store, e.g. by a script) |
+| `content` | The full content. `null` when nothing was saved: restoring it removes the document again |
+| `hash` | Fingerprint of the content, without dates and editors |
+| `baseVersion`, `baseHash` | The live content it started from |
+| `revision` | Drafts: goes up with every save. A save, publish or discard names the `versionId` and `revision` it has seen |
+| `editor`, `note` | Who, and why (up to 500 characters) |
+| `createdAt`, `updatedAt`, `recordedAt`, `publishedAt`, `publishedBy` | ISO dates, and who published |
+| `restoredFrom` | The version a restore brought back |
+| `newKeys` | Question and option keys this version added. They are never given to anything else, even if the publish failed |
+| `previous`, `verified`, `undoing`, `leftAlone`, `kept`, `error` | Used while a publish is running or being undone |
+
+The first change to an assessment's questions also adds the index `{ assessment: 1, updatedAt: -1 }` to `assessment_responses` and `cja_assessments`. When a publish is undone, the store uses it to look for answers to what the publish added. If there are more than 1000 recent responses, or they can't be read, what was added counts as answered and is kept.
+
+The AI service's API key is never read or stored here.
+
+## Rules
+
+- A restore is a new version. Questions added since are retired and options added since are kept, because people may have answered them.
+- A caller confirms having seen the live content with its `version` and `hash`. After a change outside the store `version` is null until the next change records it, and the hash alone counts.
+- The prompt followed is the one in use: the first by name. When another one becomes first, that is recorded as an outside change.
+- `scripts/copy-settings.js` and seeding write the live content directly. The next change records that as an outside change, and an open draft is then in conflict.
