@@ -77,6 +77,7 @@ const VALID = {
   retire_questions: { assessment: SG, questions: ['needs'] },
   unretire_questions: { assessment: SG, questions: ['needs'] },
   copy_questions: { assessment: 'aem-sites', from: SG, questions: ['success'] },
+  get_question_upload_link: { assessment: SG }, preview_question_import: { assessment: SG, file_text: 'x' }, import_questions: { assessment: SG, preview: 'x' },
   update_skill: { assessment: SG, applies_to: SHARED, name: 'New' },
   update_prompt: { name: 'New' },
   update_template: { assessment: SG, applies_to: SHARED, text: 'New' },

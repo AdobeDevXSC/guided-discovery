@@ -189,6 +189,29 @@ const sectionsIn = (list) => [...new Set(list.map((q) => q.section))]
 const brief = (q) => ({ question: q.questionId, title: q.title || '', section: q.section })
 
 /**
+ * The moves that turn `was` into `is` (all items in use, before and after) as [{ id, from, to }], places from 1.
+ * More than one set of moves can explain a new order. An item that keeps its place number is never listed, and one that
+ * only shifted because of added or retired items is left out when the items that changed sides with it can be listed.
+ */
+function movesIn (was, is) {
+  const places = (list) => new Map(list.map((x, i) => [x, i + 1]))
+  const [from, to] = [was, is].map(places)
+  const shared = is.filter((x) => from.has(x))
+  const old = was.filter((x) => to.has(x))
+  const [sharedFrom, sharedTo] = [old, shared].map(places)
+  const stays = (x) => from.get(x) === to.get(x)
+  const shifted = (x) => sharedFrom.get(x) === sharedTo.get(x)
+  const passed = (x) => shared.filter((y) => (from.get(y) < from.get(x)) !== (to.get(y) < to.get(x)))
+  const ids = new Set(movedItems(old, shared))
+  for (const id of [...ids]) {
+    if (!stays(id) && !(shifted(id) && !passed(id).some(stays))) continue
+    ids.delete(id)
+    passed(id).forEach((x) => ids.add(x))
+  }
+  return shared.filter((x) => ids.has(x)).map((id) => ({ id, from: from.get(id), to: to.get(id) }))
+}
+
+/**
  * Questions: { kind, same, summary, added, removed, changed:[{ question, title, section, fields }],
  * moved:[{ …, from, to }] (positions in the section, from 1, counting only questions in use), retired, unretired,
  * sections: { added, moved, renamed }, renumbered }. In `fields`, options and choices list their own
@@ -205,9 +228,7 @@ function diffQuestions (before, after) {
   const moved = []
   for (const section of sectionsIn(b)) {
     const ids = (list) => list.filter((q) => q.section === section).map((q) => q.questionId)
-    const [wasAll, isAll] = inUse.map(ids)
-    const shared = movedItems(wasAll.filter((id) => isAll.includes(id)), isAll.filter((id) => wasAll.includes(id)))
-    shared.forEach((id) => moved.push({ ...brief(now.get(id)), from: wasAll.indexOf(id) + 1, to: isAll.indexOf(id) + 1 }))
+    movesIn(...inUse.map(ids)).forEach(({ id, from, to }) => moved.push({ ...brief(now.get(id)), from, to }))
   }
   const wasSections = sectionsIn(a)
   const isSections = sectionsIn(b)
@@ -216,10 +237,12 @@ function diffQuestions (before, after) {
   const both = isSections.filter((s) => wasSections.includes(s))
   const sections = {
     added: isSections.filter((s) => !wasSections.includes(s)).map((s) => ({ section: s, title: titleOf(b, s) })),
-    moved: movedItems(wasUsed.filter((s) => isUsed.includes(s)), isUsed.filter((s) => wasUsed.includes(s)))
-      .map((s) => ({ section: s, title: titleOf(b, s), from: wasUsed.indexOf(s) + 1, to: isUsed.indexOf(s) + 1 })),
-    renamed: both.filter((s) => kept.some((q) => q.section === s && (q.sectionTitle || '') !== (old.get(q.questionId).sectionTitle || '')))
-      .map((s) => ({ section: s, before: titleOf(a, s), after: titleOf(b, s) }))
+    moved: movesIn(wasUsed, isUsed).map(({ id, from, to }) => ({ section: id, title: titleOf(b, id), from, to })),
+    // questions of one section can have different names for it: say the one that changed
+    renamed: both.flatMap((s) => {
+      const q = kept.find((x) => x.section === s && (x.sectionTitle || '') !== (old.get(x.questionId).sectionTitle || ''))
+      return q ? [{ section: s, before: old.get(q.questionId).sectionTitle || s, after: q.sectionTitle || s }] : []
+    })
   }
   const out = {
     added: b.filter((q) => !old.has(q.questionId)).map(brief),

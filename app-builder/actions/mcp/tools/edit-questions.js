@@ -23,7 +23,9 @@ const DRAFT = 'Saves to a draft: nothing goes live until publish_draft.'
 
 const titled = (content, id) => content.questions.find((q) => q.questionId === id)
 const noQuestion = (id) => `There is no question with the key "${inline(id)}" in this assessment. show_questions lists the keys.`
-const sectionList = (content) => [...new Map(content.questions.map((q) => [q.section, `${q.section} (${inline(q.sectionTitle)})`])).values()].join(', ')
+// the questions of one section can have different titles for it
+const sectionList = (content) => [...new Set(content.questions.map((q) => q.section))]
+  .map((s) => `${s} (${[...new Set(content.questions.filter((q) => q.section === s).map((q) => inline(q.sectionTitle)))].join(' / ')})`).join(', ')
 const sameText = (a, b) => inline(a).toLowerCase() === inline(b).toLowerCase()
 const helperErrors = (label, errors) => problemLines(errors).map((p) => `${label}: ${p}`)
 
@@ -31,7 +33,10 @@ const helperErrors = (label, errors) => problemLines(errors).map((p) => `${label
 function sectionFor (content, { section, new_section: title }) {
   if ((section === undefined) === (title === undefined)) return { problem: `Say where it goes: either \`section\` for a section there is, or \`new_section\` for a new one. The sections are: ${sectionList(content) || 'none yet'}.` }
   const wanted = section === undefined ? title : section
-  const found = content.questions.find((q) => q.section === wanted) || content.questions.find((q) => sameText(q.sectionTitle, wanted))
+  const named = content.questions.filter((q) => sameText(q.sectionTitle, wanted))
+  const found = content.questions.find((q) => q.section === wanted) || named[0]
+  const keys = [...new Set(named.map((q) => q.section))]
+  if (found && found.section !== wanted && keys.length > 1) return { problem: `More than one section is called ${quote(wanted)}. Give the key of the right one in \`section\`: ${keys.map((k) => `"${k}"`).join(' or ')}.` }
   if (section === undefined) return { place: found ? { section: found.section } : { sectionTitle: title } }
   if (!found) return { problem: `There is no section "${inline(section)}". The sections are: ${sectionList(content) || 'none yet'}. For a new section, use \`new_section\`.` }
   return { place: { section: found.section } }

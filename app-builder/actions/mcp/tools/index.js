@@ -10,6 +10,7 @@ module.exports = [
   require('./explain-scoring'),
   require('./list-question-downloads'),
   ...require('./edit-questions'),
+  ...require('./import-questions'),
   ...require('./edit-wrapup'),
   ...require('./drafts'),
   ...require('./history')

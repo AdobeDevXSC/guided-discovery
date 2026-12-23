@@ -36,7 +36,10 @@ function fakeDb (seed = {}, { noMatch = 'count' } = {}) {
       return Object.entries(want).every(([op, x]) => {
         if (op === '$exists') return (value !== undefined) === x
         if (op === '$gte') return typeof value === typeof x && value >= x
+        if (op === '$gt') return typeof value === typeof x && value > x
+        if (op === '$lte') return typeof value === typeof x && value <= x
         if (op === '$in') return x.includes(value)
+        if (op === '$nin') return !x.includes(value)
         throw Error(`the fake database doesn't know ${op}`)
       })
     }
@@ -54,7 +57,7 @@ function fakeDb (seed = {}, { noMatch = 'count' } = {}) {
       throw Error('Request timed out')
     }
     const res = apply()
-    if (after) after()
+    if (after) await after()
     return res
   }
   const missing = (res) => {
@@ -134,6 +137,41 @@ function fakeDb (seed = {}, { noMatch = 'count' } = {}) {
   return db
 }
 
+// The service as it is: a read that doesn't ask for the primary doesn't see what was saved in the last `ms()`, and `find`
+// fails when it asks. `primary` stands in for withDb, which asks for the primary in every findOne. `reads`, when
+// given, counts the reads of single documents by collection.
+function lagging (db, { ms = () => 50, reads = {}, primary = false } = {}) {
+  const saves = new Map() // collection -> [{ at, before }], what it held before each save
+  const collection = (name) => {
+    const col = db.client.collection(name)
+    const old = () => {
+      const recent = (saves.get(name) || []).find((s) => Date.now() - s.at < ms())
+      return recent ? fakeDb({ [name]: recent.before }).client.collection(name) : col
+    }
+    const saving = (op) => async (...args) => {
+      saves.set(name, [...(saves.get(name) || []), { at: Date.now(), before: db.list(name) }])
+      return col[op](...args)
+    }
+    return {
+      name,
+      createIndex: col.createIndex,
+      countDocuments: (...args) => old().countDocuments(...args),
+      insertOne: saving('insertOne'),
+      updateOne: saving('updateOne'),
+      deleteOne: saving('deleteOne'),
+      findOne: async (filter, options = {}) => {
+        reads[name] = (reads[name] || 0) + 1
+        return (primary || options.readPreference === 'primary' ? col : old()).findOne(filter)
+      },
+      find: (filter, options = {}) => {
+        if (options.readPreference) throw new Error('find failed')
+        return old().find(filter)
+      }
+    }
+  }
+  return { collection }
+}
+
 const question = (questionId, section, sectionOrder, order, more = {}) => ({
   assessment: SG,
   questionId,
@@ -160,4 +198,4 @@ const seedBank = () => ({
   ]
 })
 
-module.exports = { fakeDb, question, seedBank, copy, LATE, SG }
+module.exports = { fakeDb, lagging, question, seedBank, copy, LATE, SG }
