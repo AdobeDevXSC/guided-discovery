@@ -15,7 +15,7 @@
       "imsOrg": "A79D9D7E6ACD70C00A495CBD@AdobeOrg",
       "shellOrg": "acsgrowthmarketing",
       "targets": { "stage": "4441287-575darkurial-stage", "production": "4441287-575darkurial" },
-      "features": ["facilitator-attendees"]
+      "features": ["facilitator-attendees", "content-mcp"]
     }
   }
 }

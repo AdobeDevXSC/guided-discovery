@@ -27,6 +27,7 @@ The public environment landing page is served at `/` on every host. It links to 
 | Profiles API | `actions/assessments`: the assessment's initial form (`cja_assessments`, people in `cja_users`) |
 | Responses API | `actions/guided-discovery`: answers, progress and results (`assessment_responses`), plus `GET ?op=questions` |
 | Admin API | `actions/assessments-admin`: lists, deletes, the question bank, exports; needs an Adobe IMS token (`require-adobe-auth`) |
+| Content MCP (sign-in check only so far) | `actions/mcp`, at `<host>/api/v1/web/marketingprototype/mcp`: an MCP server for GitHub Copilot with Adobe sign-in and one read-only tool, `who_am_i`. Only for orgs with the `content-mcp` feature in `environments.json` (Marketing) |
 | Question bank | `assessment_questions`, edited on the viewer's Questions page (`actions/lib/questions.js`). The page also downloads an assessment's questions, and a blank template for a new assessment, as CSV (`actions/lib/question-csv.js`) |
 | RFI intake definitions | `profile_questions`, seeded on first admin read and editable in the Questions page's RFI intake section; reference only and not connected to the public form |
 | Scoring rules | `actions/lib/scoring-config.json`, used by `actions/lib/scoring.js` |

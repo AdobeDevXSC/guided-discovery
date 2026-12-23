@@ -16,6 +16,14 @@ application:
               web-custom-options: true
               require-adobe-auth: false
               final: true
+          # MCP server for GitHub Copilot. It checks the Adobe token itself, because MCP clients need its 401 to start sign-in.
+          mcp:
+            function: actions/mcp/index.js
+            web: 'raw'
+            runtime: nodejs:22
+            annotations:
+              require-adobe-auth: false
+              final: true
           items:
             function: actions/items/index.js
             web: 'yes'
