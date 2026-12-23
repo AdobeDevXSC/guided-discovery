@@ -1,6 +1,7 @@
 import React from 'react';
 import { Fields, fmt } from './Detail';
 import ProfileAnswers from './ProfileAnswers';
+import TITLES from '../../actions/assessments/titles.json';
 
 // Assessments shown in the viewer, one tab each (the tab bar only appears once there are two).
 // Each entry reads one admin-action dataset and lists the profile collected on that
@@ -10,12 +11,6 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 const country = (p) => (p.country === 'Other' ? p.countryOther : p.country);
 const profile = (r) => r.profile || {};
 const fullName = (r) => `${profile(r).firstName || ''} ${profile(r).lastName || ''}`.trim() || '—';
-
-const LABELS = {
-  'self-guided': 'Self-guided assessment',
-  'facilitator-led': 'Facilitator-led assessment',
-  'aem-sites': 'AEM Sites assessment',
-};
 
 // The profile's latest linked run (attached by the admin action): started or in progress = in process.
 const isInProgress = (r) => Boolean(r.run && (r.run.status === 'started' || r.run.status === 'in_progress'));
@@ -31,7 +26,7 @@ function Progress({ r }) {
     </span>
   );
 }
-export const assessmentLabel = (r) => LABELS[r.assessment] || r.assessment || '—';
+export const assessmentLabel = (r) => TITLES[r.assessment] || r.assessment || '—';
 
 function ProfileBody({ item, auth }) {
   const p = profile(item);
@@ -63,7 +58,7 @@ function ProfileBody({ item, auth }) {
 
 export const ASSESSMENTS = {
   'self-guided': {
-    label: LABELS['self-guided'],
+    label: TITLES['self-guided'],
     group: 'CJA',
     tabLabel: 'Self-guided assessment',
     dataset: 'assessments',
@@ -123,7 +118,7 @@ export const ASSESSMENTS = {
 // practitioner session), so its tab lists the same profile fields.
 ASSESSMENTS['facilitator-led'] = {
   ...ASSESSMENTS['self-guided'],
-  label: LABELS['facilitator-led'],
+  label: TITLES['facilitator-led'],
   tabLabel: 'Facilitator-led assessment',
   assessment: 'facilitator-led',
   file: 'facilitator-led-assessment-profiles',
@@ -132,7 +127,7 @@ ASSESSMENTS['facilitator-led'] = {
 // AEM Sites: the facilitator-led AEM Sites modernization assessment (web-src/aem-facilitator.html).
 ASSESSMENTS['aem-sites'] = {
   ...ASSESSMENTS['self-guided'],
-  label: LABELS['aem-sites'],
+  label: TITLES['aem-sites'],
   group: 'AEM',
   tabLabel: 'Facilitator-led assessment',
   assessment: 'aem-sites',

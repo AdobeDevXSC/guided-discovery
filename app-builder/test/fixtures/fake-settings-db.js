@@ -1,4 +1,4 @@
-// An in-memory stand-in for the database client, enough for the access list in app_settings. Like the real service,
+// An in-memory stand-in for the database client, enough for the access list in app_settings and for reading content. Like the real service,
 // `key` is unique and an update that matches nothing changes nothing. `updates` is how updateOne reports that:
 // 'count' returns { matchedCount }, 'silent' returns nothing, 'throws' throws "document not found".
 function fakeClient (data, updates = 'count') {
@@ -13,6 +13,9 @@ function fakeClient (data, updates = 'count') {
           const doc = rows.find((d) => match(d, filter))
           return doc ? JSON.parse(JSON.stringify(doc)) : null
         },
+        find: (filter = {}) => ({
+          limit: () => ({ toArray: async () => JSON.parse(JSON.stringify(rows.filter((d) => match(d, filter)))) })
+        }),
         insertOne: async (doc) => {
           if (rows.some((d) => d.key === doc.key)) throw new Error('duplicate key')
           rows.push({ ...doc })
