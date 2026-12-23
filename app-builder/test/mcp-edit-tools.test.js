@@ -89,6 +89,7 @@ const VALID = {
   show_version: { what: 'prompt', version: 1 },
   restore_version: { restore_code: 'x' },
   show_template_preview: { assessment: SG },
+  show_page_preview: { assessment: SG },
   start_test_guide: { assessment: SG },
   show_test_guide: {}
 }

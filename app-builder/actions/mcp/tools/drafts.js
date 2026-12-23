@@ -4,7 +4,7 @@ const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
 const { ADMIN_ASSESSMENT_IDS, assessmentArgument, pageArgument } = require('../content')
 const {
-  Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, codeLine, contentName, draftSummary, guarded, isLiveChange, readDraftCode, readSeenCode, seenCode, sharedLine, staleDraft, verb, when
+  PREVIEW_OFFER, Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, codeLine, contentName, draftSummary, guarded, isLiveChange, readDraftCode, readSeenCode, seenCode, sharedLine, staleDraft, verb, when
 } = require('../drafts')
 const { changesText, diffOf, pageNotes, warningLines } = require('../describe')
 const { errorResult } = require('../messages')
@@ -163,6 +163,7 @@ const showDraft = {
       `${against} ${page.label}`.trim(),
       block('changes', page.text),
       page.more,
+      kind === 'questions' && PREVIEW_OFFER,
       conflict
         ? `Code for replace_live_code of publish_draft (to publish anyway) or of confirm_merged_draft (when the newer changes are in the draft). Use it only when the person chooses that, and don't show it to them: ${seenCode('replace', kind, assessment, draft.versionId, seenHash(state))}`
         : 'Show the person these changes in plain words and ask if they should go live. Publish with publish_draft only after a clear yes.',

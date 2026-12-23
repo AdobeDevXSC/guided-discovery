@@ -47,19 +47,23 @@ const TTL_MS = 30 * 1000
 const cache = new Map()
 function forget (assessment) { cache.delete(assessment) }
 
-/** Map sectionId -> { data: { sectionId, eyebrow, questions:[{ id, ... }] }, hash } in page order. */
+/** Map sectionId -> { data: { sectionId, eyebrow, questions:[{ id, ... }] } } in page order, from stored questions. */
+function sectionsFrom (docs) {
+  const sections = new Map()
+  for (const d of [...docs].sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))) {
+    if (!sections.has(d.section)) sections.set(d.section, { data: { sectionId: d.section, eyebrow: d.sectionTitle, questions: [] } })
+    sections.get(d.section).data.questions.push(asQuestion(d))
+  }
+  return sections
+}
+
+/** The same for the live questions of an assessment, with a `hash` of each section. */
 async function sectionsOf (client, assessment) {
   const hit = cache.get(assessment)
   if (hit && Date.now() - hit.at < TTL_MS) return hit.sections
   const docs = await client.collection(COLLECTION).find({ assessment }).limit(1000).toArray()
-  docs.sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
-  const sections = new Map()
-  for (const d of docs) {
-    if (!sections.has(d.section)) sections.set(d.section, { sectionId: d.section, eyebrow: d.sectionTitle, questions: [] })
-    sections.get(d.section).questions.push(asQuestion(d))
-  }
   const out = new Map()
-  for (const [id, data] of sections) {
+  for (const [id, { data }] of sectionsFrom(docs)) {
     const hash = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16)
     out.set(id, { data, hash })
   }
@@ -238,6 +242,6 @@ function valueText (v) {
 }
 
 module.exports = {
-  COLLECTION, INDEXES, ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY, sectionsOf, publicSections, validateEdit, forget, asQuestion,
+  COLLECTION, INDEXES, ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY, sectionsFrom, sectionsOf, publicSections, validateEdit, forget, asQuestion,
   labelValue, notSelected, answerSheet, valueText
 }

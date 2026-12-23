@@ -5,7 +5,8 @@ const guideTests = require('../../lib/guide-tests')
 const { sampleResponse } = require('../../lib/sample-answers')
 const { assessmentArgument, titleOf } = require('../content')
 const { Refusal, guarded, by, contentName, verb } = require('../drafts')
-const { templateLink, guideLink } = require('../previews')
+const { templateLink, guideLink, pageLink } = require('../previews')
+const { VIEWS, draftData, formsOf, publishedLink } = require('../page-preview')
 const { fillWithSamples } = require('../sample-template')
 const { inWords } = require('../template-check')
 const { usedContent } = require('../used-content')
@@ -77,6 +78,58 @@ const showTemplatePreview = {
   })
 }
 
+const FORM_NAMES = {
+  'self-guided': 'Page',
+  facilitator: 'Facilitator page',
+  'aem-facilitator': 'Facilitator page',
+  'facilitator-attendees': 'Facilitator page with an attendee list'
+}
+const formName = (form, view) => `${FORM_NAMES[form] || form}${view ? `, ${view} view` : ''}`
+
+const showPagePreview = {
+  name: 'show_page_preview',
+  title: 'Show the page with draft questions',
+  description: 'Gives links to see the assessment page with the draft questions in it, before they go live. The page works as usual and is marked Draft, but it saves nothing, sends nothing and makes no guide. It is free and changes nothing. Offer it when there is a draft of questions, before asking to publish it. Without a draft it gives the links to the live page.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      assessment: assessmentArgument,
+      view: { type: 'string', enum: VIEWS, description: 'For assessments led by a facilitator: only this view. Leave it out for both.' }
+    },
+    required: ['assessment'],
+    additionalProperties: false
+  },
+  annotations: { readOnlyHint: true },
+  handler: guarded(async ({ client, params, args: { assessment, view }, user }) => {
+    const forms = formsOf(assessment)
+    const links = (list, linkOf) => list.flatMap(({ form, views }) => (views.length ? views.filter((v) => !view || v === view) : [undefined])
+      .map((v) => `- [${formName(form, v)}](${linkOf(form, v)})`)).join('\n')
+    const used = await usedContent(createStore(client), assessment, 'questions')
+    if (!used || !used.draft) {
+      return paragraphs(
+        `There are no draft questions to preview for ${titleOf(assessment)}. What is live is the newest version:`,
+        links(forms, publishedLink)
+      )
+    }
+    const ready = forms.filter((f) => f.live)
+    const rest = forms.filter((f) => !f.live)
+    const cant = rest.length > 0 && `${rest.map((f) => `The ${formName(f.form).toLowerCase()}`).join(' and ')} can't show draft questions yet.`
+    if (!ready.length) throw new Refusal(`${cant} show_draft shows the changes as text.`)
+    try {
+      for (const { form } of ready) draftData(form, used.content.questions)
+    } catch (error) {
+      throw new Refusal('The page can\'t show these draft questions. Call show_draft to check them.')
+    }
+    return paragraphs(
+      `See the draft questions of ${titleOf(assessment)} on the page:\n${links(ready, (form, v) => pageLink(form, v, used.draft, params))}`,
+      `It shows the draft by ${by(used.draft.editor, user)}. The page is marked Draft. The person can fill it in to try it: nothing is saved or sent, and no guide is made.`,
+      cant,
+      olderNote('questions', assessment, used),
+      'The links work for 15 minutes, without signing in, for anyone who has them. They stop working when the draft is changed, published or discarded.'
+    )
+  })
+}
+
 const startTestGuide = {
   name: 'start_test_guide',
   title: 'Make a test guide',
@@ -118,6 +171,7 @@ const startTestGuide = {
 }
 
 const REASONS = {
+  late: 'It didn\'t start in time. Try again.',
   'not-started': 'It could not be started.',
   key: 'The connection to Claude isn\'t set up or no longer works. Someone who can use the admin viewer can check it there, under Settings.',
   refused: 'The request to Claude was refused. If it happens again, someone who can use the admin viewer should check the connection there, under Settings.',
@@ -154,7 +208,7 @@ const showTestGuide = {
     }
     if (status === 'failed') {
       return paragraphs(
-        `${name} could not be made. ${REASONS[doc.reason] || (doc.status === 'queued' ? 'It didn\'t start in time. Try again.' : 'It didn\'t finish in time.')}`,
+        `${name} could not be made. ${REASONS[doc.reason] || (doc.status === 'queued' ? REASONS.late : 'It didn\'t finish in time.')}`,
         guideTests.counts(doc) ? 'It counts for the daily limit, because Claude may have been used.' : 'It doesn\'t count for the daily limit.'
       )
     }
@@ -166,4 +220,4 @@ const showTestGuide = {
   })
 }
 
-module.exports = [showTemplatePreview, startTestGuide, showTestGuide]
+module.exports = [showTemplatePreview, showPagePreview, startTestGuide, showTestGuide]

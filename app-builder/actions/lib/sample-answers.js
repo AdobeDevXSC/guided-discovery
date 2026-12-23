@@ -2,7 +2,7 @@
 // same answers. Nothing in it comes from a real person, and nothing here reads the database.
 const SCORING = require('./scoring-rules')
 const { computeSummary } = require('./scoring')
-const { asQuestion } = require('./questions')
+const { sectionsFrom } = require('./questions')
 const { VIEWS } = require('../guided-discovery/schema')
 
 // The attendees have no emails: a guide never uses them.
@@ -86,21 +86,10 @@ function answerSection (section, questions, wanted, allIds) {
   return answers
 }
 
-/** Question documents as the scoring and the guide use them: a Map of section id to { data }. Retired ones are left out. */
-function sectionsFrom (docs) {
-  const sections = new Map()
-  const inOrder = docs.filter((d) => d.retired !== true).sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
-  for (const d of inOrder) {
-    if (!sections.has(d.section)) sections.set(d.section, { data: { sectionId: d.section, eyebrow: d.sectionTitle, questions: [] } })
-    sections.get(d.section).data.questions.push(asQuestion(d))
-  }
-  return sections
-}
-
 /** A completed, scored, made-up response to these question documents: { profile, response, sections }. */
 function sampleResponse (assessment, docs, completedAt) {
   const rules = SCORING[assessment]
-  const sections = sectionsFrom(docs)
+  const sections = sectionsFrom(docs.filter((d) => d.retired !== true))
   const wanted = signalAnswers(rules)
   const allIds = new Set(docs.map((d) => d.questionId))
   const answers = Object.fromEntries([...sections].map(([id, { data }]) => [id, { answers: answerSection(id, data.questions, wanted, allIds) }]))

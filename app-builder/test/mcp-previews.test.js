@@ -2,6 +2,8 @@ jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db
 const mockInvoke = jest.fn()
 jest.mock('openwhisk', () => () => ({ actions: { invoke: (...args) => mockInvoke(...args) } }))
 const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
 const vm = require('vm')
 const { withDb } = require('../actions/lib/db')
 const ai = require('../actions/lib/ai')
@@ -20,6 +22,9 @@ const { guideLink } = require('../actions/mcp/previews')
 const { fakeDb, lagging } = require('./fixtures/versions-db')
 const { SECRET, contentData } = require('./fixtures/content-db')
 const { environments, hasFeature } = require('../environments')
+const { PAGES } = require('../actions/lib/assessment-pages')
+const { formsOf } = require('../actions/mcp/page-preview')
+const { PREVIEW_OFFER } = require('../actions/mcp/drafts')
 
 const [ADA, BEN] = ['ada@example.com', 'ben@example.com']
 const SG = 'self-guided'
@@ -191,6 +196,186 @@ describe('template preview', () => {
     expect((await get(path)).statusCode).toBe(200)
     jest.setSystemTime(START + 15 * 60 * 1000)
     expect((await get(path)).statusCode).toBe(400)
+  })
+})
+
+describe('page preview', () => {
+  const HOSTILE = 'Focus </script><script>window.HACK=1</script><!-- "\'`${window.HACK=1}\u2028end'
+  const edit = (assessment = SG, title = 'Which focus is new?') => call('update_questions', { assessment, changes: [{ question: assessment === 'aem-sites' ? AEM_KEY : 'focus', title }] })
+  const AEM_KEY = contentData(ADA).assessment_questions.find((q) => q.assessment === 'aem-sites' && q.options).questionId
+  const linksIn = (text) => [...text.matchAll(/\((https:[^)]+)\)/g)].map((m) => m[1])
+  const open = (link, params = PARAMS) => {
+    const url = new URL(link)
+    return main({ ...params, __ow_method: 'get', __ow_path: url.pathname.replace(/^.*?(?=\/previews\/)/, ''), __ow_query: url.search.slice(1), __ow_headers: {} })
+  }
+  const show = async (args = {}) => linksIn(await call('show_page_preview', { assessment: SG, ...args }))
+  let pages
+  beforeEach(() => {
+    pages = (file) => fs.readFileSync(path.join(__dirname, '../web-src', file), 'utf8')
+    const signIn = global.fetch
+    global.fetch = jest.fn(async (url, options) => {
+      const [, file] = /^https:\/\/[^/]+\.adobeio-static\.net\/([a-z-]+\.html)$/.exec(String(url)) || []
+      return file ? { ok: true, status: 200, text: async () => pages(file) } : signIn(url, options)
+    })
+  })
+
+  test.each(ADMIN_ASSESSMENT_IDS)('without a draft the links are to the live page: %s', async (assessment) => {
+    const text = await call('show_page_preview', { assessment })
+    expect(text).toContain('no draft questions')
+    const forms = formsOf(assessment)
+    expect(linksIn(text)).toHaveLength(forms.reduce((n, f) => n + (f.views.length || 1), 0))
+    for (const { form } of forms) expect(text).toMatch(new RegExp(`/assessment-page\\?assessment=${form}[)&]`))
+    expect(text).not.toContain('/previews/')
+  })
+
+  test.each(ADMIN_ASSESSMENT_IDS)('every page of an assessment that can shows the draft: %s', async (assessment) => {
+    await edit(assessment, 'A drafted title')
+    const text = await call('show_page_preview', { assessment })
+    expect(text).toContain('the draft by you')
+    const [ready, rest] = [formsOf(assessment).filter((f) => f.live), formsOf(assessment).filter((f) => !f.live)]
+    expect(text.includes('can\'t show draft questions yet')).toBe(rest.length > 0)
+    for (const { form } of rest) expect(text).not.toContain(`/page/${form}.`)
+    const links = linksIn(text)
+    expect(links).toHaveLength(ready.reduce((n, f) => n + (f.views.length || 1), 0))
+    for (const link of links) {
+      const page = await open(link)
+      expect(page.statusCode).toBe(200)
+      expect(page.body).toContain('A drafted title')
+      expect(page.body).toMatch(/"preview":true/)
+      expect(page.body).toContain('This is a preview of draft questions. No guide is made')
+      expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(950000)
+    }
+  })
+
+  test('lists the pages that this environment has', () => {
+    const forms = (feature) => Object.keys(PAGES).filter((form) => PAGES[form].assessment === 'facilitator-led' && (feature || !PAGES[form].feature))
+    expect(formsOf('facilitator-led').map((f) => f.form)).toEqual(forms(true))
+    process.env.__OW_NAMESPACE = without
+    expect(formsOf('facilitator-led').map((f) => f.form)).toEqual(forms(false))
+    expect(forms(true)).not.toEqual(forms(false))
+  })
+
+  test('one view when asked, and no connection, form or origin for the page', async () => {
+    await edit('facilitator-led')
+    const links = await show({ assessment: 'facilitator-led', view: 'executive' })
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) expect(link).toMatch(/\?view=executive$/)
+    const { headers } = await open(links[0])
+    expect(headers).toMatchObject({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' })
+    const policy = headers['Content-Security-Policy']
+    expect(policy).toContain("default-src 'none'; script-src 'unsafe-inline';")
+    expect(policy).toContain("form-action 'none'")
+    expect(policy).not.toContain('connect-src')
+    expect(policy.split('; ').pop()).toBe('sandbox allow-scripts allow-modals allow-downloads')
+  })
+
+  test('uses the own draft before someone else\'s, as a test guide does', async () => {
+    await edit(SG, 'Written by Ada')
+    email = BEN
+    expect(await call('show_page_preview', { assessment: SG })).toContain('the draft by ada@example.com')
+  })
+
+  test('the link ends when the draft changes, is published or is discarded, or after 15 minutes', async () => {
+    const codeOf = (text) => /draft:[^\s"]+/i.exec(text)?.[0] || /Draft code[^:]*: (\S+)/i.exec(text)[1]
+    const ended = async (link, why) => {
+      const page = await open(link)
+      expect(page).toMatchObject({ statusCode: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } })
+      expect(page.body).toMatch(why)
+    }
+    const first = await edit()
+    const [changed] = await show()
+    await call('update_questions', { assessment: SG, draft: codeOf(first), changes: [{ question: 'focus', title: 'Changed again' }] })
+    await ended(changed, /changed after/)
+    const [discarded] = await show()
+    expect((await open(discarded)).statusCode).toBe(200)
+    await call('discard_draft', { draft: codeOf(await call('show_draft', { assessment: SG, what: 'questions' })) })
+    await ended(discarded, /published or discarded/)
+    const again = await edit()
+    await ended(discarded, /published or discarded/) // another draft, at the same revision
+    const [published] = await show()
+    await call('publish_draft', { draft: codeOf(again) })
+    await ended(published, /published or discarded/)
+    await edit(SG, 'One more')
+    const [old] = await show()
+    jest.setSystemTime(START + 15 * MINUTE)
+    await ended(old, /expired/)
+  })
+
+  test('a link that was changed, signed with another key or opens another mode is not valid', async () => {
+    await edit()
+    const [link] = await show()
+    const [, kind, ref, expires] = /\/previews\/([^/]+)\/([^/]+)\/(\d+)\//.exec(link)
+    const signed = (label) => {
+      const key = Buffer.from(crypto.hkdfSync('sha256', PARAMS.clientSecret, withMcp, label, 32))
+      return link.replace(/[^/]+$/, crypto.createHmac('sha256', key).update(`${withMcp}\n${kind}\n${ref}\n${expires}`).digest('base64url'))
+    }
+    expect(signed('guided-discovery mcp page previews v1')).toBe(link)
+    for (const wrong of [
+      signed('guided-discovery mcp previews v1'), signed('guided-discovery mcp question downloads v1'),
+      link.replace('/page/', '/template/'), link.replace('self-guided', 'facilitator'), link.replace(`/${expires}/`, `/${Number(expires) + 60}/`),
+      `${link}?wrapupTest=${'1'.repeat(8)}-1111-1111-1111-${'1'.repeat(12)}`, `${link}?mode=expert`
+    ]) expect(await open(wrong)).toMatchObject({ statusCode: 404 })
+    expect((await main({ ...PARAMS, wrapupTest: 'x', __ow_method: 'get', __ow_path: pathIn(`(${link})`), __ow_headers: {} })).statusCode).toBe(404)
+    process.env.__OW_NAMESPACE = without
+    expect((await open(link)).statusCode).toBe(404)
+  })
+
+  test('hostile text in a draft stays text', async () => {
+    await edit(SG, HOSTILE)
+    const { body } = await open((await show())[0])
+    const clean = pages('self-guided.html')
+    const count = (html, what) => html.split(what).length - 1
+    expect(count(body, '<script>window.HACK')).toBe(0)
+    expect(count(body, '\u2028')).toBe(count(clean, '\u2028'))
+    const scripts = (html) => [...html.matchAll(/<script\b[^>]*>/g)].length
+    expect(scripts(body)).toBe(scripts(clean) + 1) // the preview's own script; the questions go into one the page has
+    expect(body).toContain('window.HACK=1') // it is there, as escaped data
+  })
+
+  test('a page that is too large or can\'t be loaded gives a plain page', async () => {
+    await edit()
+    const [link] = await show()
+    const real = pages
+    pages = (file) => real(file).replace('</body>', `<p>${'x'.repeat(700000)}</p></body>`)
+    expect(await open(link)).toMatchObject({ statusCode: 400, body: expect.stringContaining('too large') })
+    pages = () => { throw new Error('static host down at https://secret.example') }
+    expect(await open(link)).toMatchObject({ statusCode: 502, body: 'The preview could not be shown. Try again in a few minutes.' })
+  })
+
+  test('without the Draft banner the page isn\'t shown', async () => {
+    await edit()
+    const { body } = await open((await show())[0])
+    const script = body.slice(body.lastIndexOf('<script>') + 8, body.lastIndexOf('</script>'))
+    const document = { body: { textContent: 'the page' }, getElementById: () => null }
+    vm.runInNewContext(script, { document, window: {} })
+    expect(document.body.textContent).toMatch(/could not be shown/)
+  })
+
+  test('is refused to people without access and saves nothing', async () => {
+    await edit()
+    const writes = db.writes
+    const [link] = await show()
+    await open(link)
+    expect(db.writes).toBe(writes)
+    email = 'eve@example.com'
+    expect(await no('show_page_preview', { assessment: SG })).not.toContain('/previews/')
+  })
+
+  test('says when the draft was made from an older version than what is live now', async () => {
+    await edit()
+    expect(await call('show_page_preview', { assessment: SG })).not.toContain('older version')
+    await db.client.collection('assessment_questions').updateOne({ assessment: SG, questionId: 'focus' }, { $set: { title: 'Changed by someone else' } })
+    expect(await call('show_page_preview', { assessment: SG })).toMatch(/Careful: [^]*older version/)
+  })
+
+  test('is offered with the question about rebuilding when questions changed, and for nothing else', async () => {
+    const REBUILD = 'Your questions are updated. Rebuild the HTML assessment now?'
+    for (const text of [await edit(), await call('show_draft', { assessment: SG, what: 'questions' })]) expect(text).toContain(PREVIEW_OFFER)
+    const again = await edit('aem-sites')
+    expect(again.indexOf(PREVIEW_OFFER)).toBeGreaterThan(0)
+    expect(again.indexOf(PREVIEW_OFFER)).toBeLessThan(again.indexOf(REBUILD))
+    expect(await draft(SG, 'First {{headline}}')).not.toContain('show_page_preview')
+    expect(await call('show_draft', { assessment: SG, what: 'template' })).not.toContain('show_page_preview')
   })
 })
 
@@ -385,6 +570,15 @@ describe('test guide', () => {
     expect(await call('show_test_guide', { test: id })).toMatch(/didn't finish in time[^]*It counts for the daily limit, because Claude may/)
   })
 
+  test('one whose start is noted too late doesn\'t run after it was reported as failed', async () => {
+    const id = await start()
+    db.hook = (n, op, name, args) => { if (op === 'update' && args[1].$set.status === 'running') jest.setSystemTime(START + 11 * MINUTE + 1) }
+    expect(await run(id)).toMatchObject({ ok: false })
+    expect(claude).not.toHaveBeenCalled()
+    expect(tests()[0]).toMatchObject({ status: 'failed', reason: 'late' })
+    expect(await call('show_test_guide', { test: id })).toMatch(/didn't start in time[^]*doesn't count/)
+  })
+
   test('runs once, not after ten minutes, and is given up after fifteen', async () => {
     const id = await start()
     const both = await Promise.all([run(id), run(id)])
@@ -433,22 +627,30 @@ describe('test guide', () => {
     const html = framed((await get(pathIn(await call('show_test_guide')))).body)
     expect(html.startsWith(PAGE)).toBe(true)
     const [, script] = /^<script>([^]*)<\/script>$/.exec(html.slice(PAGE.length))
-    const [scrolled, removed] = [[], jest.fn()]
+    const [scrolled, removed, on] = [[], jest.fn(), {}]
     const target = (name) => ({ scrollIntoView: () => scrolled.push(name) })
-    let click
     vm.runInNewContext(script, {
-      window: { addEventListener: (type, fn) => { click = fn } },
+      setTimeout,
+      window: { addEventListener: (type, fn, capture) => { expect(capture).toBe(true); on[type] = fn } },
       document: { currentScript: { remove: removed }, documentElement: target('top'), getElementById: (x) => (x === 'far away' ? target(x) : null), getElementsByName: () => [] }
     })
     expect(removed).toHaveBeenCalled()
-    const clicked = (href, defaultPrevented = false) => {
-      const preventDefault = jest.fn()
-      click({ defaultPrevented, preventDefault, target: { closest: () => (href === null ? null : { getAttribute: (n) => (n === 'href' ? href : null) }) } })
-      return preventDefault.mock.calls.length
+    // What the browser would open: a new window, which the frame may not, or the link's own target, which blanks the guide.
+    const clicked = (href, { own, prevented = false, type = 'click' } = {}) => {
+      const attributes = { href, ...(own && { target: own }) }
+      const link = { getAttribute: (n) => attributes[n] ?? null, setAttribute: (n, v) => { attributes[n] = v }, removeAttribute: (n) => { delete attributes[n] } }
+      const event = { defaultPrevented: false, preventDefault: () => { event.defaultPrevented = true }, target: { closest: () => (href === null ? null : link) } }
+      on[type](event)
+      const during = event.defaultPrevented ? 'nothing' : attributes.target
+      if (prevented) event.preventDefault() // the template's own handler, which runs later
+      jest.runOnlyPendingTimers()
+      expect(attributes.target).toBe(own)
+      return during
     }
-    expect(['#far%20away', '#', '#gone', 'https://example.com/#far%20away'].map((href) => clicked(href))).toEqual([1, 1, 1, 1])
+    expect(['#far%20away', '#', '#gone', 'https://example.com/#far%20away'].map((href) => clicked(href))).toEqual(Array(4).fill('_blank'))
     expect(scrolled).toEqual(['far away', 'top'])
-    expect([clicked(null), clicked('#far%20away', true)]).toEqual([0, 0])
+    expect([clicked('#far%20away', { own: '_self', prevented: true }), clicked(null)]).toEqual(['_blank', undefined])
+    expect(clicked('https://example.com/', { type: 'auxclick' })).toBe('nothing')
     expect(scrolled).toHaveLength(2)
   })
 

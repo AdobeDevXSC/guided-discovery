@@ -182,6 +182,8 @@ const guarded = (handler) => async (context) => {
   }
 }
 
+const PREVIEW_OFFER = 'Before publishing, offer to show the person the page with the draft questions in it. Nothing they enter there is saved. show_page_preview gives the link.'
+
 /* ---- editing ---- */
 
 /** The first part of a long list of changes, with where to find the rest. */
@@ -259,6 +261,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
     draft && 'This draft also has earlier changes. show_draft shows all of them together.',
     draft && draft.conflict && `The live ${contentName(kind, assessment)} ${verb(kind)} changed since this draft was started. Call show_draft to see how, before publishing.`,
     draft && !draft.conflict && draft.sharedChanged && `The shared ${kind} changed since this draft was made from it. Call show_draft to see how, before publishing.`,
+    kind === 'questions' && PREVIEW_OFFER,
     kind === 'questions'
       ? questionsMessage(assessment, 'saved')
       : 'Show the person these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
@@ -269,7 +272,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 module.exports = {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED,
   draftArgument, appliesToArgument, targetOf,
-  edit, guarded, isLiveChange, refused, staleDraft,
+  PREVIEW_OFFER, edit, guarded, isLiveChange, refused, staleDraft,
   readDraftCode, seenCode, readSeenCode, codeLine,
   contentName, by, when, verb, sharedLine, draftSummary
 }

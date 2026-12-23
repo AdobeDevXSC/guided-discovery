@@ -142,6 +142,7 @@ test.each(Object.keys(FORMATS))('download, edit, preview, save, publish and rest
   expect(drafts()).toBe(1)
   expect(live()).toBe(before)
   expect(imported).toContain(REBUILD)
+  expect(imported).toContain('show_page_preview')
   expect(db.list(COLLECTION).filter((d) => d.plan || d.table)).toEqual([])
 
   await ok('publish_draft', { draft: draftOf(imported) })

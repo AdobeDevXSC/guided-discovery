@@ -130,7 +130,11 @@ async function claim (client, id) {
     if (!isNotFound(error)) console.error('claiming a test guide failed:', error.name, error.httpStatusCode || error.code || '')
   }
   const doc = await read(client, id)
-  return doc && doc.run === run ? doc : null
+  if (!doc || doc.run !== run) return null
+  if (Date.now() - Date.parse(doc.createdAt) <= START_WITHIN_MS + START_MARGIN_MS) return doc
+  // the write took so long that the person was already told that this test failed
+  await quietly('give-up', () => col(client).updateOne({ _id: doc._id, run }, { $set: { status: 'failed', reason: 'late', finishedAt: iso(Date.now()) } }))
+  return null
 }
 
 const update = (client, id, fields) => col(client).updateOne({ _id: keyOf(id) }, { $set: fields })
