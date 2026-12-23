@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   fetchSettings, saveAiSettings, savePrompt, deletePrompt, saveSkill, saveTemplate, previewTemplate,
+  fetchMcpAccess, saveMcpAccess,
 } from './api';
 import { unzipSync } from 'fflate';
 import { fmt } from './Detail';
@@ -494,12 +495,110 @@ function PromptEditor({
   );
 }
 
+// Who may manage content from GitHub Copilot. Hidden where the server says it isn't available (404).
+function CopilotAccess({
+  token, org, editor, refresh,
+}) {
+  const [people, setPeople] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [email, setEmail] = useState('');
+  const [confirming, setConfirming] = useState(null); // the email about to be removed
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState(null);
+  const [message, setMessage] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const res = await fetchMcpAccess({ token, org });
+      setPeople(res.people);
+      setHidden(false);
+    } catch (e) {
+      if (e.status === 404) setHidden(true);
+      else setLoadError(e);
+    }
+  }, [token, org]);
+  useEffect(() => { load(); }, [load, refresh]);
+
+  const save = async (body, done) => {
+    setSaving(true); setErrors(null); setMessage(null);
+    try {
+      const res = await saveMcpAccess({
+        token, org, editor, ...body,
+      });
+      setPeople(res.people);
+      if (body.add) setEmail('');
+      setMessage({ ok: true, text: done });
+    } catch (e) {
+      if (body.add && e.errors) setErrors(e.errors);
+      else setMessage({ ok: false, text: (e.errors && e.errors.email) || errorText(e, 'change who has access') });
+      load(); // someone else may have changed the list
+    }
+    setConfirming(null);
+    setSaving(false);
+  };
+
+  if (hidden || (!people && !loadError)) return null;
+  return (
+    <section className="settings-card" aria-labelledby="access-h">
+      <h2 id="access-h">Copilot access</h2>
+      <p className="muted small">
+        The people who can manage Guided Discovery content from GitHub Copilot. Everyone listed can edit and publish.
+        Anyone who can use this admin viewer can add and remove people here, even if they aren&apos;t listed.
+        They sign in with the Adobe account that has this email address.
+      </p>
+      {loadError && <p className="error" role="alert">{denied(loadError) ? 'Your Adobe account is not authorized to see who has access.' : `Could not load who has access: ${loadError.message}`}</p>}
+      {people && (
+        <>
+          <ul className="access-list">
+            {people.map((p) => (
+              <li key={p.email}>
+                <span className="person">
+                  <strong>{p.email}</strong>
+                  <span className="muted small">
+                    {p.addedAt ? `Added ${fmt(p.addedAt)}${p.addedBy ? ` by ${p.addedBy}` : ''}` : 'On the list from the start'}
+                    {p.hasSignedIn ? ' · Has signed in' : ' · Hasn’t signed in yet'}
+                  </span>
+                </span>
+                {confirming === p.email ? (
+                  <span className="editor-actions">
+                    <span role="alert">Remove this person&apos;s access?</span>
+                    <button type="button" className="danger solid" onClick={() => save({ remove: { email: p.email } }, `${p.email} was removed.`)} disabled={saving}>{saving ? 'Removing…' : 'Yes, remove'}</button>
+                    <button type="button" className="ghost" onClick={() => setConfirming(null)} disabled={saving}>Cancel</button>
+                  </span>
+                ) : people.length > 1 && (
+                  <button type="button" className="ghost danger-text" aria-label={`Remove ${p.email}`} onClick={() => { setConfirming(p.email); setMessage(null); }} disabled={saving}>Remove</button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {people.length === 1 && <p className="muted small">The last person can&apos;t be removed. Add someone else first.</p>}
+          <form onSubmit={(e) => { e.preventDefault(); save({ add: { email } }, `${email.trim()} was added.`); }}>
+            <label className="field">
+              Email address
+              <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setErrors(null); }} maxLength={200} autoComplete="off" />
+              <FieldError errors={errors} name="email" />
+            </label>
+            <div className="editor-actions">
+              <button type="submit" className="primary" disabled={saving || !email.trim()}>{saving && !confirming ? 'Saving…' : 'Add person'}</button>
+              {message && <span className={message.ok ? 'saved-note' : 'error'} role="status">{message.text}</span>}
+            </div>
+          </form>
+          <p className="muted small">If someone&apos;s Adobe account changes but their email address doesn&apos;t, remove them and add them again.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function SettingsPage({ token, org, profile }) {
   const [state, setState] = useState({
     loading: true, error: null, ai: null, prompts: null, skill: null, template: null, inUse: null,
   });
   const [assessment, setAssessment] = useState('');
   const [editing, setEditing] = useState(null);
+  const [refresh, setRefresh] = useState(0);
   const editor = profile && (profile.email || profile.name);
 
   const load = useCallback(async () => {
@@ -543,7 +642,7 @@ export default function SettingsPage({ token, org, profile }) {
           <p className="muted">The AI service&apos;s API key and the prompts used to send assessment results to AI.</p>
         </div>
         <div className="actions">
-          <button type="button" className="ghost" onClick={load} disabled={state.loading}>{state.loading ? 'Loading…' : 'Refresh'}</button>
+          <button type="button" className="ghost" onClick={() => { load(); setRefresh((n) => n + 1); }} disabled={state.loading}>{state.loading ? 'Loading…' : 'Refresh'}</button>
         </div>
       </header>
 
@@ -607,6 +706,8 @@ export default function SettingsPage({ token, org, profile }) {
                 ))}
               </ul>
             </section>
+
+            <CopilotAccess token={token} org={org} editor={editor} refresh={refresh} />
           </div>
           {editing && (
             <PromptEditor

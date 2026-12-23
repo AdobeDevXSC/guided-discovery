@@ -81,6 +81,9 @@ open the admin UI there and re-enter them. The settings are:
 - the wrap-up skills and templates (the shared CJA ones and each assessment's own);
 - the prompts.
 
+The Copilot access list (who may manage content through the MCP server) is never copied: each environment has its own,
+edited on its Settings page.
+
 `--questions` also copies the question bank. People's data (profiles, responses, analyses) moves only at the cutover,
 with `copy-data.js`.
 

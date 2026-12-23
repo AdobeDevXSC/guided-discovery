@@ -175,6 +175,21 @@ export async function deleteAnswerError({ token, org, errorId }) {
   return postAdmin(token, org, { op: 'answer-error-delete', errorId });
 }
 
+/** Who may manage content from GitHub Copilot -> { people, source }; rejects with status 404 where that isn't available. */
+export async function fetchMcpAccess({ token, org }) {
+  const qs = new URLSearchParams({ dataset: 'mcp-access' });
+  return call(`${ENDPOINT}?${qs}`, { headers: authHeaders(token, org) });
+}
+
+/** One change per call: add: { email } or remove: { email }; resolves to the new { people, source }. */
+export async function saveMcpAccess({
+  token, org, add, remove, editor,
+}) {
+  return postAdmin(token, org, {
+    op: 'mcp-access-save', add, remove, editor,
+  });
+}
+
 export async function deletePrompt({ token, org, promptId }) {
   return postAdmin(token, org, { op: 'prompt-delete', promptId });
 }
