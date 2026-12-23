@@ -52,7 +52,7 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
       .environment-label { color: var(--muted); font-size: 13px; }
       .environment-content { padding: 16px 20px 20px; }
       h3 { margin: 0 0 8px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-      .product-heading { margin: 0 0 12px; color: var(--text); font-size: 17px; font-weight: 700; letter-spacing: -.01em; text-transform: none; }
+      .product-heading, .copilot-client { margin: 0 0 12px; color: var(--text); font-size: 17px; font-weight: 700; letter-spacing: -.01em; text-transform: none; }
       .assessment-label { margin: 0 0 8px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
       .link-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
       .resource-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 9px 10px; border: 1px solid transparent; border-radius: 4px; text-decoration: none; transition: background-color 120ms ease, border-color 120ms ease; }
@@ -82,6 +82,15 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
       .admin-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
       .admin-link .resource-title { color: var(--blue-hover); }
       .environments[hidden] { display: none; }
+      .copilot { grid-column: 1 / -1; }
+      .copilot-intro { max-width: 75ch; margin: 0 0 16px; }
+      .server-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 4px; background: #f8f8f8; font-size: 13px; }
+      .server-details dt { color: var(--muted); font-weight: 600; }
+      .server-details dd { margin: 0; }
+      .server-details code { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: all; }
+      .copilot-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 40px; margin-top: 20px; }
+      .copilot-steps ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
+      .copilot-check { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--border); }
 
       .access-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 20px; padding: 14px 16px; border: 1px solid #d3e6ff; border-radius: 6px; background: #f2f8ff; }
       .info-icon { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--blue); color: white; font-size: 13px; font-weight: 700; line-height: 1; }
@@ -91,6 +100,7 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
       @media (max-width: 700px) {
         main { padding-top: 32px; }
         .environments { grid-template-columns: 1fr; gap: 16px; }
+        .copilot-steps { grid-template-columns: 1fr; }
       }
 
       @media (max-width: 420px) {
@@ -375,6 +385,40 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
                 </a></li>
               </ul>
             </div>
+          </div>
+        </section>
+        <section class="environment copilot" aria-labelledby="marketing-copilot-heading">
+          <div class="environment-heading">
+            <h2 id="marketing-copilot-heading">Connect GitHub Copilot</h2>
+            <span class="environment-label">Sign-in test</span>
+          </div>
+          <div class="environment-content">
+            <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. For now it only confirms who you are signed in as. It can't see or change questions, prompts, templates, or responses.</p>
+            <h3>Server details</h3>
+            <dl class="server-details">
+              <dt>Name</dt><dd><code>guided-discovery</code></dd>
+              <dt>Type</dt><dd>HTTP</dd>
+              <dt>URL</dt><dd><code>https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/mcp</code></dd>
+            </dl>
+            <div class="copilot-steps">
+              <div>
+                <h3 class="copilot-client">In the GitHub Copilot app</h3>
+                <ol>
+                  <li>Open <strong>Customize</strong>, then <strong>Installed</strong>.</li>
+                  <li>Add an MCP server with the details above. Leave any client ID or secret blank.</li>
+                  <li>Choose <strong>Sign in</strong> next to the server and use your Adobe work account.</li>
+                </ol>
+              </div>
+              <div>
+                <h3 class="copilot-client">In Visual Studio Code</h3>
+                <ol>
+                  <li>Open the Command Palette: <strong>Ctrl+Shift+P</strong>, or <strong>Cmd+Shift+P</strong> on a Mac.</li>
+                  <li>Run <strong>MCP: Add Server</strong>, choose <strong>HTTP</strong>, and enter the URL and name above.</li>
+                  <li>Trust the server when asked, then sign in with your Adobe work account.</li>
+                </ol>
+              </div>
+            </div>
+            <p class="copilot-check"><strong>Check that it works:</strong> start a new Copilot chat and ask, “Who am I signed in as in Guided Discovery?” Copilot should reply with your name and Adobe email.</p>
           </div>
         </section>
       </div>

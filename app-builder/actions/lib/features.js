@@ -3,8 +3,9 @@
 const { featureEnabledForNamespace } = require('../../environments')
 
 const ATTENDEES = 'facilitator-attendees'
+const CONTENT_MCP = 'content-mcp'
 
 /** Whether a feature is on for the org this action is deployed to. */
 const enabled = (name, namespace = process.env.__OW_NAMESPACE) => featureEnabledForNamespace(namespace, name)
 
-module.exports = { ATTENDEES, enabled }
+module.exports = { ATTENDEES, CONTENT_MCP, enabled }
