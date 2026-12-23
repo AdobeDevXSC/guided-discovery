@@ -101,10 +101,14 @@ const DATASETS = {
 //        would change now), warnings, live: { version, hash } }; live.version is null when the live content was changed
 //        outside the store since. In a reply near 1 MB, changes and diffs are cut short: truncated: true, summary is complete
 //   GET ?dataset=content-draft &assessment= &kind= -> { ok, assessment, kind, shared, live, draft, publishing, diff,
-//        comparedWith, conflict, warnings, liveChanges }; draft is null when there is none
-//   POST {op:'content-publish', assessment, kind, versionId, revision, note?, overwrite?:{version, hash}, editor?}
+//        comparedWith, conflict, warnings, liveChanges, sharedHash }; draft is null when there is none. sharedHash is the hash
+//        of the shared skill or template in use now, else null. A draft that began as a copy of the shared one has
+//        baseSharedHash, and sharedChanged: true when the shared one is different now
+//   POST {op:'content-publish', assessment, kind, versionId, revision, note?, overwrite?:{version, hash}, seenShared?, editor?}
 //        -> { ok, version, diff, warnings } makes that draft live. 409 when the draft or the live content changed; for the
-//        live content, details has { liveVersion, liveHash, diff }: send them as overwrite to publish anyway
+//        live content, details has { liveVersion, liveHash, diff }: send them as overwrite to publish anyway.
+//        seenShared is the sharedHash seen with the draft: 409 with details { reason: 'shared_changed', sharedHash } when the
+//        shared one is different now; without it that isn't checked. 400 with errors.seenShared when it isn't a hash
 //   POST {op:'content-discard', assessment, kind, versionId, revision, editor?} -> { ok, discarded }
 //   POST {op:'content-restore', assessment, kind, version, note?, seen?:{version, hash}, editor?}
 //        -> { ok, version, diff, warnings } publishes an earlier version again as a new one. Questions added since are

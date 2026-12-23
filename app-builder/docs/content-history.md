@@ -47,3 +47,5 @@ The AI service's API key is never read or stored here.
 ## Copies of a shared skill or template
 
 A draft of an assessment's own copy that was started from the shared skill or template stores `baseSharedHash`. `getState` sets `draft.sharedChanged` when the shared one is different now. `publish` takes `seenShared` and refuses with `shared_changed` when it doesn't match; without `seenShared` nothing is checked. `rebase` in `saveDraft` accepts `sharedHash`.
+
+In the admin API, `GET ?dataset=content-draft` returns `draft.sharedChanged` and `sharedHash`: the hash of the shared content used now, or null when the assessment has its own or there is none. `POST` `content-publish` takes `seenShared` (that `sharedHash`; anything that isn't a hash is a 400) and replies with a 409 whose `details` are `{ reason: 'shared_changed', sharedHash }` when the shared content is no longer that. The viewer always sends it for a draft with `baseSharedHash`. After that 409 it loads the draft again, shows how it differs from the shared content now, and asks to confirm.

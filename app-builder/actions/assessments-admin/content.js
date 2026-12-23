@@ -3,7 +3,7 @@
 const crypto = require('crypto')
 const assessments = require('../assessments/schema')
 const { withDb, findOneOrNull } = require('../lib/db')
-const { createStore, ContentError, KINDS } = require('../lib/versions')
+const { createStore, ContentError, KINDS, hashOf } = require('../lib/versions')
 const { readOr } = require('../lib/versions-util')
 const { cleanQuestion, nextPlace, titleOf } = require('../lib/versions-questions')
 const questions = require('../lib/questions')
@@ -16,6 +16,7 @@ const STATUS = { conflict: 409, busy: 409, invalid: 400, not_found: 404, publish
 const MAX_REPLY_BYTES = 900000
 const OPS = ['content-restore', 'content-publish', 'content-discard']
 const DATASETS = ['content-history', 'content-draft']
+const HASH = /^[0-9a-f]{64}$/
 
 const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
 const reply = (statusCode, body) => ({ statusCode, headers, body })
@@ -206,6 +207,10 @@ async function contentHistory (params, editor) {
   const assessment = params.assessment ? String(params.assessment) : ''
   if (!KINDS.includes(kind)) return reply(400, { ok: false, error: `kind must be one of: ${KINDS.join(', ')}` })
   if (assessment ? !assessments.ADMIN_ASSESSMENT_IDS.includes(assessment) : kind === 'questions') return reply(400, { ok: false, error: 'invalid assessment' })
+  const { seenShared } = params
+  if (op === 'content-publish' && seenShared !== undefined && seenShared !== null && !(typeof seenShared === 'string' && HASH.test(seenShared))) {
+    return reply(400, { ok: false, errors: { seenShared: 'must be the sharedHash of the content-draft reply' } })
+  }
   try {
     return await withDb(params, async (client) => {
       const store = createStore(client)
@@ -214,7 +219,7 @@ async function contentHistory (params, editor) {
         return replyFitting({ ok: true, ...await store.restore(assessment, kind, version, { editor, note, seen }) })
       }
       const { versionId, revision, overwrite, note } = params
-      if (op === 'content-publish') return replyFitting({ ok: true, ...await store.publish(assessment, kind, { versionId, revision, overwrite, note, editor }) })
+      if (op === 'content-publish') return replyFitting({ ok: true, ...await store.publish(assessment, kind, { versionId, revision, overwrite, seenShared, note, editor }) })
       if (op === 'content-discard') return replyFitting({ ok: true, ...await store.discardDraft(assessment, kind, { versionId, revision, editor }) })
       if (params.dataset === 'content-draft') return replyFitting({ ok: true, ...await draftOf(store, assessment, kind) })
       if (params.version === undefined || params.version === '') return replyFitting({ ok: true, ...await store.history(assessment, kind, { limit: params.limit, offset: params.offset }) })
@@ -228,9 +233,12 @@ async function contentHistory (params, editor) {
   }
 }
 
+// `sharedHash` is of the shared content used while the assessment has none of its own, else null. It is read before the
+// changes are, so if the shared content changes in between, publishing with it is refused.
 async function draftOf (store, assessment, kind) {
   const { live, draft, ...state } = await store.getState(assessment, kind)
-  const none = { ...state, live: { ...withoutContent(live), fallback: live.fallback ? { from: live.fallback.from } : null }, draft: null, diff: null, comparedWith: null, conflict: false, warnings: [], liveChanges: null }
+  const sharedHash = live.fallback && live.fallback.from === 'shared' ? hashOf(live.fallback.content) : null
+  const none = { ...state, sharedHash, live: { ...withoutContent(live), fallback: live.fallback ? { from: live.fallback.from } : null }, draft: null, diff: null, comparedWith: null, conflict: false, warnings: [], liveChanges: null }
   if (!draft) return none
   try {
     const { draft: found, diff, comparedWith, conflict, warnings, liveChanges } = await store.diffDraft(assessment, kind)

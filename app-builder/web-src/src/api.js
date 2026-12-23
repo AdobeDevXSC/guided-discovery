@@ -224,12 +224,15 @@ export async function fetchContentDraft({
   return getContent(token, org, { dataset: 'content-draft', assessment, kind });
 }
 
-/** Rejects with details.reason 'live_changed' when live content changed; `overwrite` ({ version, hash }) confirms that. */
+/**
+ * Makes a draft live. Rejects with details.reason 'live_changed' or 'shared_changed' when what was seen is no longer
+ * current: `overwrite` ({ version, hash }) is the live content seen, `seenShared` the hash of the shared content seen.
+ */
 export async function publishDraft({
-  token, org, assessment, kind, versionId, revision, overwrite, editor,
+  token, org, assessment, kind, versionId, revision, overwrite, seenShared, editor,
 }) {
   return postAdmin(token, org, {
-    op: 'content-publish', assessment, kind, versionId, revision, overwrite, editor,
+    op: 'content-publish', assessment, kind, versionId, revision, overwrite, seenShared, editor,
   });
 }
 

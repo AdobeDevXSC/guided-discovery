@@ -135,14 +135,23 @@ function Draft({
   const [asking, setAsking] = useState(null); // 'publish' | 'discard'
   const [newer, setNewer] = useState(null); // live changes the server reported when publishing was refused
   const conflict = Boolean(newer) || state.conflict;
+  // made from the shared skill or template, which is still used here and has changed since
+  const outdated = !conflict && Boolean(draft.sharedChanged);
+  const mustConfirm = conflict || outdated;
   const live = newer
     ? { version: newer.liveVersion, hash: newer.liveHash, editor: newer.liveEditor, updatedAt: newer.liveUpdatedAt }
     : state.live;
   const liveChanges = newer ? newer.diff : state.liveChanges;
   const seen = { versionId: draft.versionId, revision: draft.revision };
 
+  // After a 'shared_changed' refusal everything is loaded again, so the warning and the changes are the newest ones.
   const publish = () => run(
-    () => publishDraft({ ...target, ...seen, ...(conflict ? { overwrite: { version: live.version, hash: live.hash } } : {}) }),
+    () => publishDraft({
+      ...target,
+      ...seen,
+      ...(conflict ? { overwrite: { version: live.version, hash: live.hash } } : {}),
+      ...(draft.baseSharedHash ? { seenShared: state.sharedHash || draft.baseSharedHash } : {}),
+    }),
     (res) => `The draft is live as version ${res.version.version}.`,
     'publish',
     (e) => {
@@ -174,8 +183,15 @@ function Draft({
           <Changes diff={liveChanges} />
         </details>
       )}
+      {outdated && (
+        <div className="error" role="alert">
+          The shared {target.kind} changed after this draft was made from it, and the draft may not have the newer text.
+          If you publish it, this assessment gets its own {target.kind} and no longer follows the shared one.
+          Below, shared text that the draft doesn’t have is shown as removed.
+        </div>
+      )}
       <details open={!conflict}>
-        <summary>{state.comparedWith && state.comparedWith !== 'live' ? 'What the draft changes, compared with the content used now' : 'What the draft changes'}</summary>
+        <summary>{outdated && `How the draft differs from the shared ${target.kind} as it is now`}{!outdated && (state.comparedWith && state.comparedWith !== 'live' ? 'What the draft changes, compared with the content used now' : 'What the draft changes')}</summary>
         {state.diff && <Changes diff={state.diff} />}
       </details>
       <Warnings items={state.warnings} />
@@ -183,16 +199,18 @@ function Draft({
         <div className="editor-actions">
           <span role="alert">
             {asking === 'discard' && 'Discard this draft? A copy stays in the history, but it can’t be restored here.'}
-            {asking === 'publish' && (conflict ? 'You have seen what changed live. Publish the draft over it?' : `Make this draft the live ${label}?`)}
+            {asking === 'publish' && conflict && 'You have seen what changed live. Publish the draft over it?'}
+            {asking === 'publish' && outdated && `You have seen how the draft differs from the shared ${target.kind} now. Publish it as it is?`}
+            {asking === 'publish' && !mustConfirm && `Make this draft the live ${label}?`}
           </span>
-          <button type="button" className={asking === 'publish' && !conflict ? 'primary' : 'danger solid'} onClick={asking === 'publish' ? publish : discard} disabled={busy}>
-            {busy ? 'Working…' : (asking === 'discard' && 'Yes, discard') || (conflict ? 'Yes, publish anyway' : 'Yes, publish')}
+          <button type="button" className={asking === 'publish' && !mustConfirm ? 'primary' : 'danger solid'} onClick={asking === 'publish' ? publish : discard} disabled={busy}>
+            {busy ? 'Working…' : (asking === 'discard' && 'Yes, discard') || (mustConfirm ? 'Yes, publish anyway' : 'Yes, publish')}
           </button>
           <button type="button" className="ghost" onClick={() => setAsking(null)} disabled={busy}>Cancel</button>
         </div>
       ) : (
         <div className="editor-actions">
-          <button type="button" className="primary" onClick={() => setAsking('publish')} disabled={busy}>{conflict ? 'Publish anyway…' : 'Publish'}</button>
+          <button type="button" className="primary" onClick={() => setAsking('publish')} disabled={busy}>{mustConfirm ? 'Publish anyway…' : 'Publish'}</button>
           <button type="button" className="ghost danger-text" onClick={() => setAsking('discard')} disabled={busy}>Discard draft</button>
         </div>
       )}

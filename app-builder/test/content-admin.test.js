@@ -212,6 +212,55 @@ describe('drafts and history', () => {
     expect((await post('content-publish', { ...about, versionId, revision, overwrite })).status).toBe(200)
   })
 
+  describe.each(['skill', 'template'])('a draft of an own %s made from the shared one', (kind) => {
+    const own = { assessment: SG, kind }
+    const key = `${kind}:${SG}`
+    const saved = () => db.data.get('app_settings').find((d) => d.key === key)
+    const words = (text) => (kind === 'skill' ? { name: 'Shared', text, files: [] } : { text: `<p>${text}</p>` })
+    const saveShared = (text) => post(`${kind}-save`, { [kind]: words(text) })
+    async function ownDraft () {
+      const store = use()
+      const { draft } = await store.startDraft(SG, kind)
+      const { versionId, revision } = (await store.saveDraft(SG, kind, words('Our words'), { versionId: draft.versionId, revision: 1 })).draft
+      return { ...own, versionId, revision }
+    }
+
+    test('is published with the shared hash from the reply', async () => {
+      const id = await ownDraft()
+      const shown = await get('content-draft', own)
+      expect(shown.sharedHash).toMatch(/^[0-9a-f]{64}$/)
+      expect(shown.sharedHash).toBe(shown.draft.baseSharedHash)
+      expect(shown.draft.sharedChanged).toBeUndefined()
+      expect((await post('content-publish', { ...id, seenShared: shown.sharedHash })).status).toBe(200)
+      expect(saved().text).toContain('Our words')
+      expect((await get('content-draft', own)).sharedHash).toBeNull()
+    })
+
+    test('is refused when the shared one changed since it was seen, until that is seen too', async () => {
+      const id = await ownDraft()
+      const before = await get('content-draft', own)
+      await saveShared('Newer')
+      const refused = await post('content-publish', { ...id, seenShared: before.sharedHash })
+      expect(refused).toMatchObject({ status: 409, ok: false, code: 'conflict', details: { reason: 'shared_changed' } })
+      expect(saved()).toBeUndefined()
+      const now = await get('content-draft', own)
+      expect(now).toMatchObject({ conflict: false, comparedWith: 'shared', sharedHash: refused.details.sharedHash, draft: { sharedChanged: true, baseSharedHash: before.sharedHash } })
+      await saveShared('Newer still')
+      expect((await post('content-publish', { ...id, seenShared: now.sharedHash })).details.reason).toBe('shared_changed')
+      expect((await post('content-publish', { ...id, seenShared: (await get('content-draft', own)).sharedHash })).status).toBe(200)
+      expect(saved().text).toContain('Our words')
+    })
+
+    test('is refused with a shared hash that isn’t one', async () => {
+      const id = await ownDraft()
+      const writes = db.writes
+      for (const seenShared of ['', 'abc', 7, {}]) {
+        expect(await post('content-publish', { ...id, seenShared })).toMatchObject({ status: 400, errors: { seenShared: expect.any(String) } })
+      }
+      expect(db.writes).toBe(writes)
+    })
+  })
+
   test('a draft is discarded only at the revision that was seen', async () => {
     const { versionId, revision } = await withDraft()
     expect((await post('content-discard', { ...about, versionId, revision: 1 })).status).toBe(409)
