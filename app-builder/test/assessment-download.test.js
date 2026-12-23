@@ -1,3 +1,5 @@
+// Without a database the live questions are left out (they are tested in assessment-page.test.js).
+jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db'), withDb: jest.fn(async () => { throw new Error('no database') }) }))
 const { main } = require('../actions/assessment-download')
 const { environments, hasFeature } = require('../environments')
 
@@ -10,11 +12,12 @@ describe('assessment download action', () => {
   const savedFetch = global.fetch
   let consoleError
 
+  beforeEach(() => { consoleError = jest.spyOn(console, 'error').mockImplementation(() => {}) })
   afterEach(() => {
     if (savedNamespace === undefined) delete process.env.__OW_NAMESPACE
     else process.env.__OW_NAMESPACE = savedNamespace
     global.fetch = savedFetch
-    if (consoleError) consoleError.mockRestore()
+    consoleError.mockRestore()
   })
 
   test.each([
@@ -49,8 +52,6 @@ describe('assessment download action', () => {
 
   test('returns an error when the environment cannot be determined', async () => {
     delete process.env.__OW_NAMESPACE
-    consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
-
     const result = await main({ form: 'self-guided' })
 
     expect(result.statusCode).toBe(500)

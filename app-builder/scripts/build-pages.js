@@ -22,17 +22,26 @@
 //                                 is the first such org's, and served from another org's App Builder host it shows
 //                                 "This assessment isn't available in this environment." and calls no API.
 //
+// The guided discovery master also gets the live questions code (web-src/live-questions.snippet.js), which shows the
+// question bank's wording when the assessment-page action or the download adds it. The self-guided page carries the
+// wording it was built with (LIVE_SEED) for that, and the build fails when a question or option of that seed has no
+// counterpart on the page. The facilitator page has the code without the wording, so there it does nothing yet.
+//
 // Hosts come from environments.json: the API base line (API_HOST_OUTSIDE_APP_BUILDER) uses the primary org's host,
 // and a master carrying the line for any *.adobeio-static.net host is accepted and rewritten, so switching `primary`
 // and rebuilding updates both masters. It also rebuilds the environment sections of the landing page
 // (web-src/index.html, between the environments markers). Only files that changed are written.
 const fs = require('fs')
 const path = require('path')
+const vm = require('vm')
 const envs = require('../environments')
+const { SLOT, liveData, scriptJson } = require('../actions/lib/live-questions')
 
 const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
 const SNIPPET = path.join(ROOT, 'web-src', 'wrapup-guide.snippet.js')
+const LIVE_SNIPPET = path.join(ROOT, 'web-src', 'live-questions.snippet.js')
+const LIVE_SEED = path.join(ROOT, 'test', 'fixtures', 'self-guided-questions.json')
 const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
 const ATTENDEES_MASTER = path.join(ROOT, 'pages-master', 'facilitator-attendees.html')
 const LANDING = path.join(ROOT, 'web-src', 'index.html')
@@ -76,6 +85,86 @@ function applyWrapUp (html, snippet) {
   return replaceOnce(html, SYNC_END, `\n${block}\n${SYNC_END.slice(1)}`)
 }
 
+const LIVE_START = '/* >>> app-builder live questions: managed by scripts/build-pages.js, do not edit here (source: web-src/live-questions.snippet.js) */'
+const LIVE_END = '/* <<< app-builder live questions */'
+const BASELINE_SLOT = '/*live-questions-baseline*/null/*end-live-questions-baseline*/'
+
+// Goes just before the wrap-up code, or replaces the block a master already carries. `seed`: the questions the page
+// was written with, or null for a page that isn't converted.
+function applyLiveQuestions (html, seed, snippet = fs.readFileSync(LIVE_SNIPPET, 'utf8')) {
+  if (snippet.split(SLOT).length !== 2) throw new Error('the live questions code has no single place for the data')
+  let baseline = 'null'
+  if (seed) {
+    checkPageQuestions(html, seed, snippet)
+    const { sections } = liveData('self-guided', new Map(Object.entries(seed).map(([id, value]) => [id, { data: value.data || value }])))
+    baseline = scriptJson({ sections })
+  }
+  const block = `${LIVE_START}\n${replaceOnce(snippet.trim(), BASELINE_SLOT, baseline)}\n${LIVE_END}\n`
+  const a = html.indexOf(LIVE_START)
+  if (a >= 0) {
+    if (html.split(LIVE_START).length !== 2 || html.split(LIVE_END).length !== 2) throw new Error('the live questions markers in the master are not a single pair')
+    html = html.slice(0, a) + html.slice(html.indexOf(LIVE_END) + LIVE_END.length + 1)
+  }
+  return replaceOnce(html, WRAP_START, block + WRAP_START)
+}
+
+// Where the page keeps the options of each question that isn't a prompt; the snippet's ITEMS has the same lists.
+const PAGE_LISTS = {
+  'discovery.focus': 'DISCOVERY_BUCKETS',
+  'discovery.needs': 'DISCOVERY_NEEDS',
+  'data-foundations.tracked': 'DF_ITEMS',
+  'segmentation.prioritized': 'SEGMENT_PATTERNS',
+  'identity.identity-current': 'IDENTITY_STAGES',
+  'identity.identity-target': 'IDENTITY_STAGES',
+  'governance.status': 'GOVERNANCE_BUCKETS',
+  'roles.owners': 'ROLES',
+  'strategy-adoption.ai-picks': 'CJA_CAPABILITIES'
+}
+const PAGE_PROMPTS = { discovery: ['DISCOVERY_PROMPTS_OPEN', 'DISCOVERY_PROMPTS_POKE'], 'strategy-adoption': ['STRATEGY_PROMPTS'], identity: ['IDENTITY_PROMPTS'] }
+const norm = (v) => String(v || '').toLowerCase().replace(/&amp;/g, '&').replace(/[^a-z0-9]/g, '')
+
+function pageLists (html) {
+  const lists = {}
+  const names = new Set([...Object.values(PAGE_LISTS), ...Object.values(PAGE_PROMPTS).flat()])
+  const code = [...names].map((name) => {
+    const found = html.match(new RegExp(`^const ${name} = (\\[[\\s\\S]*?^\\]);`, 'm'))
+    if (!found) throw new Error(`live questions: the page has no list ${name}`)
+    return `const ${name} = ${found[1]}; lists.${name} = ${name};`
+  })
+  vm.runInNewContext(code.join('\n'), { lists })
+  return lists
+}
+
+// Every question and option of the seed must be on the page under its key, and everything the live questions code
+// changes must exist, so a changed master fails here instead of silently ignoring the question bank.
+function checkPageQuestions (html, seed, snippet) {
+  const lists = pageLists(html)
+  const missing = []
+  for (const value of Object.values(seed)) {
+    const { sectionId, questions } = value.data || value
+    for (const q of questions) {
+      const at = `${sectionId}.${q.id}`
+      if (at === 'data-foundations.quantity') { if (!html.includes('function dfSetQuantity(')) missing.push(at); continue }
+      const prompt = (PAGE_PROMPTS[sectionId] || []).flatMap((name) => lists[name]).find((p) => p.id === q.id)
+      const list = PAGE_LISTS[at] && lists[PAGE_LISTS[at]]
+      if (!prompt && !list) { missing.push(at); continue }
+      for (const o of q.options || []) {
+        if (list ? !list.some((it) => it.id === o.id) : !prompt.options.some((v) => norm(v) === norm(o.label))) missing.push(`${at}.${o.id}`)
+      }
+    }
+  }
+  const names = [...snippet.matchAll(/\bwrap\('(\w+)'/g)].map((m) => m[1])
+  for (const m of snippet.matchAll(/for\(const name of \[([^\]]+)\]\)wrap\(name/g)) names.push(...m[1].match(/\w+/g))
+  for (const name of new Set(names)) if (!html.includes(`function ${name}(`)) missing.push(`function ${name}`)
+  const ids = [...snippet.matchAll(/(?:inSection|sectionWith)\('([\w-]+)'|\$\$\('#([\w-]+)/g)].map((m) => m[1] || m[2])
+  for (const id of new Set(ids)) if (!html.includes(`id="${id}"`) && !/-$/.test(id)) missing.push(`element #${id}`)
+  const titles = snippet.match(/for\(const \[title,k\] of (\[\[.*?\]\])\)/)
+  for (const [title] of vm.runInNewContext(titles[1])) if (!html.includes(`Mode("${title}"`) && !html.includes(`Mode('${title}'`)) missing.push(`guided title "${title}"`)
+  if (missing.length) throw new Error(`live questions: no match on the page for ${missing.join(', ')}`)
+}
+
+const liveSeed = () => JSON.parse(fs.readFileSync(LIVE_SEED, 'utf8'))
+
 // the API base line in the master, exactly as it appears there
 function baseAnchor (html) {
   const found = html.match(BASE_ANCHOR) || []
@@ -89,7 +178,7 @@ function withAppBuilderAdditions (html, snippet, config) {
 }
 
 function selfGuided (master, snippet, config = envs.CONFIG) {
-  return { file: 'self-guided.html', html: withAppBuilderAdditions(master, snippet, config) }
+  return { file: 'self-guided.html', html: applyLiveQuestions(withAppBuilderAdditions(master, snippet, config), liveSeed()) }
 }
 
 function facilitator (master, snippet, config = envs.CONFIG) {
@@ -130,7 +219,7 @@ const SOURCE='app-builder:/${file}';`],
     }
   }
   if (/assessment:'self-guided'|assessment=self-guided/.test(html)) throw new Error('a self-guided API call is left')
-  html = applyWrapUp(html, snippet)
+  html = applyLiveQuestions(applyWrapUp(html, snippet), null)
   return { file, html }
 }
 
@@ -389,6 +478,6 @@ function main () {
 
 if (require.main === module) main()
 module.exports = {
-  build, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, landing, baseLine,
-  MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
+  build, applyLiveQuestions, checkPageQuestions, liveSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, landing, baseLine,
+  MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
 }

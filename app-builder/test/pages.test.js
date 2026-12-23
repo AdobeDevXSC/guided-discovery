@@ -5,7 +5,7 @@ const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
 const vm = require('vm')
-const { build, aemFacilitator, facilitatorAttendees, landing: buildLanding, baseLine, MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, ENV_START, ENV_END, GUARD_START, GUARD_STOP } = require('../scripts/build-pages')
+const { build, aemFacilitator, facilitatorAttendees, landing: buildLanding, baseLine, MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, ENV_START, ENV_END, GUARD_START, GUARD_STOP } = require('../scripts/build-pages')
 const { CONFIG, environments, shellOrgFor, hostOf, hasFeature } = require('../environments')
 
 const master = fs.readFileSync(MASTER, 'utf8')
@@ -110,10 +110,10 @@ test('every inline script parses', () => {
   }
 })
 
-// the master as it was handed over originally: no wrap-up block and the Stage-only API base
+// the master as it was handed over originally: no wrap-up or live questions block and the Stage-only API base
 const ORIGINAL_BASE = `const BASE='${hostOf(CONFIG.orgs[CONFIG.primary].targets.stage)}/api/v1/web/marketingprototype';`
 const original = (() => {
-  const a = master.indexOf(WRAP_START)
+  const a = master.indexOf(LIVE_START) // the live questions block comes right before the wrap-up block
   const stripped = master.slice(0, a).replace(/\n$/, '') + master.slice(master.indexOf(WRAP_END) + WRAP_END.length)
   return stripped.replace(BASE_LINE, ORIGINAL_BASE)
 })()

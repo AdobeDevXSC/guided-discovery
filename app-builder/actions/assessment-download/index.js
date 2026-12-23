@@ -1,25 +1,8 @@
+// GET assessment-download?form=...: a built page as a file that calls this environment's API. In orgs with the
+// question bank's pages switched on, it carries the questions of the moment (a snapshot).
 const features = require('../lib/features')
-
-// feature: the environments.json feature an org needs for the form (404 elsewhere)
-const DOWNLOADS = {
-  'self-guided': {
-    file: 'self-guided.html',
-    name: 'aa-to-cja-self-guided.html'
-  },
-  facilitator: {
-    file: 'facilitator.html',
-    name: 'aa-to-cja-facilitator.html'
-  },
-  'aem-facilitator': {
-    file: 'aem-facilitator.html',
-    name: 'aem-sites-facilitator.html'
-  },
-  'facilitator-attendees': {
-    file: 'facilitator-attendees.html',
-    name: 'aa-to-cja-facilitator-attendees.html',
-    feature: features.ATTENDEES
-  }
-}
+const { pageOf, ownHost, loadPage } = require('../lib/assessment-pages')
+const { withLiveQuestions } = require('../lib/live-questions')
 
 const errorHeaders = { 'Content-Type': 'text/plain; charset=utf-8' }
 
@@ -29,32 +12,25 @@ async function main (params) {
     return { statusCode: 405, headers: { ...errorHeaders, Allow: 'GET' }, body: 'Method not allowed' }
   }
 
-  const download = Object.hasOwn(DOWNLOADS, params.form) ? DOWNLOADS[params.form] : null
+  const download = pageOf(params.form)
   if (!download) {
     return { statusCode: 400, headers: errorHeaders, body: 'Unknown assessment form' }
   }
 
-  const namespace = process.env.__OW_NAMESPACE
-  if (!namespace || !/^[a-z0-9-]+$/.test(namespace)) {
+  const host = ownHost()
+  if (!host) {
     console.error('Assessment download unavailable: invalid runtime namespace')
     return { statusCode: 500, headers: errorHeaders, body: 'Assessment download is unavailable' }
   }
-  if (download.feature && !features.enabled(download.feature, namespace)) {
+  if (download.feature && !features.enabled(download.feature)) {
     return { statusCode: 404, headers: errorHeaders, body: 'This assessment form is not available in this environment' }
   }
 
-  const host = `https://${namespace}.adobeio-static.net`
   try {
-    const response = await fetch(`${host}/${download.file}`)
-    if (!response.ok) throw new Error(`static page request returned ${response.status}`)
-
-    let html = await response.text()
-    const apiHostLine = /const\s+API_HOST_OUTSIDE_APP_BUILDER\s*=\s*(['"])[^'"]+\1\s*;/
-    if ((html.match(/const\s+API_HOST_OUTSIDE_APP_BUILDER\s*=/g) || []).length !== 1) {
-      throw new Error(`expected one external API host setting in ${download.file}`)
+    let html = await loadPage(host, download.file)
+    if (download.live && features.enabled(features.CONTENT_MCP)) {
+      html = (await withLiveQuestions(html, params, download.assessment)).html
     }
-    html = html.replace(apiHostLine, `const API_HOST_OUTSIDE_APP_BUILDER='${host}';`)
-
     return {
       statusCode: 200,
       headers: {
