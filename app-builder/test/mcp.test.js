@@ -49,6 +49,7 @@ describe('MCP sign-in check', () => {
   test('a signed-in client can connect, list the tool and see its own identity', async () => {
     const init = await post({ id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
     expect(init.body).toMatchObject({ id: 0, result: { protocolVersion: '2025-06-18' } })
+    expect(init.body.result.instructions).toMatch(/Do not look up or mention GitHub/)
     expect((await post({ method: 'notifications/initialized' })).statusCode).toBe(202)
     const { tools } = (await post({ id: 1, method: 'tools/list' })).body.result
     const r = await post({ id: 2, method: 'tools/call', params: { name: tools[0].name, arguments: {} } })

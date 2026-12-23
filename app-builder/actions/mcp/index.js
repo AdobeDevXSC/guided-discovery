@@ -18,6 +18,17 @@ const WHO_AM_I = {
   annotations: { readOnlyHint: true }
 }
 
+// Sent to the assistant when it connects. Without this it answers "what can this do?" from the open repository.
+// Keep the abilities listed here in step with the tools.
+const INSTRUCTIONS = [
+  'Guided Discovery is a set of Adobe assessments. The people using this server manage its content and are usually not developers.',
+  'What it can do now: confirm which Adobe account is signed in. It cannot yet see or change questions, prompts, templates, assessments or responses.',
+  'Answer questions about Guided Discovery and this server only from these instructions and the results of its tools.',
+  'Do not look up or mention GitHub, pull requests, branches, source code, scripts or deployments unless the person asks about them.',
+  'If something is not possible yet, say so in a sentence. Do not suggest developer workarounds.',
+  'Reply briefly, in plain language.'
+].join('\n')
+
 const json = (statusCode, body, headers = {}) => ({
   statusCode,
   headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
@@ -55,7 +66,8 @@ function call (message, user) {
       return result(id, {
         protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'guided-discovery', title: 'Guided Discovery', version: '0.1.0' }
+        serverInfo: { name: 'guided-discovery', title: 'Guided Discovery', version: '0.1.0' },
+        instructions: INSTRUCTIONS
       })
     case 'ping':
       return result(id, {})
