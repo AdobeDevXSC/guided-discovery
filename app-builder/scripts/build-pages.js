@@ -161,6 +161,7 @@ function aemFacilitator (master, snippet, config = envs.CONFIG) {
 // the feature: its API host outside App Builder is the first of them, and a guard (a script at the end of <head>, and
 // a line after the API base that stops the App Builder code) keeps it from running on any other App Builder host.
 const ATTENDEES_FEATURE = 'facilitator-attendees'
+const MCP_FEATURE = 'content-mcp'
 const ATTENDEES_FILE = 'facilitator-attendees.html'
 const GUARD_START = '<!-- >>> app-builder availability guard: managed by scripts/build-pages.js from environments.json, do not edit here -->'
 const GUARD_END = '<!-- <<< app-builder availability guard -->'
@@ -292,6 +293,46 @@ function environmentPanel (env, pad, config = envs.CONFIG) {
   return panel.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
 }
 
+// How to add the content MCP server to GitHub Copilot, for orgs with the feature. Stage only: the server is a sign-in
+// test and isn't in Production yet.
+function copilotSection (env, pad) {
+  const section = `<section class="environment copilot" aria-labelledby="${env.org}-copilot-heading">
+  <div class="environment-heading">
+    <h2 id="${env.org}-copilot-heading">Connect GitHub Copilot</h2>
+    <span class="environment-label">Sign-in test · Stage only</span>
+  </div>
+  <div class="environment-content">
+    <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. For now it only confirms who you are signed in as. It can't see or change questions, prompts, templates, or responses.</p>
+    <h3>Server details</h3>
+    <dl class="server-details">
+      <dt>Name</dt><dd><code>guided-discovery</code></dd>
+      <dt>Type</dt><dd>HTTP</dd>
+      <dt>URL</dt><dd><code>${env.host}${API_PATH}/mcp</code></dd>
+    </dl>
+    <div class="copilot-steps">
+      <div>
+        <h3 class="copilot-client">In the GitHub Copilot app</h3>
+        <ol>
+          <li>Open <strong>Customize</strong>, then <strong>Installed</strong>.</li>
+          <li>Add an MCP server with the details above. Leave any client ID or secret blank.</li>
+          <li>Choose <strong>Sign in</strong> next to the server and use your Adobe work account.</li>
+        </ol>
+      </div>
+      <div>
+        <h3 class="copilot-client">In Visual Studio Code</h3>
+        <ol>
+          <li>Open the Command Palette: <strong>Ctrl+Shift+P</strong>, or <strong>Cmd+Shift+P</strong> on a Mac.</li>
+          <li>Run <strong>MCP: Add Server</strong>, choose <strong>HTTP</strong>, and enter the URL and name above.</li>
+          <li>Trust the server when asked, then sign in with your Adobe work account.</li>
+        </ol>
+      </div>
+    </div>
+    <p class="copilot-check"><strong>Check that it works:</strong> start a new Copilot chat and ask, “Who am I signed in as in Guided Discovery?” Copilot should reply with your name and Adobe email.</p>
+  </div>
+</section>`
+  return section.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
+}
+
 // keeps the org group whose hosts include this page's host, else the primary one (data-primary), and removes the rest
 const ORG_SCRIPT = `<script>
   (function () {
@@ -308,7 +349,9 @@ function environmentSections (config = envs.CONFIG) {
     const mine = all.filter((e) => e.org === org)
     const hosts = mine.map((e) => new URL(e.host).hostname).join(' ')
     const primary = org === config.primary
-    const panels = mine.map((e) => environmentPanel(e, 8, config)).join('\n')
+    const sections = mine.map((e) => environmentPanel(e, 8, config))
+    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(mine.find((e) => e.target === 'stage'), 8))
+    const panels = sections.join('\n')
     return `      <div class="environments" data-org="${org}" data-hosts="${hosts}"${primary ? ' data-primary' : ' hidden'}>\n${panels}\n      </div>`
   })
   return [...groups, ORG_SCRIPT.split('\n').map((l) => '      ' + l).join('\n')].join('\n')
