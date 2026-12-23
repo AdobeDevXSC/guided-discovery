@@ -80,4 +80,4 @@ function checkTemplate (text, before, assessment) {
   return { text: checked.text, problems: [], warnings }
 }
 
-module.exports = { checkTemplate }
+module.exports = { checkTemplate, sampleFacts, inWords }

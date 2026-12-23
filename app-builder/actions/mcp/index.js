@@ -4,6 +4,7 @@
 const features = require('../lib/features')
 const { createRegistry } = require('./registry')
 const downloads = require('./downloads')
+const previews = require('./previews')
 const uploads = require('./import/uploads')
 const { ENDPOINT } = require('./endpoint')
 const { hostOf } = require('../../environments')
@@ -19,8 +20,9 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 // Keep the abilities listed here in step with the tools.
 const INSTRUCTIONS = [
   'Guided Discovery is a set of Adobe assessments. The people using this server manage its content and are usually not developers.',
-  'What it can do now, for people with access: list the assessments; show the questions, skill, prompt and template of an assessment; explain its scoring; give download links for its questions as a spreadsheet and for a blank template to write a new assessment in; add, change, move, retire and bring back questions, and copy them from another assessment; import a spreadsheet of questions into an assessment; change the skill, prompt and template; show, publish and discard drafts; show the history and restore an earlier version; and confirm which Adobe account is signed in and whether it has access.',
+  'What it can do now, for people with access: list the assessments; show the questions, skill, prompt and template of an assessment; explain its scoring; give download links for its questions as a spreadsheet and for a blank template to write a new assessment in; add, change, move, retire and bring back questions, and copy them from another assessment; import a spreadsheet of questions into an assessment; change the skill, prompt and template; show, publish and discard drafts; show a template filled with sample text; make a test wrap-up guide from made-up answers; show the history and restore an earlier version; and confirm which Adobe account is signed in and whether it has access.',
   'To import questions from a CSV or Excel file: get_question_upload_link gives a link to send the file to, preview_question_import shows what the file changes, and import_questions saves that to a draft. Show the person the preview and get a clear yes before import_questions. Never retype or correct their file yourself, and never retire the questions that are missing from it unless they ask for that.',
+  'To see how a template looks, use show_template_preview: it is free and fills the template with sample text. To see what Claude really writes, start_test_guide makes a wrap-up guide from made-up answers with the drafts there are. It uses Claude, which costs money, and each person can start 5 a day. Say both and get a clear yes before every start_test_guide. It takes a few minutes: show_test_guide says whether it is ready and gives the link. Give these links to the person exactly as they are.',
   'It cannot yet create a new assessment or change the scoring. Questions are retired, never deleted. It never shows people\'s responses, contact details or the settings of the AI service.',
   'Every change is saved to a draft first. Nothing goes live until publish_draft or restore_version. Put changes the person asks for together in the same draft.',
   'A reply about a draft ends with a draft code. Pass the newest one to the next tool that works on the same draft. Codes are for tools only: do not show them to the person.',
@@ -126,6 +128,8 @@ async function main (params) {
   // signed links opened in a browser, so without a token
   const download = method === 'get' && await downloads.serve(params, namespace)
   if (download) return download
+  const preview = method === 'get' && await previews.serve(params, namespace)
+  if (preview) return preview
   const upload = (method === 'get' || method === 'post') && await uploads.serve(params, namespace)
   if (upload) return upload
   if (params.__ow_path && params.__ow_path !== '/') return json(404, { error: 'not found' })

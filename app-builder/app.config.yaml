@@ -91,7 +91,7 @@ application:
             function: actions/ai-analysis/index.js
             web: 'no'
             runtime: nodejs:22
-            # started (non-blocking) by assessments-admin; the only action given the private key that
+            # started (non-blocking) by assessments-admin, guided-discovery and mcp; the only action given the private key that
             # decrypts the Amazon Bedrock API key (see actions/lib/settings.js)
             inputs:
               clientId: $ADMIN_IMS_CLIENT_ID

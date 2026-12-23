@@ -87,7 +87,10 @@ const VALID = {
   discard_draft: { draft: 'x' },
   show_history: { what: 'prompt' },
   show_version: { what: 'prompt', version: 1 },
-  restore_version: { restore_code: 'x' }
+  restore_version: { restore_code: 'x' },
+  show_template_preview: { assessment: SG },
+  start_test_guide: { assessment: SG },
+  show_test_guide: {}
 }
 
 test('every tool is refused to someone not on the access list, and says what kind of change it makes', async () => {

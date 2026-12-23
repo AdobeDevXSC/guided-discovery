@@ -13,5 +13,6 @@ module.exports = [
   ...require('./import-questions'),
   ...require('./edit-wrapup'),
   ...require('./drafts'),
-  ...require('./history')
+  ...require('./history'),
+  ...require('./previews')
 ]
