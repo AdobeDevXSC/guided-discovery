@@ -299,7 +299,7 @@ function copilotSection (env, pad) {
   const section = `<section class="environment copilot" aria-labelledby="${env.org}-copilot-heading">
   <div class="environment-heading">
     <h2 id="${env.org}-copilot-heading">Connect GitHub Copilot</h2>
-    <span class="environment-label">Sign-in test · Stage only</span>
+    <span class="environment-label">Sign-in test</span>
   </div>
   <div class="environment-content">
     <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. For now it only confirms who you are signed in as. It can't see or change questions, prompts, templates, or responses.</p>
@@ -350,7 +350,7 @@ function environmentSections (config = envs.CONFIG) {
     const hosts = mine.map((e) => new URL(e.host).hostname).join(' ')
     const primary = org === config.primary
     const sections = mine.map((e) => environmentPanel(e, 8, config))
-    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(mine.find((e) => e.target === 'stage'), 8))
+    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(mine.find((e) => e.target === 'production'), 8))
     const panels = sections.join('\n')
     return `      <div class="environments" data-org="${org}" data-hosts="${hosts}"${primary ? ' data-primary' : ' hidden'}>\n${panels}\n      </div>`
   })
