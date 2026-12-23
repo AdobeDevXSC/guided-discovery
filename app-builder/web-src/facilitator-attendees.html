@@ -7453,13 +7453,21 @@ function renderRoleFocusCard(r){
     </div>`;
 }
 
+/* After the last card: stay on the page, at the questions the cards don't cover (the CJA stage
+   question, decision-making and funding). Continue on the page completes the section. */
+function showRolesQuestions(){
+  closeGuidedModal();
+  const stage = document.getElementById('cja-extra-roles');
+  const el = stage && stage.innerHTML ? stage : document.getElementById('roles-budget-section');
+  if(el) el.scrollIntoView({ block:'start' });
+}
 function openRolesFocusMode(onComplete){
   // at most eight roles, Executive Sponsor first (Personalization-4)
   const sorted = ROLES.filter(r=>!r._overCap).sort((a,b)=>{
     const score = r => (DISC.bucket && (r.bucket===DISC.bucket || r.bucket==='both')) ? 1 : 0;
     return ((b.id==='sponsor')-(a.id==='sponsor')) || (cjaRoleBoost(b)-cjaRoleBoost(a)) || (score(b)-score(a));
   });
-  openFocusMode('Roles & Stakeholders', sorted, null, null, onComplete || (() => finishGuidedSection('roles')), {
+  openFocusMode('Roles & Stakeholders', sorted, null, null, onComplete || showRolesQuestions, {
     customRender: renderRoleFocusCard,
     detailsRenderer: renderRoleDetails,
     itemLabel: 'Role',
