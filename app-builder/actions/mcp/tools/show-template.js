@@ -29,7 +29,9 @@ module.exports = {
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
     const { doc, shared } = await loadSetting(client, settings.TEMPLATE_KEY, args.assessment)
-    if (!doc) return `${nameOf(args.assessment)} has no template, so its wrap-up guide is Claude's reply as it is.`
+    if (!doc) {
+      return `${nameOf(args.assessment)} has no template. Without one, a wrap-up guide is Claude's reply as it is; it also needs a skill, which show_skill shows.`
+    }
     const page = pick(splitText(doc.text), args.page)
     if (page.problem) return errorResult(page.problem)
     return paragraphs(
