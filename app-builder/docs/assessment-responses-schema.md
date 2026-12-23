@@ -10,6 +10,7 @@ Questions live in the **question bank**, collection `assessment_questions`. Ther
 - **Editing:** the admin viewer's Questions page (admin op `question-save`). Keys are fixed once saved; saved options can be relabelled but not removed, and the answer type can't change.
 - **Reading:** `GET ?op=questions` on this action (public).
 - **Origin:** the bank was seeded on 2026-10-22 from the original section documents (23 questions). The seed script is in git history at tag `eds-final`. On 2026-11-05 the 23 `self-guided` questions were copied to `facilitator-led`; since then each assessment's questions are edited separately.
+- **Added options:** options that join questions already saved are added with `scripts/add-question-options.js` (add-only; skips an option whose key or label is saved; `--dry-run` first), run for each environment. In December 2026, `scripts/facilitator-options-2026-12.json` added the 63 options the facilitator-attendees page shows to ten `facilitator-led` questions (`discovery.needs`, `success`, `pain`, `stakeholders`, `urgency`, `metrics-suggested`, `identity.tp-tools`, `strategy-adoption.strategy-model`, `strategy-change`, `strategy-blockers`). Until a question lists an option, the page drops that answer ("no option for …").
 
 ## Scoring rules
 

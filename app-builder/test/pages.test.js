@@ -320,3 +320,32 @@ describe('facilitator-attendees role cards', () => {
     expect(() => missingOptions([], [{ id: 'y' }])).toThrow(/label/)
   })
 })
+
+describe('facilitator-attendees added options (December 2026)', () => {
+  const { missingOptions, readSpec } = require('../scripts/add-question-options')
+  const spec = require('../scripts/facilitator-options-2026-12.json')
+  test('every option is one the page sends: a needs card id, or a label in the page', () => {
+    for (const { questionId, options } of readSpec(spec)) {
+      for (const o of options) {
+        if (questionId === 'needs') expect(attendeesMaster).toContain(`id:"${o.id}"`)
+        else expect([`"${o.label}"`, `'${o.label.replace(/'/g, "\\'")}'`].some((s) => attendeesMaster.includes(s))).toBe(true)
+      }
+    }
+  })
+  test('reads keys as ids, and adds only what is missing, so a second run adds nothing', () => {
+    const [q] = readSpec({ assessment: 'a', questions: { pain: [{ key: 'new-one', label: 'New one' }, { key: 'old', label: 'Old' }] } })
+    expect(q.options[0]).toEqual({ id: 'new-one', label: 'New one' })
+    const saved = [{ id: 'old', label: 'Old', score: 2 }]
+    const add = missingOptions(saved, q.options)
+    expect(add.map((o) => o.id)).toEqual(['new-one'])
+    expect(missingOptions([...saved, ...add], q.options)).toEqual([])
+  })
+  test('skips an option whose label is already saved under another key', () => {
+    expect(missingOptions([{ id: 'reports-not-trusted', label: "Reports aren't trusted" }], [{ id: 'reports-aren-t-trusted', label: 'Reports aren’t trusted' }])).toEqual([])
+  })
+  test('rejects invalid or repeated keys', () => {
+    expect(() => missingOptions([], [{ id: 'Bad Key', label: 'X' }])).toThrow(/lowercase/)
+    expect(() => missingOptions([], [{ id: 'x', label: 'X' }, { id: 'x', label: 'Y' }])).toThrow(/twice/)
+    expect(() => missingOptions([], [{ id: 'x', label: 'Same' }, { id: 'y', label: 'same' }])).toThrow(/twice/)
+  })
+})

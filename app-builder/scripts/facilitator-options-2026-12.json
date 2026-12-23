@@ -1,0 +1,278 @@
+{
+  "assessment": "facilitator-led",
+  "source": "App Builder update checklist – AA to CJA migration | Facilitator-led assessment, Part B (Dec 2026): options the facilitator-attendees page already shows. Needs keys are the page card ids; the other keys are slugs of the labels.",
+  "questions": {
+    "needs": [
+      {
+        "key": "bt-account-view",
+        "label": "Account and buying-group view"
+      },
+      {
+        "key": "bt-sales-marketing",
+        "label": "Sales and marketing alignment"
+      },
+      {
+        "key": "bt-partner-view",
+        "label": "Partner and channel performance"
+      }
+    ],
+    "success": [
+      {
+        "key": "winning-internal-support",
+        "label": "Winning internal support"
+      },
+      {
+        "key": "a-clear-go-or-no-go-from-the-proof-of-concept",
+        "label": "A clear go or no-go from the proof of concept"
+      },
+      {
+        "key": "retiring-adobe-analytics",
+        "label": "Retiring Adobe Analytics"
+      },
+      {
+        "key": "a-shared-view-with-sales",
+        "label": "A shared view with sales"
+      },
+      {
+        "key": "stronger-peak-season-performance",
+        "label": "Stronger peak-season performance"
+      },
+      {
+        "key": "meeting-compliance-and-audit-expectations",
+        "label": "Meeting compliance and audit expectations"
+      }
+    ],
+    "pain": [
+      {
+        "key": "i-cannot-get-others-to-see-the-value",
+        "label": "I cannot get others to see the value"
+      },
+      {
+        "key": "the-proof-of-concept-is-not-answering-the-questions-we-need",
+        "label": "The proof of concept is not answering the questions we need"
+      },
+      {
+        "key": "reports-do-not-match-adobe-analytics",
+        "label": "Reports do not match Adobe Analytics"
+      },
+      {
+        "key": "teams-are-not-adopting-cja",
+        "label": "Teams are not adopting CJA"
+      },
+      {
+        "key": "marketing-and-sales-data-live-in-separate-systems",
+        "label": "Marketing and sales data live in separate systems"
+      },
+      {
+        "key": "no-view-of-what-happens-after-the-partner-makes-the-sale",
+        "label": "No view of what happens after the partner makes the sale"
+      },
+      {
+        "key": "online-and-in-store-data-aren-t-connected",
+        "label": "Online and in-store data aren't connected"
+      },
+      {
+        "key": "online-and-branch-data-aren-t-connected",
+        "label": "Online and branch data aren't connected"
+      },
+      {
+        "key": "online-clinic-and-call-center-data-aren-t-connected",
+        "label": "Online, clinic and call center data aren't connected"
+      },
+      {
+        "key": "online-and-venue-or-property-data-aren-t-connected",
+        "label": "Online and venue or property data aren't connected"
+      },
+      {
+        "key": "online-and-call-center-data-aren-t-connected",
+        "label": "Online and call center data aren't connected"
+      },
+      {
+        "key": "online-dealer-and-field-sales-data-aren-t-connected",
+        "label": "Online, dealer and field sales data aren't connected"
+      }
+    ],
+    "stakeholders": [
+      {
+        "key": "whoever-holds-the-budget",
+        "label": "Whoever holds the budget"
+      },
+      {
+        "key": "whoever-runs-the-proof-of-concept",
+        "label": "Whoever runs the proof of concept"
+      },
+      {
+        "key": "sales-or-revenue-operations",
+        "label": "Sales or revenue operations"
+      },
+      {
+        "key": "channel-or-partner-management",
+        "label": "Channel or partner management"
+      },
+      {
+        "key": "channel-sales",
+        "label": "Channel sales"
+      },
+      {
+        "key": "merchandising-and-stores",
+        "label": "Merchandising and stores"
+      },
+      {
+        "key": "risk-compliance-and-legal",
+        "label": "Risk, compliance and legal"
+      },
+      {
+        "key": "privacy-compliance-and-clinical-or-medical-leadership",
+        "label": "Privacy, compliance and clinical or medical leadership"
+      },
+      {
+        "key": "editorial-or-content",
+        "label": "Editorial or content"
+      },
+      {
+        "key": "revenue-management",
+        "label": "Revenue management"
+      },
+      {
+        "key": "product-and-growth",
+        "label": "Product and growth"
+      },
+      {
+        "key": "customer-care-or-contact-center",
+        "label": "Customer care or contact center"
+      },
+      {
+        "key": "procurement-records-and-privacy-officers",
+        "label": "Procurement, records and privacy officers"
+      },
+      {
+        "key": "sales-and-dealer-or-channel-network",
+        "label": "Sales and dealer or channel network"
+      }
+    ],
+    "urgency": [
+      {
+        "key": "a-leadership-mandate",
+        "label": "A leadership mandate"
+      },
+      {
+        "key": "the-proof-of-concept-ends-soon-and-a-decision-is-due",
+        "label": "The proof of concept ends soon and a decision is due"
+      },
+      {
+        "key": "a-date-to-retire-adobe-analytics",
+        "label": "A date to retire Adobe Analytics"
+      },
+      {
+        "key": "a-pipeline-or-revenue-target-this-quarter",
+        "label": "A pipeline or revenue target this quarter"
+      },
+      {
+        "key": "a-peak-season-or-launch-is-coming",
+        "label": "A peak season or launch is coming"
+      },
+      {
+        "key": "a-peak-season-is-coming",
+        "label": "A peak season is coming"
+      },
+      {
+        "key": "an-audit-regulator-or-policy-deadline",
+        "label": "An audit, regulator or policy deadline"
+      },
+      {
+        "key": "a-fiscal-year-or-grant-deadline",
+        "label": "A fiscal-year or grant deadline"
+      }
+    ],
+    "metrics-suggested": [
+      {
+        "key": "trial-or-self-serve-sign-up-conversion",
+        "label": "Trial or self-serve sign-up conversion"
+      },
+      {
+        "key": "content-engagement-by-account",
+        "label": "Content engagement by account"
+      },
+      {
+        "key": "known-consumers-as-a-share-of-all-buyers",
+        "label": "Known consumers as a share of all buyers"
+      },
+      {
+        "key": "partner-lead-to-sale-conversion",
+        "label": "Partner lead-to-sale conversion"
+      }
+    ],
+    "tp-tools": [
+      {
+        "key": "event-or-webinar-platform-e-g-on24-zoom",
+        "label": "Event or webinar platform (e.g. ON24, Zoom)"
+      },
+      {
+        "key": "sales-engagement-e-g-outreach-salesloft",
+        "label": "Sales engagement (e.g. Outreach, Salesloft)"
+      },
+      {
+        "key": "customer-success-or-product-usage-e-g-gainsight-pendo",
+        "label": "Customer success or product usage (e.g. Gainsight, Pendo)"
+      },
+      {
+        "key": "support-ticketing-e-g-zendesk-servicenow",
+        "label": "Support ticketing (e.g. Zendesk, ServiceNow)"
+      },
+      {
+        "key": "partner-portal-or-channel-management-tool",
+        "label": "Partner portal or channel management tool"
+      },
+      {
+        "key": "distributor-or-retailer-sell-through-data",
+        "label": "Distributor or retailer sell-through data"
+      },
+      {
+        "key": "warranty-or-product-registration",
+        "label": "Warranty or product registration"
+      }
+    ],
+    "strategy-model": [
+      {
+        "key": "marketing-and-sales-analytics-sit-in-different-teams-today",
+        "label": "Marketing and sales analytics sit in different teams today"
+      },
+      {
+        "key": "shared-with-partners",
+        "label": "Shared with partners"
+      }
+    ],
+    "strategy-change": [
+      {
+        "key": "we-would-also-need-to-train-partners",
+        "label": "We would also need to train partners"
+      },
+      {
+        "key": "compliance-review-is-needed-before-any-change",
+        "label": "Compliance review is needed before any change"
+      },
+      {
+        "key": "formal-approval-or-procurement-review-is-needed",
+        "label": "Formal approval or procurement review is needed"
+      }
+    ],
+    "strategy-blockers": [
+      {
+        "key": "parity-gaps-with-adobe-analytics-reports",
+        "label": "Parity gaps with Adobe Analytics reports"
+      },
+      {
+        "key": "sales-does-not-act-on-what-we-send",
+        "label": "Sales does not act on what we send"
+      },
+      {
+        "key": "partners-cannot-or-will-not-use-what-we-share",
+        "label": "Partners cannot or will not use what we share"
+      },
+      {
+        "key": "compliance-or-privacy-review-slows-execution",
+        "label": "Compliance or privacy review slows execution"
+      }
+    ]
+  }
+}

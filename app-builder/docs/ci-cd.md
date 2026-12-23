@@ -96,6 +96,12 @@ matching environment:
 `--update` overwrites the target's existing settings, prompts and questions with the source's values. Without it, only
 missing ones are added. Nothing is ever deleted.
 
+Some `facilitator-led` options exist only in the Marketing org: the ones `scripts/add-question-options.js` added from
+`scripts/facilitator-options-2026-12.json` for the facilitator-attendees page. `--questions --update` replaces those
+questions with the old org's versions and drops them, so after such a copy run
+`node scripts/add-question-options.js --file <marketing>.json --options scripts/facilitator-options-2026-12.json` again
+(`--dry-run` first; it adds only what is missing).
+
 ## Cutover to the Marketing org
 
 The cutover makes the Marketing org the primary. Both orgs keep deploying until the last step.
