@@ -190,7 +190,7 @@ const brief = (q) => ({ question: q.questionId, title: q.title || '', section: q
 
 /**
  * Questions: { kind, same, summary, added, removed, changed:[{ question, title, section, fields }],
- * moved:[{ …, from, to }] (positions in the section, from 1), retired, unretired,
+ * moved:[{ …, from, to }] (positions in the section, from 1, counting only questions in use), retired, unretired,
  * sections: { added, moved, renamed }, renumbered }. In `fields`, options and choices list their own
  * added / removed / relabelled entries; every other field has before and after.
  */
@@ -201,22 +201,23 @@ function diffQuestions (before, after) {
   const now = new Map(b.map((q) => [q.questionId, q]))
   const kept = b.filter((q) => old.has(q.questionId))
 
+  const inUse = [a, b].map((list) => list.filter((q) => !q.retired))
   const moved = []
   for (const section of sectionsIn(b)) {
     const ids = (list) => list.filter((q) => q.section === section).map((q) => q.questionId)
-    const wasAll = ids(a)
-    const isAll = ids(b)
-    const shared = movedItems(wasAll.filter((id) => now.has(id)), isAll.filter((id) => old.has(id)))
+    const [wasAll, isAll] = inUse.map(ids)
+    const shared = movedItems(wasAll.filter((id) => isAll.includes(id)), isAll.filter((id) => wasAll.includes(id)))
     shared.forEach((id) => moved.push({ ...brief(now.get(id)), from: wasAll.indexOf(id) + 1, to: isAll.indexOf(id) + 1 }))
   }
   const wasSections = sectionsIn(a)
   const isSections = sectionsIn(b)
   const titleOf = (list, section) => (list.find((q) => q.section === section) || {}).sectionTitle || section
+  const [wasUsed, isUsed] = inUse.map(sectionsIn)
   const both = isSections.filter((s) => wasSections.includes(s))
   const sections = {
     added: isSections.filter((s) => !wasSections.includes(s)).map((s) => ({ section: s, title: titleOf(b, s) })),
-    moved: movedItems(wasSections.filter((s) => isSections.includes(s)), both)
-      .map((s) => ({ section: s, title: titleOf(b, s), from: wasSections.indexOf(s) + 1, to: isSections.indexOf(s) + 1 })),
+    moved: movedItems(wasUsed.filter((s) => isUsed.includes(s)), isUsed.filter((s) => wasUsed.includes(s)))
+      .map((s) => ({ section: s, title: titleOf(b, s), from: wasUsed.indexOf(s) + 1, to: isUsed.indexOf(s) + 1 })),
     renamed: both.filter((s) => kept.some((q) => q.section === s && (q.sectionTitle || '') !== (old.get(q.questionId).sectionTitle || '')))
       .map((s) => ({ section: s, before: titleOf(a, s), after: titleOf(b, s) }))
   }

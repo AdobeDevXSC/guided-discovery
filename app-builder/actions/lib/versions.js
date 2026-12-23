@@ -110,6 +110,7 @@ function summaryOf (r, shared) {
     publishedBy: r.publishedBy || ''
   }
   if (r.revision) own.revision = r.revision
+  if (r.baseSharedHash) own.baseSharedHash = r.baseSharedHash
   if (r.restoredFrom) own.restoredFrom = r.restoredFrom
   if (r.status === 'failed') own.error = r.error || ''
   return own
@@ -609,6 +610,14 @@ function createStore (client, options = {}) {
     })
   }
 
+  // The hash of the shared content that is used while nothing of its own is live; null when there is none.
+  async function sharedHashOf (item, live) {
+    const used = live.content === null ? await item.adapter.fallback(client, item.assessment) : null
+    return used && used.from === 'shared' ? hashOf(used.content) : null
+  }
+
+  const sharedConflict = (item, hash) => new ContentError('conflict', `The shared ${item.kind} changed after this draft was made from it. Look at what changed, then decide whether to go on.`, { reason: 'shared_changed', sharedHash: hash })
+
   // The published content a draft started from; undefined if it can't be found.
   async function baseOf (item, draft) {
     const record = await readOne(col, { _id: `v:${item.id}:${draft.baseVersion}` })
@@ -753,9 +762,10 @@ function createStore (client, options = {}) {
    * What an item looks like now. Reads only.
    * { assessment (null when shared), kind, shared,
    *   live: { version, hash, none, content, editor, updatedAt, changedOutside, fallback: { from: 'shared'|'built-in', content } | null },
-   *   draft: { ...record, content, revision, conflict } | null,
+   *   draft: { ...record, content, revision, conflict, sharedChanged? } | null,
    *   publishing: { version, startedAt, editor } | null }
    * live.version is null until the content is in the history (before first use, or after a change made elsewhere).
+   * draft.sharedChanged: true when the draft was made from the shared content, which is still used and changed since.
    */
   async function getState (assessment, kind) {
     const item = itemOf(assessment, kind)
@@ -765,6 +775,8 @@ function createStore (client, options = {}) {
     const draft = stored && !await wasPublished(item, stored) ? stored : null
     const saved = lastSaved(item, live)
     const known = Boolean(latest && latest.hash === live.hash)
+    const fallback = live.content === null ? await item.adapter.fallback(client, item.assessment) : null
+    const outdated = Boolean(draft && draft.baseSharedHash && fallback && fallback.from === 'shared' && hashOf(fallback.content) !== draft.baseSharedHash)
     return {
       assessment: item.shared ? null : item.assessment,
       kind,
@@ -777,9 +789,9 @@ function createStore (client, options = {}) {
         editor: saved.editor,
         updatedAt: saved.at,
         changedOutside: Boolean(latest && !known && !open),
-        fallback: live.content === null ? await item.adapter.fallback(client, item.assessment) : null
+        fallback
       },
-      draft: draft ? { ...withContent(draft, item.shared), conflict: draft.baseHash !== live.hash } : null,
+      draft: draft ? { ...withContent(draft, item.shared), conflict: draft.baseHash !== live.hash, ...(outdated ? { sharedChanged: true } : {}) } : null,
       publishing: open ? { version: open.version, startedAt: open.createdAt, editor: open.editor } : null
     }
   }
@@ -810,6 +822,7 @@ function createStore (client, options = {}) {
         const fallback = await item.adapter.fallback(client, item.assessment)
         start = fallback ? fallback.content : null
       }
+      const sharedHash = await sharedHashOf(item, live)
       const at = iso()
       const doc = {
         _id: `draft:${item.id}`,
@@ -822,6 +835,7 @@ function createStore (client, options = {}) {
         hash: hashOf(start),
         baseVersion: latest.version,
         baseHash: live.hash,
+        ...(sharedHash ? { baseSharedHash: sharedHash } : {}),
         editor: editorOf(editor),
         note: text,
         createdAt: at,
@@ -836,7 +850,8 @@ function createStore (client, options = {}) {
    * Saves the draft's whole content. `versionId` and `revision` are those of the draft the changes were made
    * on; if someone saved since, or it is another draft by now, this is a conflict and their draft stays.
    * `rebase: { version, hash }` moves the draft on top of the live content the caller has seen (from the conflict's
-   * liveVersion and liveHash). Returns { draft, warnings }. Continue from the returned draft: a new question or
+   * liveVersion and liveHash), and of the shared content it was made from; with `rebase.sharedHash`, only if that is
+   * still the shared content. Returns { draft, warnings }. Continue from the returned draft: a new question or
    * option whose key was used before has got another one ('new-key' warning).
    */
   async function saveDraft (assessment, kind, content, { versionId, revision, editor, note, rebase } = {}) {
@@ -853,9 +868,11 @@ function createStore (client, options = {}) {
       const fields = {}
       if (rebase) {
         if (!sawLive(rebase, ctx)) throw liveConflict(item, ctx, draft.baseVersion, base, `The live ${item.adapter.label} changed again since you looked. Look at the changes, then confirm once more.`)
+        const sharedHash = await sharedHashOf(item, live)
+        if (rebase.sharedHash !== undefined && rebase.sharedHash !== sharedHash) throw sharedConflict(item, sharedHash)
         ref = live.content
         ;({ content: next, warnings } = await carry(ctx, content, base))
-        Object.assign(fields, { baseVersion: latest.version, baseHash: live.hash })
+        Object.assign(fields, { baseVersion: latest.version, baseHash: live.hash, ...(sharedHash || draft.baseSharedHash ? { baseSharedHash: sharedHash } : {}) })
       }
       const kept = await reserve(ctx, checked(item, next, { ref, live }), { draft })
       const clean = kept.content
@@ -932,9 +949,10 @@ function createStore (client, options = {}) {
   /**
    * Makes the draft with this `versionId` and `revision` live. Refused when the live content changed since the draft
    * began, unless `overwrite: { version, hash }` names the live content the caller has seen; for questions, what the
-   * draft doesn't know about is kept as it is. Returns { version, diff, warnings, recovered? }.
+   * draft doesn't know about is kept as it is. `seenShared`, the hash of the shared content the caller has seen, refuses
+   * when nothing of its own is live and the shared content is no longer that. Returns { version, diff, warnings, recovered? }.
    */
-  async function publish (assessment, kind, { versionId, revision, editor, note, overwrite } = {}) {
+  async function publish (assessment, kind, { versionId, revision, editor, note, overwrite, seenShared } = {}) {
     needRevision(versionId, revision)
     const text = noteOf(note)
     return change(assessment, kind, async (ctx) => {
@@ -953,6 +971,10 @@ function createStore (client, options = {}) {
         if (!overwrite) throw liveConflict(item, ctx, draft.baseVersion, base, `The live ${item.adapter.label} changed after this draft was started. Look at what changed, then decide whether to publish over it.`)
         if (!sawLive(overwrite, ctx)) throw liveConflict(item, ctx, draft.baseVersion, base, `The live ${item.adapter.label} changed again since you looked. Look at the changes, then confirm once more.`)
         ;({ content, warnings } = await carry(ctx, content, base))
+      }
+      if (seenShared) {
+        const sharedHash = await sharedHashOf(item, live)
+        if (sharedHash && sharedHash !== seenShared) throw sharedConflict(item, sharedHash)
       }
       const kept = await reserve(ctx, checked(item, content, { ref: live.content, live }), { draft })
       content = kept.content
@@ -1011,7 +1033,7 @@ function createStore (client, options = {}) {
         }
         next = made && made.content
         // warnings about scoring are added again by makeLive
-        warnings = ((made && made.warnings) || []).filter((w) => !item.adapter.warnings || ['not-copied', 'settings-not-copied', 'no-change'].includes(w.code))
+        warnings = ((made && made.warnings) || []).filter((w) => !item.adapter.warnings || ['not-copied', 'settings-not-copied', 'condition-not-copied', 'no-change'].includes(w.code))
       }
       const kept = await reserve(ctx, checked(item, next, { ref: live.content, live }), { keepKeys })
       const clean = kept.content

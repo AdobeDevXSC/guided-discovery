@@ -551,7 +551,14 @@ function copyFrom (content, source, { questionIds, section, sectionTitle, assess
     next = res.content
     copied.push({ from: q.questionId, to: res.questionId })
     const plain = (o) => Object.keys(o).every((f) => f === 'id' || f === 'label')
-    const extras = Object.keys(q).filter((f) => !EDITABLE.includes(f) && !FIXED.includes(f))
+    const extras = Object.keys(q).filter((f) => !EDITABLE.includes(f) && !FIXED.includes(f) && f !== 'condition' && f !== 'itemsFrom')
+    const only = [
+      q.condition && `It was asked only for "${q.condition}"; the copy is asked of everyone.`,
+      q.itemsFrom && 'It was asked about each answer to another question; the copy is asked once.'
+    ].filter(Boolean)
+    if (only.length) {
+      warnings.push({ code: 'condition-not-copied', question: res.questionId, message: `${name(q)}: ${only.join(' ')}${q.help ? ' Check that its help text still fits.' : ''}` })
+    }
     if (extras.length || !(q.options || []).every(plain)) {
       warnings.push({ code: 'settings-not-copied', question: res.questionId, message: `${name(q)} was copied without its special settings (such as scoring links and layout).` })
     }

@@ -3,6 +3,7 @@ const bank = require('../actions/lib/versions-questions')
 const questions = require('../actions/lib/questions')
 const guide = require('../actions/lib/guide')
 const { validateStructured } = require('../actions/guided-discovery/schema')
+const diffs = require('../actions/lib/versions-diff')
 const { diffText } = require('../actions/lib/versions-diff')
 const { fakeDb, question, seedBank, copy, SG } = require('./fixtures/versions-db')
 const FIXTURE = require('./fixtures/self-guided-questions.json')
@@ -541,6 +542,14 @@ describe('editing helpers', () => {
     expect(swapped.questions[0].questionId).toBe('q3')
     expect(ids(swapped, 'one')).toEqual(['q1', 'q2', 'third'])
     expect(bank.reorder(content, { questionId: 'q1', position: 0 }).errors).toHaveProperty('position')
+  })
+
+  test('places in a comparison count the questions in use', () => {
+    const list = ['a', 'b', 'c', 'd'].map((id, i) => question(id, 'one', 0, i))
+    list[0].retired = true
+    const before = { questions: list.map(bank.cleanQuestion) }
+    const { content } = bank.reorder(before, { questionId: 'd', position: 1 })
+    expect(diffs.diffQuestions(before, content).moved).toEqual([expect.objectContaining({ question: 'd', from: 3, to: 1 })])
   })
 
   test('copying makes new keys on a clash and reports custom layouts', () => {

@@ -9,6 +9,7 @@
 //   {{add @index 1}}                   helper: numbers from 1
 //   {{#if (eq status "proposed")}}    helper: compare a field with a word (case-insensitive)
 //   {{!-- field status: "existing" or "proposed" --}}   a hint shown to Claude for that field (not in the output)
+const vm = require('vm')
 const Handlebars = require('handlebars/dist/cjs/handlebars').create()
 
 Handlebars.registerHelper('add', (a, b) => Number(a) + Number(b))
@@ -16,9 +17,82 @@ Handlebars.registerHelper('add', (a, b) => Number(a) + Number(b))
 Handlebars.registerHelper('eq', (a, b) => typeof b === 'string' && String(a == null ? '' : a).trim().toLowerCase() === b.toLowerCase())
 
 const MAX_TEMPLATE = 400000
+const MAX_DEPTH = 10 // blocks inside blocks; each {{#each}} multiplies the work of the ones in it
+const MAX_OUTPUT = 10000000 // characters
+const FILL_MS = 10000
+
+// Names that lead to the object every other object is based on: never a field.
+const UNSAFE = new Set(['__proto__', 'prototype', 'constructor'])
+const isUnsafe = (parts) => parts.some((p) => UNSAFE.has(p))
+const isObject = (v) => typeof v === 'object' && v !== null
+const HINT_COMMENT = /^\s*field\s+([\w.]+)\s*:\s*([\s\S]+?)\s*$/
+
+// Runs fn, which can't be stopped from the outside while it loops, and throws `message` when it takes longer than ms.
+// (vm is built into Node, so unlike a worker's file it is still there when the action is bundled.)
+function within (ms, message, fn) {
+  try {
+    return vm.runInNewContext('fn()', { fn }, { timeout: ms })
+  } catch (e) {
+    if (e && e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new Error(message)
+    throw e
+  }
+}
+
+// What the blocks of the template being filled have produced so far (filling is synchronous, so there is only ever one).
+let produced = 0
+const counted = (fn) => typeof fn !== 'function' ? fn : (...args) => {
+  const out = fn(...args)
+  produced += String(out).length
+  if (produced > MAX_OUTPUT) throw new Error('the filled template is too large')
+  return out
+}
+for (const name of ['each', 'with', 'if', 'unless', 'blockHelperMissing']) {
+  const helper = Handlebars.helpers[name]
+  Handlebars.registerHelper(name, function (...args) {
+    const options = args.pop()
+    return helper.call(this, ...args, { ...options, fn: counted(options.fn), inverse: counted(options.inverse) })
+  })
+}
+
+const RULES = /^(blocks can be at most|the names __proto__)/
+// Refuses unsafe names and too much nesting anywhere in the parsed template.
+function checkTree (ast) {
+  const paths = (node, depth) => {
+    if (!node) return
+    if (depth > MAX_DEPTH) throw new Error(`blocks can be at most ${MAX_DEPTH} levels deep`)
+    if (node.type === 'PathExpression' && isUnsafe(node.parts)) throw new Error('the names __proto__, prototype and constructor cannot be used')
+    if (node.type === 'SubExpression') expression(node, depth + 1)
+  }
+  const expression = (node, depth) => {
+    paths(node.path, depth)
+    for (const param of node.params || []) paths(param, depth)
+    for (const pair of (node.hash && node.hash.pairs) || []) paths(pair.value, depth)
+  }
+  const walk = (program, depth) => {
+    if (!program) return
+    if (depth > MAX_DEPTH) throw new Error(`blocks can be at most ${MAX_DEPTH} levels deep`)
+    for (const st of program.body) {
+      if (st.type === 'CommentStatement') {
+        const hint = String(st.value).match(HINT_COMMENT)
+        if (hint && isUnsafe(hint[1].split('.'))) throw new Error('the names __proto__, prototype and constructor cannot be used')
+      } else if (st.type === 'MustacheStatement' || st.type === 'BlockStatement') {
+        expression(st, 0)
+        walk(st.program, depth + 1)
+        // {{else if}} is written as a chain, not as nesting
+        walk(st.inverse, st.inverse && st.inverse.chained ? depth : depth + 1)
+      }
+    }
+  }
+  walk(ast, 0)
+}
 
 /** Throws an Error with a short message when the template cannot be used. */
 function check (text) {
+  return parse(text, true)
+}
+
+// strict: the rules for a template being saved. One saved before a rule existed is still read, without what is unsafe in it.
+function parse (text, strict) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('required')
   if (text.length > MAX_TEMPLATE) throw new Error(`at most ${MAX_TEMPLATE.toLocaleString('en-US')} characters`)
   if (/\{\{\{|\{\{&/.test(text)) throw new Error('raw output ({{{ }} or {{& }}) is not allowed; use {{field}}')
@@ -26,8 +100,11 @@ function check (text) {
   let ast
   try {
     ast = Handlebars.parse(text)
-    Handlebars.precompile(text)
+    if (strict) checkTree(ast)
+    within(FILL_MS, 'it has too many blocks', () => Handlebars.precompile(text))
   } catch (e) {
+    if (RULES.test(e.message)) throw e
+    if (e instanceof RangeError) throw new Error(`blocks can be at most ${MAX_DEPTH} levels deep`)
     throw new Error(`template error: ${String(e.message).split('\n')[0].slice(0, 200)}`)
   }
   return ast
@@ -38,38 +115,46 @@ const HINT = (path) => `<${path[path.length - 1]}>`
 function setPath (obj, parts) {
   let cur = obj
   parts.forEach((p, i) => {
-    if (i === parts.length - 1) { if (!(p in cur)) cur[p] = HINT(parts); return }
-    if (typeof cur[p] !== 'object' || cur[p] === null) cur[p] = {}
-    cur = cur[p]
+    if (i === parts.length - 1) { if (!Object.hasOwn(cur, p)) cur[p] = HINT(parts); return }
+    cur = inside(cur, p)
   })
+}
+
+// The object in obj under its own name `p`, made when there is none.
+function inside (obj, p) {
+  if (!Object.hasOwn(obj, p) || !isObject(obj[p])) obj[p] = {}
+  return obj[p]
 }
 
 /** The JSON shape Claude is asked for: the fields the template uses, minus computed.* */
 function skeleton (text, notes = []) {
-  const ast = check(text)
+  const ast = parse(text, false)
   const root = {}
   const hints = []
   const addPath = (obj, p) => {
     if (p && p.type === 'SubExpression') { (p.params || []).forEach((q) => addPath(obj, q)); return }
     if (!p || p.type !== 'PathExpression' || p.data || p.depth > 0 || p.original === 'this') return
-    if (p.parts[0] === 'computed') return
+    if (p.parts[0] === 'computed' || isUnsafe(p.parts)) return
     setPath(obj, p.parts)
   }
   const walk = (program, obj) => {
     if (!program) return
     for (const st of program.body) {
       if (st.type === 'CommentStatement') {
-        const m = String(st.value).match(/^\s*field\s+([\w.]+)\s*:\s*([\s\S]+?)\s*$/)
-        if (m) hints.push({ obj, parts: m[1].split('.'), text: m[2].replace(/\s+/g, ' ') })
+        const m = String(st.value).match(HINT_COMMENT)
+        if (m && !isUnsafe(m[1].split('.'))) hints.push({ obj, parts: m[1].split('.'), text: m[2].replace(/\s+/g, ' ') })
       } else if (st.type === 'MustacheStatement') {
         if (!st.params.length && !(st.hash && st.hash.pairs && st.hash.pairs.length)) addPath(obj, st.path) // with params, the path is a helper name
         st.params.forEach((p) => addPath(obj, p))
       } else if (st.type === 'BlockStatement') {
         const name = st.path.original
         const param = st.params[0]
-        if (name === 'each' && param && param.type === 'PathExpression' && !param.data && param.depth === 0 && param.parts[0] !== 'computed') {
+        if (param && param.type === 'PathExpression' && isUnsafe(param.parts)) {
+          if (name !== 'each' && name !== 'with') walk(st.program, obj)
+          walk(st.inverse, obj)
+        } else if (name === 'each' && param && param.type === 'PathExpression' && !param.data && param.depth === 0 && param.parts[0] !== 'computed') {
           let owner = obj
-          param.parts.slice(0, -1).forEach((p) => { if (typeof owner[p] !== 'object' || owner[p] === null) owner[p] = {}; owner = owner[p] })
+          param.parts.slice(0, -1).forEach((p) => { owner = inside(owner, p) })
           const last = param.parts[param.parts.length - 1]
           const item = {}
           walk(st.program, item)
@@ -78,7 +163,7 @@ function skeleton (text, notes = []) {
         } else if (name === 'with' && param && param.type === 'PathExpression' && param.parts[0] !== 'computed') {
           setPath(obj, param.parts)
           let inner = obj
-          param.parts.forEach((p) => { if (typeof inner[p] !== 'object' || inner[p] === null) inner[p] = {}; inner = inner[p] })
+          param.parts.forEach((p) => { inner = inside(inner, p) })
           walk(st.program, inner)
         } else {
           addPath(obj, param)
@@ -95,7 +180,8 @@ function skeleton (text, notes = []) {
     let applied = false
     h.parts.forEach((p, i) => {
       if (Array.isArray(cur)) cur = cur[0] // inside a list: the hint is for its items
-      if (!cur || typeof cur !== 'object') return
+      if (!isObject(cur)) return
+      if (!Object.hasOwn(cur, p)) { cur = undefined; return }
       if (i === h.parts.length - 1) {
         if (typeof cur[p] === 'string') { cur[p] = h.text; applied = true } else if (Array.isArray(cur[p]) && typeof cur[p][0] === 'string') { cur[p] = [h.text]; applied = true }
       } else cur = cur[p]
@@ -106,11 +192,15 @@ function skeleton (text, notes = []) {
   return root
 }
 
-/** Fills the template: Claude's fields plus the computed facts (which cannot be overridden). */
-function render (text, data, computed) {
-  check(text)
+/**
+ * Fills the template: Claude's fields plus the computed facts (which cannot be overridden). Throws when that takes longer
+ * than `timeout` milliseconds or the result gets far larger than any document.
+ */
+function render (text, data, computed, { timeout = FILL_MS } = {}) {
+  parse(text, false)
   const context = Object.assign({}, data && typeof data === 'object' ? data : {}, { computed: computed || {} })
-  return Handlebars.compile(text, { strict: false })(context)
+  produced = 0
+  return within(timeout, 'the template takes too long to fill', () => Handlebars.compile(text, { strict: false })(context))
 }
 
 /** Claude's reply as an object: plain JSON, or JSON inside a code fence or after a sentence. */

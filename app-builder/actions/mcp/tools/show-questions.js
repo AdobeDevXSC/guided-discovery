@@ -63,7 +63,7 @@ function questionText (q, number) {
   const options = q.options || []
   const choices = q.choices || []
   return [
-    `${number}. ${indent(q.title || '', '   ')}`,
+    `${number ? `${number}.` : '-'} ${indent(q.title || '', '   ')}`,
     `   Key: ${q.questionId}`,
     ...(q.retired === true ? ['   RETIRED: no longer asked. Kept so that saved answers stay readable.'] : []),
     `   Help text: ${q.help ? indent(q.help, '   ') : 'none'}`,
@@ -101,6 +101,14 @@ function pagesOf (sections) {
 
 const known = (items) => items.map((s) => `${s.key} (${s.title})`).join(', ')
 
+// Places count the questions in use, as moving them does, so a retired one has none.
+function numbered (docs) {
+  return sectionsOf(docs).map((s) => {
+    let place = 0
+    return { ...s, questions: s.questions.map((q) => ({ ...q, position: q.retired === true ? undefined : (place += 1) })) }
+  })
+}
+
 module.exports = {
   name: 'show_questions',
   title: 'Show the questions of an assessment',
@@ -120,20 +128,19 @@ module.exports = {
   async handler ({ client, args }) {
     const docs = await loadQuestions(client, args.assessment)
     if (!docs.length) return `${nameOf(args.assessment)} has no questions yet.`
-    const all = sectionsOf(docs)
-    for (const s of all) s.questions = s.questions.map((q, i) => ({ ...q, position: i + 1 }))
+    const all = numbered(docs)
 
     let sections = all
     if (args.section) {
       sections = all.filter((s) => s.key === args.section)
-      if (!sections.length) return errorResult(`There is no section "${inline(args.section)}" in ${args.assessment}. The sections are: ${known(all)}.`)
+      if (!sections.length) return errorResult(`There is no section "${inline(args.section)}" in ${args.assessment}. The sections are:\n${block('sections', known(all))}`)
     }
     if (args.question) {
       const from = sections
       sections = from.map((s) => ({ ...s, questions: s.questions.filter((q) => q.questionId === args.question) })).filter((s) => s.questions.length)
       if (!sections.length) {
         const keys = from.flatMap((s) => s.questions.map((q) => q.questionId))
-        return errorResult(`There is no question "${inline(args.question)}" in ${args.section ? `section ${args.section} of ` : ''}${args.assessment}. The question keys are: ${keys.join(', ')}.`)
+        return errorResult(`There is no question "${inline(args.question)}" in ${args.section ? `section ${args.section} of ` : ''}${args.assessment}. The question keys are:\n${block('keys', keys.join(', '))}`)
       }
     }
 
@@ -148,3 +155,6 @@ module.exports = {
     )
   }
 }
+
+/** Questions in page order as pages of text, for the tools that show a draft or an older version. */
+module.exports.questionPages = (docs) => pagesOf(numbered(docs))

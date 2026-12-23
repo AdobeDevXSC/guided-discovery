@@ -43,3 +43,7 @@ The AI service's API key is never read or stored here.
 - A caller confirms having seen the live content with its `version` and `hash`. After a change outside the store `version` is null until the next change records it, and the hash alone counts.
 - The prompt followed is the one in use: the first by name. When another one becomes first, that is recorded as an outside change.
 - `scripts/copy-settings.js` and seeding write the live content directly. The next change records that as an outside change, and an open draft is then in conflict.
+
+## Copies of a shared skill or template
+
+A draft of an assessment's own copy that was started from the shared skill or template stores `baseSharedHash`. `getState` sets `draft.sharedChanged` when the shared one is different now. `publish` takes `seenShared` and refuses with `shared_changed` when it doesn't match; without `seenShared` nothing is checked. `rebase` in `saveDraft` accepts `sharedHash`.

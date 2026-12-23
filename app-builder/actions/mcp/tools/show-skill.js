@@ -29,17 +29,18 @@ module.exports = {
     if (args.file) {
       const file = files.find((f) => f.path === args.file)
       if (!file) {
-        return errorResult(`The skill has no file "${inline(args.file)}". ${files.length ? `Its files are: ${files.map((f) => f.path).join(', ')}.` : 'It has no resource files.'}`)
+        return errorResult(`The skill has no file "${inline(args.file)}". ${files.length ? `Its files are:\n${block('files', files.map((f) => f.path).join('\n'))}` : 'It has no resource files.'}`)
       }
       text = file.text
     }
     const page = pick(splitText(text), args.page)
     if (page.problem) return errorResult(page.problem)
     return paragraphs(
-      `${args.file ? `File ${args.file} of the skill` : 'Skill'} for ${nameOf(args.assessment)}: ${sizeOf(text)}. ${page.label}`.trim(),
-      [`Skill name: ${inline(doc.name) || 'none'}.`, changedLine(doc), shared ? sharedNote('skill') : 'This skill belongs to this assessment only.'].filter(Boolean).join('\n'),
+      `${args.file ? 'A resource file of the skill' : 'Skill'} for ${nameOf(args.assessment)}: ${sizeOf(text)}. ${page.label}`.trim(),
+      block('names', [`Skill name: ${inline(doc.name) || 'none'}`, args.file && `File: ${args.file}`].filter(Boolean).join('\n')),
+      [changedLine(doc), shared ? sharedNote('skill') : 'This skill belongs to this assessment only.'].filter(Boolean).join('\n'),
       !args.file && (files.length
-        ? `It has ${plural(files.length, 'resource file')}, sent to Claude with it:\n${files.map((f) => `- ${f.path}: ${sizeOf(f.text)}`).join('\n')}`
+        ? `It has ${plural(files.length, 'resource file')}, sent to Claude with it:\n${block('files', files.map((f) => `- ${f.path}: ${sizeOf(f.text)}`).join('\n'))}`
         : 'It has no resource files.'),
       block(args.file ? 'file' : 'skill', page.text),
       page.more

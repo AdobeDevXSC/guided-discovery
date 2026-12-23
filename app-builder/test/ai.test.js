@@ -160,6 +160,48 @@ describe('wrap-up template helpers and hints', () => {
   })
 })
 
+describe('wrap-up templates that try to do harm', () => {
+  const tpl = require('../actions/lib/template')
+  const nested = (n) => '{{#each @root.computed.capabilities}}'.repeat(n) + 'x' + '{{/each}}'.repeat(n)
+
+  test('names that reach into every object are refused, wherever they are written', () => {
+    for (const bad of ['{{__proto__.x}}', '{{[__proto__].x}}', '{{a.constructor}}', '{{add prototype.x 1}}', '{{#if (eq __proto__.x "a")}}{{/if}}', '{{#each __proto__.x}}{{y}}{{/each}}',
+      '{{#each a}}{{../__proto__.x}}{{else}}{{@root.constructor}}{{/each}}', '{{#with a.__proto__}}{{x}}{{/with}}', '{{!-- field __proto__.x: a hint --}}']) {
+      expect(() => tpl.check(`<p>{{headline}}</p>${bad}`)).toThrow(/__proto__, prototype and constructor/)
+    }
+    expect(() => tpl.check('<p>{{protocol}} {{constructors}}</p>')).not.toThrow()
+  })
+  test('a template saved before that rule changes nothing outside its own fields', () => {
+    try {
+      const T = '<p>{{headline}}</p>{{__proto__.leak}}{{constructor.leak}}{{#each __proto__.list}}{{leak}}{{/each}}{{#with __proto__}}{{leak}}{{/with}}{{!-- field __proto__.leak: "x" --}}{{toString}}'
+      expect(Object.keys(tpl.skeleton(T))).toEqual(['headline', 'toString'])
+      expect(tpl.outputInstructions(T)).toContain('"headline": "<headline>"')
+      expect(tpl.render(T, { headline: 'Hi', toString: '' }, {})).toBe('<p>Hi</p>')
+      expect({}.leak).toBeUndefined()
+      expect({}.list).toBeUndefined()
+      expect(Object.leak).toBeUndefined()
+    } finally {
+      delete Object.prototype.leak
+      delete Object.prototype.list
+      delete Object.leak
+    }
+  })
+  test('blocks nested too deeply are refused; a long chain of else is not nesting', () => {
+    expect(() => tpl.check(nested(18))).toThrow(/10 levels/)
+    expect(() => tpl.check('{{#if a}}'.repeat(5000) + '{{/if}}'.repeat(5000))).toThrow(/10 levels/)
+    expect(() => tpl.check(nested(10))).not.toThrow()
+    expect(() => tpl.check('{{#if a}}1' + '{{else if b}}2'.repeat(30) + '{{/if}}')).not.toThrow()
+  })
+  test('filling a template stops when it takes too long or grows too large', () => {
+    const computed = { capabilities: [1, 2, 3, 4, 5, 6, 7, 8] }
+    const start = Date.now()
+    expect(() => tpl.render(nested(18).replace('x', ''), {}, computed, { timeout: 200 })).toThrow('the template takes too long to fill')
+    expect(Date.now() - start).toBeLessThan(2000)
+    expect(() => tpl.render(nested(9).replace('x', 'x'.repeat(5000)), {}, computed)).toThrow('the filled template is too large')
+    expect(tpl.render(nested(2), {}, computed)).toBe('x'.repeat(64))
+  })
+})
+
 describe('wrap-up deck template', () => {
   const fs = require('fs')
   const tpl = require('../actions/lib/template')

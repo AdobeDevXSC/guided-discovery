@@ -1,21 +1,13 @@
-const features = require('../../lib/features')
 const settings = require('../../lib/settings')
 const { isScored } = require('../../lib/scoring-explain')
-const { hostOf } = require('../../../environments')
 const { ADMIN_ASSESSMENT_IDS, nameOf, isDraft, loadQuestions, sectionsOf, loadSetting, changed } = require('../content')
+const { pageLinks } = require('../rebuild')
 const { block, paragraphs, plural } = require('../text')
-
-// the pages of each assessment, as the landing page (scripts/build-pages.js) links to them
-const views = (page) => [['Practitioner view', `${page}?view=practitioner`], ['Executive view', `${page}?view=executive`]]
-const PAGES = {
-  'self-guided': () => [['Page', 'self-guided.html']],
-  'facilitator-led': () => views(features.enabled(features.ATTENDEES) ? 'facilitator-attendees.html' : 'facilitator.html'),
-  'aem-sites': () => views('aem-facilitator.html')
-}
 
 const used = ({ doc, shared }) => (doc ? (shared ? 'the shared one' : 'its own') : 'none')
 
 async function describe (client, assessment) {
+  const links = pageLinks(assessment)
   const docs = await loadQuestions(client, assessment)
   const asked = docs.filter((q) => q.retired !== true)
   const skill = await loadSetting(client, settings.SKILL_KEY, assessment)
@@ -33,7 +25,7 @@ async function describe (client, assessment) {
     `- Template: ${used(template)}`,
     `- Scored: ${isScored(assessment) ? 'yes' : 'no'}`,
     `- Last changed: ${last ? `${changed(last.doc)} (${last.what})` : 'not recorded'}`,
-    ...(PAGES[assessment] ? PAGES[assessment]().map(([label, page]) => `- ${label}: ${hostOf(process.env.__OW_NAMESPACE)}/${page}`) : ['- Page: none yet'])
+    ...(links.length ? links.map(([label, url]) => `- ${label}: ${url}`) : ['- Page: none yet'])
   ].join('\n')
 }
 

@@ -29,7 +29,7 @@ module.exports = {
     let text
     if (args.question) {
       const q = docs.find((d) => d.questionId === args.question)
-      if (!q) return errorResult(`There is no question "${inline(args.question)}" in ${args.assessment}. The question keys are: ${docs.map((d) => d.questionId).join(', ') || 'none yet'}.`)
+      if (!q) return errorResult(`There is no question "${inline(args.question)}" in ${args.assessment}. The question keys are:\n${block('keys', docs.map((d) => d.questionId).join(', ') || 'none yet')}`)
       const lines = scoring.questionLines(q)
       heading = lines.length
         ? `How this question counts in the scoring of ${nameOf(args.assessment)}. Answers that aren't mentioned don't affect the result.`
