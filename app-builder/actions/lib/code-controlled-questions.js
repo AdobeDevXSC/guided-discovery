@@ -6,49 +6,62 @@
 //       'layout'  custom layout: the wording follows the bank, the layout and what is said here about it do not
 //       'order'   the page orders or filters it by the person's profile or focus
 //       'rule'    the page uses the answer (by key): rewording is safe, but a changed meaning isn't noticed by it
-// `option` is left out when it is about the whole question.
-const S = 'self-guided'
+// `option` is left out when it is about the whole question. `reason` is shown to editors after the question's name, so it
+// is written for people who aren't developers and starts in lower case.
+const FIXED = 'fixed on the page and can\'t be changed here'
 const at = (path, kind, reason) => {
   const [section, question, option] = path.split('.')
-  return { assessment: S, section, question, ...(option ? { option } : {}), kind, reason }
+  return { section, question, ...(option ? { option } : {}), kind, reason }
 }
 
-const CODE_CONTROLLED = [
-  at('discovery.focus', 'layout', 'Focus cards: the card descriptions and the guided card\'s introduction are written in the page. The first question; its position can\'t change.'),
-  at('discovery.focus.analysis', 'text', 'The page calls this focus "Understand Your Customers" in the needs introduction and the banners of later sections.'),
-  at('discovery.focus.activation', 'text', 'The page calls this focus "Act on What You Know" in the needs introduction and the banners of later sections.'),
-  at('discovery.focus', 'rule', 'The chosen focus filters needs, tracked items, segments and roles, and orders later questions. An added focus shows everything.'),
-  at('discovery.needs', 'text', 'The help is replaced by an introduction that names the focus while the needs are filtered by it. Descriptions of the needs are written in the page.'),
-  at('discovery.needs', 'layout', 'Cards and a yes/no swipe flow, always right after the focus.'),
-  at('discovery.needs', 'order', 'Needs that match the focus come first; the others are optional.'),
-  at('discovery.needs', 'rule', 'Each built-in need suggests capabilities in the summary. An added need suggests none.'),
-  at('discovery.pain', 'order', 'Comes first among the open questions when the focus is analysis.'),
-  at('discovery.success', 'order', 'Comes first among the open questions when the focus is activation.'),
-  at('discovery.journey-dropoff', 'layout', 'Slider: the first four options are its stops, in the page\'s order, with captions written in the page. Added options become buttons below it.'),
-  at('discovery.detection-speed', 'layout', 'Slider: the options are its stops, in the page\'s order. Added options become buttons below it.'),
-  at('data-foundations.tracked', 'layout', 'Item list, filters and a swipe flow. Category, complexity and the Customer Journey Analytics mapping of each item are written in the page; an added item says it is to be mapped.'),
-  at('data-foundations.tracked', 'order', 'In the swipe flow, items in the categories usual for the industry come first, otherwise those matching the focus. The hint for the role is written in the page.'),
-  at('data-foundations.tracked.cross-device', 'rule', 'Suggests identity stitching in the summary.'),
-  at('data-foundations.tracked.attribution', 'rule', 'Suggests attribution in the summary.'),
-  at('data-foundations.tracked.anomaly', 'rule', 'Suggests experimentation in the summary.'),
-  at('data-foundations.quantity', 'layout', 'Asked on each tracked item\'s mapping card; the choices One, Multiple and Not sure are written in the page. Always after the tracked items, and gone when that question is retired.'),
-  at('segmentation.prioritized', 'text', 'The example of each segment is written in the page for the person\'s industry.'),
-  at('segmentation.prioritized', 'layout', 'Pattern cards, a drop zone and a swipe flow; descriptions and container logic are written in the page.'),
-  at('identity.identity-current', 'layout', 'A four-stage scale shared with the target question. On the shared cards the options use this question\'s wording. The order can\'t change; an added stage isn\'t part of the scale.'),
-  at('identity.identity-target', 'layout', 'A four-stage scale shared with the current-state question. The order can\'t change; an added stage isn\'t part of the scale.'),
-  at('identity.identity-target', 'text', 'The suggested target in the section\'s banner is written in the page for the focus.'),
-  at('identity.identity-target', 'rule', 'The target can\'t be an earlier stage than today: the page raises it.'),
-  at('governance.status', 'layout', 'Two zones and a swipe flow; the zone names (Gap for us, Already in place) and each control\'s description are written in the page.'),
-  at('governance.status', 'rule', 'Controls marked as a gap suggest data transformations in the summary.'),
-  at('roles.owners', 'layout', 'One card per role with an owner name and a follow-up mark; what changes for each role is written in the page.'),
-  at('roles.owners', 'order', 'In the guided flow, roles that match the focus come first.'),
-  at('strategy-adoption.strategy-blockers', 'order', 'The questions that match the focus come first in this section.'),
-  at('strategy-adoption.strategy-ai', 'layout', 'Slider: the first three options are its stops, in the page\'s order, with captions written in the page. Added options become buttons below it.'),
-  at('strategy-adoption.strategy-ai', 'order', 'The questions that match the focus come first in this section.'),
-  at('strategy-adoption.strategy-ai', 'rule', 'The answers "Actively exploring" and "Not yet, but interested" suggest AI capabilities in the summary.'),
-  at('strategy-adoption.ai-picks', 'layout', 'Cards that always come last in the section. Descriptions are written in the page.'),
+// The self-guided and the facilitator page are built from one master, so these hold for both.
+const SHARED = [
+  at('discovery.focus', 'layout', `the answers are shown as cards. The descriptions on the cards are ${FIXED}. It is always the first question.`),
+  at('discovery.focus.analysis', 'text', `later parts of the page call this focus "Understand Your Customers". That name is ${FIXED}.`),
+  at('discovery.focus.activation', 'text', `later parts of the page call this focus "Act on What You Know". That name is ${FIXED}.`),
+  at('discovery.focus', 'rule', 'the focus a person picks decides which needs, tracked items, segments and roles they see, and the order of later questions. Someone who picks a newly added focus sees everything.'),
+  at('discovery.needs', 'text', `while the page shows only the needs that match the focus, an introduction takes the place of the help text. That introduction and the descriptions of the needs are ${FIXED}.`),
+  at('discovery.needs', 'layout', `people go through the answers as cards and say yes or no to each. This layout, and its place right after the focus question, are ${FIXED}.`),
+  at('discovery.needs', 'order', 'needs that match the focus come first. The others are optional.'),
+  at('discovery.needs', 'rule', 'the original needs each suggest capabilities in the summary. A newly added need suggests none.'),
+  at('discovery.pain', 'order', 'it comes first among the open questions for people who picked the first focus, "Understand Your Customers".'),
+  at('discovery.success', 'order', 'it comes first among the open questions for people who picked the focus "Act on What You Know".'),
+  at('discovery.journey-dropoff', 'layout', `it is a slider made of the first four options. Their order and the captions are ${FIXED}. Added options appear as buttons below the slider.`),
+  at('discovery.detection-speed', 'layout', `it is a slider made of the original options. Their order is ${FIXED}. Added options appear as buttons below the slider.`),
+  at('data-foundations.tracked', 'layout', `the category, the complexity and the match in Customer Journey Analytics shown for each item are ${FIXED}. A newly added item says that its match still has to be worked out.`),
+  at('data-foundations.tracked', 'order', `when people go through the items one by one, those that fit their industry or focus come first. The hint for their role is ${FIXED}.`),
+  at('data-foundations.tracked.cross-device', 'rule', 'choosing it suggests identity stitching in the summary, whatever its wording is.'),
+  at('data-foundations.tracked.attribution', 'rule', 'choosing it suggests attribution in the summary, whatever its wording is.'),
+  at('data-foundations.tracked.anomaly', 'rule', 'choosing it suggests experimentation in the summary, whatever its wording is.'),
+  at('data-foundations.quantity', 'layout', `it is asked about each tracked item. The choices One, Multiple and Not sure are ${FIXED}. It always comes after the tracked items, and it disappears when that question is retired.`),
+  at('segmentation.prioritized', 'text', `the example shown with each segment depends on the person's industry and is ${FIXED}.`),
+  at('segmentation.prioritized', 'layout', `people sort the answers as cards. The descriptions and the explanations on the cards are ${FIXED}.`),
+  at('identity.identity-current', 'layout', `it is shown on one scale of four stages together with the question about the target, and that scale uses this question's wording. The order of the stages is ${FIXED}. A newly added stage is offered, but isn't a step on the scale.`),
+  at('identity.identity-target', 'layout', `it is shown on one scale of four stages together with the question about today. The order of the stages is ${FIXED}. A newly added stage is offered, but isn't a step on the scale.`),
+  at('identity.identity-target', 'text', `the target that the page suggests at the top of the section depends on the focus and is ${FIXED}.`),
+  at('identity.identity-target', 'rule', 'the target can\'t be an earlier stage than today. If someone picks an earlier one, the page moves it up.'),
+  at('governance.status', 'layout', `people sort the answers into two groups. The names of the groups (Gap for us, Already in place) and the description of each answer are ${FIXED}.`),
+  at('governance.status', 'rule', 'answers marked as a gap suggest data transformations in the summary.'),
+  at('roles.owners', 'layout', `each role is a card where people add a name and can ask for a follow-up. The text about what changes for the role, and the heading that says "five roles", are ${FIXED}.`),
+  at('roles.owners', 'order', 'in the guided version, roles that match the focus come first.'),
+  at('strategy-adoption.strategy-blockers', 'order', 'questions that match the focus come first in this section.'),
+  at('strategy-adoption.strategy-ai', 'layout', `it is a slider made of the first three options. Their order and the captions are ${FIXED}. Added options appear as buttons below the slider.`),
+  at('strategy-adoption.strategy-ai', 'order', 'questions that match the focus come first in this section.'),
+  at('strategy-adoption.strategy-ai', 'rule', 'the original answers "Actively exploring" and "Not yet, but interested" suggest AI capabilities in the summary, whatever their wording is.'),
+  at('strategy-adoption.ai-picks', 'layout', `the answers are cards that always come last in the section. Their descriptions are ${FIXED}.`),
   ...['graph-stitching', 'journey-mapping', 'attribution', 'content-analytics'].map((option) =>
-    at(`strategy-adoption.ai-picks.${option}`, 'layout', 'The page doesn\'t offer this option here; its wording is used where the summary names the capability.'))
+    at(`strategy-adoption.ai-picks.${option}`, 'layout', 'people can\'t choose this answer here. Its wording is used where the summary names the capability.'))
+]
+
+const NOT_EXECUTIVE = 'it is only asked in the practitioner view. The executive view doesn\'t have this section, so questions added to the section don\'t show there either.'
+const FACILITATOR = [
+  ...['data-foundations.tracked', 'data-foundations.quantity', 'segmentation.prioritized', 'identity.identity-current', 'identity.identity-target', 'governance.status']
+    .map((path) => at(path, 'layout', NOT_EXECUTIVE))
+]
+
+const CODE_CONTROLLED = [
+  ...SHARED.map((entry) => ({ assessment: 'self-guided', ...entry })),
+  ...[...SHARED, ...FACILITATOR].map((entry) => ({ assessment: 'facilitator-led', ...entry }))
 ]
 
 module.exports = { CODE_CONTROLLED }

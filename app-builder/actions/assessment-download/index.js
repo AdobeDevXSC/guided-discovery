@@ -1,7 +1,8 @@
 // GET assessment-download?form=...: a built page as a file that calls this environment's API. In orgs with the
-// question bank's pages switched on, it carries the questions of the moment (a snapshot).
+// question bank's pages switched on, it carries the questions of the moment (a snapshot), and
+// form=facilitator&view=executive gives a file that opens in the executive view.
 const features = require('../lib/features')
-const { pageOf, ownHost, loadPage } = require('../lib/assessment-pages')
+const { pageOf, pageParams, executiveByDefault, ownHost, loadPage } = require('../lib/assessment-pages')
 const { withLiveQuestions } = require('../lib/live-questions')
 
 const errorHeaders = { 'Content-Type': 'text/plain; charset=utf-8' }
@@ -28,14 +29,19 @@ async function main (params) {
 
   try {
     let html = await loadPage(host, download.file)
+    let name = download.name
     if (download.live && features.enabled(features.CONTENT_MCP)) {
-      html = (await withLiveQuestions(html, params, download.assessment)).html
+      html = (await withLiveQuestions(html, params, download.assessment, { skip: download.skip })).html
+      if (download.views && pageParams(params).view === 'executive') {
+        html = executiveByDefault(html)
+        name = name.replace('.html', '-executive.html')
+      }
     }
     return {
       statusCode: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${download.name}"`,
+        'Content-Disposition': `attachment; filename="${name}"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff'
       },

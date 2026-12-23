@@ -1,7 +1,8 @@
-// GET assessment-page?assessment=self-guided: the assessment page with the current questions of the bank.
+// GET assessment-page?assessment=<form>: the assessment page with the current questions of the bank, for example
+// ?assessment=self-guided or ?assessment=facilitator&view=executive (the page itself reads the view, so the HTML is the same).
 // A page that can't show them yet redirects to its static copy, so links to this action already work.
 const features = require('../lib/features')
-const { pageOf, ownHost, loadPage } = require('../lib/assessment-pages')
+const { pageOf, pageParams, ownHost, loadPage } = require('../lib/assessment-pages')
 const { withLiveQuestions } = require('../lib/live-questions')
 
 const textHeaders = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
@@ -11,10 +12,8 @@ const refuse = (statusCode, body) => ({ statusCode, headers: textHeaders, body }
 const CACHE = 'public, max-age=20'
 
 // Only the pages' own parameters: `params` also holds this action's credentials.
-const PAGE_PARAMS = ['view', 'mode', 'version', 'wrapupTest']
 function pageQuery (params) {
-  const query = new URLSearchParams()
-  for (const name of PAGE_PARAMS) if (typeof params[name] === 'string') query.set(name, params[name])
+  const query = new URLSearchParams(pageParams(params))
   return query.size ? `?${query}` : ''
 }
 
@@ -35,7 +34,7 @@ async function main (params) {
   }
 
   try {
-    const { html, live } = await withLiveQuestions(await loadPage(host, page.file), params, page.assessment)
+    const { html, live } = await withLiveQuestions(await loadPage(host, page.file), params, page.assessment, { skip: page.skip })
     return {
       statusCode: 200,
       headers: {

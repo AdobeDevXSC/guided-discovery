@@ -559,7 +559,6 @@ test('new questions in one new section aren\'t told that it exists', async () =>
 
 test('what the page decides itself is explained without technical words', async () => {
   const { CODE_CONTROLLED } = require('../actions/lib/code-controlled-questions')
-  const { plainReason } = require('../actions/mcp/page-reasons')
-  for (const { reason } of CODE_CONTROLLED) expect(plainReason(reason)).not.toMatch(/swipe|written in the page|container|drop zone|mapping card|built-in|\bflow\b|banner|zones|filters/i)
+  for (const { reason } of CODE_CONTROLLED) expect(reason).not.toMatch(/swipe|written in the page|container|drop zone|mapping card|built-in|\bflow\b|banner|zones|filters/i)
   expect(await ok('update_questions', { assessment: SG, changes: [{ question: 'focus', add_options: [{ label: 'New focus' }] }] })).toContain('can\'t be changed here')
 })

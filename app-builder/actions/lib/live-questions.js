@@ -10,8 +10,11 @@ const crypto = require('crypto')
 const { ID_RE, sectionsOf } = require('./questions')
 
 // The one place in a page where the data goes; build-pages.js makes sure it is there.
-const SLOT = '/*live-questions-data*/null/*end-live-questions-data*/'
-const MAX_BYTES = 1000 * 1000 // web actions can return 1 MB
+// The deploy reformats inline scripts, so what is served may have spaces in it.
+const SLOT = /\/\*\s*live-questions-data\s*\*\/\s*null\s*\/\*\s*end-live-questions-data\s*\*\//
+// Web actions can return 1 MB. The body is counted as JSON text, where quotes and line breaks take two bytes each.
+const MAX_BYTES = 1000 * 1000
+const READ_MS = 4000 // a person waits no longer than this for the questions; then the page's own are used
 
 const UNSAFE = { '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' }
 /** JSON that is safe inside an inline script: no text can close the script or break a line. */
@@ -33,9 +36,10 @@ const needed = (value, what) => {
 
 /**
  * The data to inject, from the sections of the bank (the Map `sectionsOf` returns, or a draft in the same shape).
+ * `skip`: a Set of keys, 'section.question' or 'section.question.option', that the page leaves out.
  * Throws when they can't be shown, so a page never shows half of a broken set.
  */
-function liveData (assessment, sections, { preview = false, now = new Date() } = {}) {
+function liveData (assessment, sections, { preview = false, skip = new Set(), now = new Date() } = {}) {
   const retired = []
   const out = []
   for (const { data } of sections.values()) {
@@ -43,6 +47,7 @@ function liveData (assessment, sections, { preview = false, now = new Date() } =
     const questions = []
     for (const q of data.questions) {
       const at = `${section}.${id(q.id, `a question of ${section}`)}`
+      if (skip.has(at)) continue
       if (q.retired === true) { retired.push(at); continue }
       questions.push({
         question: q.id,
@@ -50,7 +55,7 @@ function liveData (assessment, sections, { preview = false, now = new Date() } =
         help: text(q.help, `${at} help`),
         display: needed(q.display, `${at} display`),
         required: q.required === true,
-        options: (q.options || []).map((o) => ({ key: id(o.id, `an option of ${at}`), label: needed(o.label, `${at}.${o.id}`) }))
+        options: (q.options || []).filter((o) => !skip.has(`${at}.${o.id}`)).map((o) => ({ key: id(o.id, `an option of ${at}`), label: needed(o.label, `${at}.${o.id}`) }))
       })
     }
     out.push({ section, title: text(data.eyebrow, `${section} title`), questions })
@@ -64,8 +69,8 @@ function liveData (assessment, sections, { preview = false, now = new Date() } =
 function insertLive (html, data) {
   if (html.split(SLOT).length !== 2) throw new Error('the page has no place for live questions')
   const note = `<!-- assessment content: ${data.assessment}, version ${data.version}, ${data.date}${data.preview ? ', draft' : ''} -->`
-  const out = html.replace(SLOT, () => scriptJson(data)).replace(/^\s*<!doctype html>/i, (doctype) => `${doctype}\n${note}`)
-  if (Buffer.byteLength(out) > MAX_BYTES) throw new Error('the page with its questions is larger than a web action can return')
+  const out = html.replace(SLOT, () => scriptJson(data)).replace(/^\s*(<!doctype[^>]*>)?/i, (doctype) => `${doctype}\n${note}`)
+  if (Buffer.byteLength(JSON.stringify(out)) > MAX_BYTES) throw new Error('the page with its questions is larger than a web action can return')
   return out
 }
 
@@ -75,13 +80,20 @@ function publishedQuestions (params, assessment) {
   return withDb(params, (client) => sectionsOf(client, assessment))
 }
 
+/** `promise`, or an error after `ms`. The slower one is ignored, also when it fails later. */
+function within (ms, promise) {
+  let timer
+  const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms) })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 /**
  * { html, live }: the page with the current questions, or as it is (live: null) when they can't be read or shown.
  * The person still gets the assessment; the reason goes to the log.
  */
-async function withLiveQuestions (html, params, assessment, { questions = publishedQuestions, preview } = {}) {
+async function withLiveQuestions (html, params, assessment, { questions = publishedQuestions, preview, skip } = {}) {
   try {
-    const live = liveData(assessment, await questions(params, assessment), { preview })
+    const live = liveData(assessment, await within(READ_MS, questions(params, assessment)), { preview, skip })
     return { html: insertLive(html, live), live }
   } catch (error) {
     console.error(`Live questions unavailable for ${assessment}, using the page's built-in questions:`, error)

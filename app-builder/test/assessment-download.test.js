@@ -33,7 +33,7 @@ describe('assessment download action', () => {
 
     const result = await main({ form })
 
-    expect(global.fetch).toHaveBeenCalledWith(`https://${PROD}.adobeio-static.net/${file}`)
+    expect(global.fetch).toHaveBeenCalledWith(`https://${PROD}.adobeio-static.net/${file}`, expect.anything())
     expect(result.statusCode).toBe(200)
     expect(result.headers['Content-Disposition']).toBe(`attachment; filename="${name}"`)
     expect(result.body).toContain(`const API_HOST_OUTSIDE_APP_BUILDER='https://${PROD}.adobeio-static.net';`)
@@ -64,7 +64,7 @@ describe('assessment download action', () => {
       text: async () => `<script>const API_HOST_OUTSIDE_APP_BUILDER = 'https://stage.example';</script>`
     })
     const result = await main({ form: 'self-guided' })
-    expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/self-guided.html`)
+    expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/self-guided.html`, expect.anything())
     expect(result.body).toContain(`const API_HOST_OUTSIDE_APP_BUILDER='https://${ns}.adobeio-static.net';`)
   })
 
@@ -76,7 +76,7 @@ describe('assessment download action', () => {
     })
     const result = await main({ form: 'facilitator-attendees' })
     if (on) {
-      expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/facilitator-attendees.html`)
+      expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/facilitator-attendees.html`, expect.anything())
       expect(result.statusCode).toBe(200)
       expect(result.headers['Content-Disposition']).toBe('attachment; filename="aa-to-cja-facilitator-attendees.html"')
     } else {

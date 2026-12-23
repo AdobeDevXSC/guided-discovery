@@ -23,9 +23,9 @@
 //                                 "This assessment isn't available in this environment." and calls no API.
 //
 // The guided discovery master also gets the live questions code (web-src/live-questions.snippet.js), which shows the
-// question bank's wording when the assessment-page action or the download adds it. The self-guided page carries the
-// wording it was built with (LIVE_SEED) for that, and the build fails when a question or option of that seed has no
-// counterpart on the page. The facilitator page has the code without the wording, so there it does nothing yet.
+// question bank's wording when the assessment-page action or the download adds it. Both pages carry the wording they
+// were built with (LIVE_SEED) for that. The build fails when a question or option of that seed has no counterpart on
+// the page or the page has one that the seed lacks; it only notes different wording, as the bank's is shown then. The facilitator page was made from the same master, so it has the same questions under the same keys.
 //
 // Hosts come from environments.json: the API base line (API_HOST_OUTSIDE_APP_BUILDER) uses the primary org's host,
 // and a master carrying the line for any *.adobeio-static.net host is accepted and rewritten, so switching `primary`
@@ -75,6 +75,9 @@ const SYNC_END = '\n})();\n</script>\n</body>'
 const WRAP_START = '/* >>> app-builder wrap-up: managed by scripts/build-pages.js, do not edit here (source: web-src/wrapup-guide.snippet.js) */'
 const WRAP_END = '/* <<< app-builder wrap-up */'
 
+// a master saved on Windows
+const unixLines = (text) => text.replace(/\r\n/g, '\n')
+
 function applyWrapUp (html, snippet) {
   const block = `${WRAP_START}\n${snippet.trim()}\n${WRAP_END}`
   const a = html.indexOf(WRAP_START)
@@ -95,9 +98,10 @@ function applyLiveQuestions (html, seed, snippet = fs.readFileSync(LIVE_SNIPPET,
   if (snippet.split(SLOT).length !== 2) throw new Error('the live questions code has no single place for the data')
   let baseline = 'null'
   if (seed) {
-    checkPageQuestions(html, seed, snippet)
-    const { sections } = liveData('self-guided', new Map(Object.entries(seed).map(([id, value]) => [id, { data: value.data || value }])))
-    baseline = scriptJson({ sections })
+    html = unixLines(html)
+    const pageText = checkPageQuestions(html, seed, snippet)
+    const { sections } = liveData('', new Map(Object.entries(seed).map(([id, value]) => [id, { data: value.data || value }])))
+    baseline = scriptJson({ sections: withPageText(sections, pageText) })
   }
   const block = `${LIVE_START}\n${replaceOnce(snippet.trim(), BASELINE_SLOT, baseline)}\n${LIVE_END}\n`
   const a = html.indexOf(LIVE_START)
@@ -135,21 +139,48 @@ function pageLists (html) {
   return lists
 }
 
-// Every question and option of the seed must be on the page under its key, and everything the live questions code
-// changes must exist, so a changed master fails here instead of silently ignoring the question bank.
+const plainText = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&rsquo;|&#39;/g, "'").replace(/\s+/g, ' ').trim()
+
+// The page and the seed must have the same questions and options (an answer to one the bank lacks isn't saved, and one
+// the page lacks isn't shown), and everything the live questions code changes must exist. Otherwise the build stops.
+// Wording may differ: the bank's is shown then. Returns those differences: Map 'section.question[.option]' (or
+// '... help') -> the page's wording, '' where it isn't known. Section titles aren't compared: the page has some of its
+// own ("Connected Data" for Data Foundations) and keeps them until the bank's title is edited.
 function checkPageQuestions (html, seed, snippet) {
   const lists = pageLists(html)
   const missing = []
-  for (const value of Object.values(seed)) {
-    const { sectionId, questions } = value.data || value
+  const pageOnly = []
+  const tooMany = []
+  const differs = new Map()
+  const everything = plainText(html)
+  const sections = Object.values(seed).map((value) => value.data || value)
+  for (const { sectionId, questions } of sections) {
+    const prompts = (PAGE_PROMPTS[sectionId] || []).flatMap((name) => lists[name])
+    for (const p of prompts) if (!questions.some((q) => q.id === p.id)) pageOnly.push(`question ${sectionId}.${p.id} ("${plainText(p.q)}")`)
     for (const q of questions) {
       const at = `${sectionId}.${q.id}`
-      if (at === 'data-foundations.quantity') { if (!html.includes('function dfSetQuantity(')) missing.push(at); continue }
-      const prompt = (PAGE_PROMPTS[sectionId] || []).flatMap((name) => lists[name]).find((p) => p.id === q.id)
+      const prompt = prompts.find((p) => p.id === q.id)
       const list = PAGE_LISTS[at] && lists[PAGE_LISTS[at]]
-      if (!prompt && !list) { missing.push(at); continue }
-      for (const o of q.options || []) {
-        if (list ? !list.some((it) => it.id === o.id) : !prompt.options.some((v) => norm(v) === norm(o.label))) missing.push(`${at}.${o.id}`)
+      if (at === 'data-foundations.quantity') {
+        if (!html.includes('function dfSetQuantity(')) missing.push(at)
+      } else if (!prompt && !list) {
+        missing.push(at)
+        continue
+      }
+      if (prompt ? plainText(prompt.q) !== q.title : !everything.includes(q.title)) differs.set(at, prompt ? plainText(prompt.q) : '')
+      if (prompt ? (prompt.help || '') !== (q.help || '') : q.help && !everything.includes(q.help)) differs.set(`${at} help`, prompt ? prompt.help || '' : '')
+      const options = q.options || []
+      if (list) {
+        for (const o of options) {
+          const item = list.find((it) => it.id === o.id)
+          if (!item) missing.push(`${at}.${o.id}`)
+          else if (plainText(item.name) !== o.label) differs.set(`${at}.${o.id}`, plainText(item.name))
+        }
+        for (const it of list) if (!options.some((o) => o.id === it.id)) pageOnly.push(`option ${at}.${it.id} ("${plainText(it.name)}")`)
+      } else if (prompt) {
+        if (!prompt.single && (/-single$/.test(q.display) || q.display === 'slider')) tooMany.push(at)
+        for (const o of options) if (!prompt.options.some((v) => norm(v) === norm(o.label))) missing.push(`${at}.${o.id} ("${o.label}")`)
+        for (const v of prompt.options) if (!options.some((o) => norm(v) === norm(o.label))) pageOnly.push(`option "${plainText(v)}" of ${at}`)
       }
     }
   }
@@ -160,7 +191,46 @@ function checkPageQuestions (html, seed, snippet) {
   for (const id of new Set(ids)) if (!html.includes(`id="${id}"`) && !/-$/.test(id)) missing.push(`element #${id}`)
   const titles = snippet.match(/for\(const \[title,k\] of (\[\[.*?\]\])\)/)
   for (const [title] of vm.runInNewContext(titles[1])) if (!html.includes(`Mode("${title}"`) && !html.includes(`Mode('${title}'`)) missing.push(`guided title "${title}"`)
-  if (missing.length) throw new Error(`live questions: no match on the page for ${missing.join(', ')}`)
+  const constant = (name) => vm.runInNewContext(`(${snippet.match(new RegExp(`const ${name}=(\\{.*\\});`))[1]})`)
+  const inHtml = (label) => label.replace(/&(?!amp;)/g, '&amp;')
+  for (const title of ['What we heard', ...Object.values(constant('SUMMARY_BLOCKS'))]) if (!html.includes(`<div class="sum-block-title">${inHtml(title)}</div>`)) missing.push(`summary block "${title}"`)
+  for (const label of new Set(Object.values(constant('SUMMARY_ROWS')).flatMap((rows) => rows || []))) if (!html.includes(`sumRow('${label}',`)) missing.push(`summary row "${label}"`)
+  for (const label of Object.values(constant('SNAPSHOT_ROWS'))) if (!html.includes(`snapshot.push(['${label}',`)) missing.push(`one-pager row "${label}"`)
+
+  const problems = []
+  if (pageOnly.length) {
+    problems.push(`The page has questions or answers that the question bank doesn't have, so what people choose there would not be saved:
+  - ${pageOnly.join('\n  - ')}
+  Add them to the question bank and to ${path.relative(ROOT, LIVE_SEED)}, or take them off the page.
+  If only the wording of an answer changed, change it in the question bank instead: the page shows the bank's wording.`)
+  }
+  if (missing.length) {
+    problems.push(`no match on the page for:
+  - ${missing.join('\n  - ')}
+  Put them back on the page under the same id. To stop asking a question, retire it in the question bank.`)
+  }
+  if (tooMany.length) {
+    problems.push(`The page lets people choose several answers where the question bank allows one, so their answers would not be saved:
+  - ${tooMany.join('\n  - ')}
+  Put single:true back on the page.`)
+  }
+  if (problems.length) throw new Error(`live questions: ${problems.join('\n')}`)
+  if (differs.size) {
+    console.warn(`Note: the page's wording differs from the question bank for ${[...differs.keys()].join(', ')}. With live questions the page shows the bank's wording; to change it, edit the question bank.`)
+  }
+  return differs
+}
+
+// The sections with the page's wording where it differs, so the page sees the bank's wording as a change to show.
+function withPageText (sections, differs) {
+  const pick = (key, text) => (differs.has(key) ? differs.get(key) : text)
+  return sections.map((s) => ({
+    ...s,
+    questions: s.questions.map((q) => {
+      const at = `${s.section}.${q.question}`
+      return { ...q, text: pick(at, q.text), help: pick(`${at} help`, q.help), options: q.options.map((o) => ({ ...o, label: pick(`${at}.${o.key}`, o.label) })) }
+    })
+  }))
 }
 
 const liveSeed = () => JSON.parse(fs.readFileSync(LIVE_SEED, 'utf8'))
@@ -178,10 +248,12 @@ function withAppBuilderAdditions (html, snippet, config) {
 }
 
 function selfGuided (master, snippet, config = envs.CONFIG) {
+  master = unixLines(master)
   return { file: 'self-guided.html', html: applyLiveQuestions(withAppBuilderAdditions(master, snippet, config), liveSeed()) }
 }
 
 function facilitator (master, snippet, config = envs.CONFIG) {
+  master = unixLines(master)
   const file = 'facilitator.html'
   const edits = [
     [/<title>([^<]*)<\/title>/, (m, t) => `<title>${t} · Facilitator session</title>`],
@@ -219,7 +291,7 @@ const SOURCE='app-builder:/${file}';`],
     }
   }
   if (/assessment:'self-guided'|assessment=self-guided/.test(html)) throw new Error('a self-guided API call is left')
-  html = applyLiveQuestions(applyWrapUp(html, snippet), null)
+  html = applyLiveQuestions(applyWrapUp(html, snippet), liveSeed())
   return { file, html }
 }
 
@@ -466,8 +538,8 @@ function main () {
   const master = fs.readFileSync(masterPath, 'utf8')
   const snippet = fs.readFileSync(SNIPPET, 'utf8')
   const pages = build(master, snippet)
-  const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
-  const attendees = facilitatorAttendees(fs.readFileSync(ATTENDEES_MASTER, 'utf8'), snippet)
+  const aem = aemFacilitator(unixLines(fs.readFileSync(AEM_MASTER, 'utf8')), snippet)
+  const attendees = facilitatorAttendees(unixLines(fs.readFileSync(ATTENDEES_MASTER, 'utf8')), snippet)
   for (const { file, html } of [...pages, aem, attendees]) write(path.join(ROOT, 'web-src', file), html)
   // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
   if (masterPath === MASTER) write(MASTER, pages[0].html)

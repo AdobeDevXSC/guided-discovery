@@ -1,5 +1,7 @@
 application:
   web: web-src
+  hooks:
+    post-app-build: scripts/check-built-pages.js
   runtimeManifest:
     database:
       auto-provision: true

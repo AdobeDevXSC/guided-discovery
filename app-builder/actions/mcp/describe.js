@@ -2,7 +2,6 @@
 const { diffQuestions, diffSkill, diffPrompt, diffTemplate } = require('../lib/versions-diff')
 const { TYPE_LABELS } = require('../lib/question-csv')
 const { CODE_CONTROLLED } = require('../lib/code-controlled-questions')
-const { plainReason } = require('./page-reasons')
 const { inline, plural } = require('./text')
 
 const DIFFS = { questions: diffQuestions, skill: diffSkill, prompt: diffPrompt, template: diffTemplate }
@@ -166,7 +165,7 @@ function pageNotes (assessment, diff) {
   const notes = []
   const add = (q, wanted) => {
     for (const c of CODE_CONTROLLED) {
-      if (c.assessment === assessment && c.question === q.question && c.section === q.section && wanted(c)) notes.push(`About ${quote(q.title)}: ${plainReason(c.reason)}`)
+      if (c.assessment === assessment && c.question === q.question && c.section === q.section && wanted(c)) notes.push(`About ${quote(q.title)}: ${c.reason}`)
     }
   }
   for (const q of diff.changed) {
