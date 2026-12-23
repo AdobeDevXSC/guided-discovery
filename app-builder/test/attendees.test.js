@@ -173,3 +173,60 @@ describe('the workshop feedback questions (scripts/facilitator-feedback-question
     for (const id of budget) expect(at('roles', id)).toBeTruthy()
   })
 })
+
+describe('answers that depend on the CJA stage (facilitator-attendees page)', () => {
+  const vm = require('vm')
+  const page = require('fs').readFileSync(`${__dirname}/../pages-master/facilitator-attendees.html`, 'utf8')
+  const code = (from, to) => { const i = page.indexOf(from); return page.slice(i, page.indexOf(to, i)) }
+
+  // the page's own code, run on a small page state
+  const answersFor = (stage, state = {}) => {
+    const ctx = {
+      cjaStage: () => ({ stage }),
+      inventoryKeys: () => ['online', 'video'],
+      inventoryContext: { online: 'not-sure', app: 'yes', video: '' },
+      textAnswer: (id) => `text ${id}`,
+      DISC: { answers: { 'cja-estate': new Set(['Not sure']), 'cja-source-count': new Set(['3 to 5']) } },
+      DF_ITEMS: [{ id: 'a' }, { id: 'b' }],
+      DF: { selected: new Set(['a']) },
+      SEGMENT_PATTERNS: [{ id: 'p' }, { id: 'q' }],
+      ...state
+    }
+    vm.runInNewContext([
+      code('var DF_CJA_STATUS', 'var RM_POC'), code('var CJA_STAGE_ANSWERS', 'function cjaFirst'),
+      'Object.assign(DF_CJA_STATUS, items); Object.assign(SEG_POC, patterns); out = cjaConditionalAnswers()'
+    ].join('\n'), Object.assign(ctx, { items: state.items || {}, patterns: state.patterns || {} }))
+    return Object.fromEntries(ctx.out.map((a) => [`${a.section}.${a.question}`, [...a.values]]))
+  }
+  const filled = (o) => Object.keys(o).filter((k) => o[k].length).sort()
+
+  test('only the ones for the current stage have a value; the rest are sent empty, to clear them', () => {
+    expect(filled(answersFor('new'))).toEqual(['data-foundations.inventory-online'])
+    expect(filled(answersFor('champion'))).toEqual(['data-foundations.inventory-online', 'roles.sponsor-candidate'])
+    expect(filled(answersFor('live'))).toEqual(['data-foundations.inventory-online', 'discovery.cja-estate',
+      'identity.cja-source-count', 'roadmap.decommission-date'])
+    expect(filled(answersFor('evaluating'))).toEqual(['data-foundations.inventory-online', 'data-foundations.poc-dataview',
+      'discovery.poc-covered', 'identity.cja-source-count', 'identity.poc-identity', 'roles.poc-owner'])
+    expect(answersFor('new')['roles.poc-owner']).toEqual([])
+  })
+
+  test('an inventory question sends "Not sure", and nothing when it is unanswered or not asked', () => {
+    const a = answersFor('new')
+    expect(a['data-foundations.inventory-online']).toEqual(['not-sure'])
+    expect(a['data-foundations.inventory-video']).toEqual([])
+    expect(a['data-foundations.inventory-app']).toEqual([])
+  })
+
+  test('a proof of concept tick is not reported as live CJA, and older saved ticks still count', () => {
+    const state = { items: { a: 'evaluating:yes', b: 'evaluating:yes' }, patterns: { p: 'evaluating:yes', q: 'evaluating:no' } }
+    const items = 'data-foundations.items-already-in-cja'
+    const patterns = 'segmentation.segment-patterns-in-cja'
+    expect(answersFor('evaluating', state)[items]).toEqual(['a:in-proof-of-concept']) // b isn't tracked
+    expect(answersFor('evaluating', state)[patterns]).toEqual(['p:tested', 'q:not-tested'])
+    expect(answersFor('live', state)[items]).toEqual([])
+    expect(answersFor('live', state)[patterns]).toEqual([])
+    const old = answersFor('live', { items: { a: true }, patterns: { p: 'no' } })
+    expect(old[items]).toEqual(['a:in-cja'])
+    expect(old[patterns]).toEqual(['p:not-rebuilt'])
+  })
+})

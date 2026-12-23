@@ -2088,7 +2088,6 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
           <div class="progress-bar-track" style="margin-top:10px"><div class="progress-bar-fill" id="rm-progress-fill" style="width:0%"></div></div>
         </div>
       </div>
-      <div class="prompt-list" id="cja-extra-roadmap" style="margin-top:20px"></div>
       <div id="rm-phases" style="margin-top:24px"></div>
 
       <div class="section-complete">
@@ -4603,13 +4602,25 @@ const SEGMENT_COPY = {
      identity.poc-identity (text) governance.poc-environment
      roles.poc-owner (text)       roles.sponsor-candidate (text)
      roadmap.decommission-date (text)
+     data-foundations.inventory-online / -app / -video
+     data-foundations.items-already-in-cja (per item)
+     segmentation.segment-patterns-in-cja (per item)
    ================================================================ */
 var CJA_LIVE_OPTION = "Already live in production";
 var CJA_UI = { benefitsOpen:false, aiOpen:false, rmShowAll:false, cwShowAll:false };
 var CJA_LAST_SIG = '';
 var CJA_REFRESHING = false;
-var DF_CJA_STATUS = {};      // data item id -> true (already in the proof of concept / already in CJA)
-var SEG_POC = {};            // segment pattern id -> 'yes' | 'no'
+// Both hold "<stage>:yes|no", so an answer about the proof of concept is never read as one about live CJA.
+// Sessions saved before this held true / 'yes' / 'no', which count for the current stage.
+var DF_CJA_STATUS = {};      // data item id -> already in the proof of concept (evaluating) / already in CJA (live)
+var SEG_POC = {};            // segment pattern id -> tested in the proof of concept (evaluating) / rebuilt in CJA (live)
+function cjaItemAnswer(v, stage){
+  if(!v || (stage!=='evaluating' && stage!=='live')) return '';
+  const parts = v===true ? ['yes'] : String(v).split(':');
+  return parts.length===1 ? parts[0] : (parts[0]===stage ? parts[1] : '');
+}
+function cjaDfHas(id){ return cjaItemAnswer(DF_CJA_STATUS[id], cjaStage().stage)==='yes'; }
+function cjaSegAnswer(id){ return cjaItemAnswer(SEG_POC[id], cjaStage().stage); }
 var RM_POC = new Set();      // roadmap item keys the person says the proof of concept covered (never pre-checked)
 var CJA_FAC_ORIG = "Has anyone here already looked at Customer Journey Analytics, even informally?";
 var CJA_FAC_SWAPS = {
@@ -4618,9 +4629,9 @@ var CJA_FAC_SWAPS = {
   evaluating: "What was the proof of concept meant to prove, and has it?",
   live: "What is working, what is not, and what is blocking the next step?"
 };
-var CJA_ESTATE_PROMPT = { id:"cja-estate", single:true, q:"How much of your Adobe Analytics estate runs in CJA today?",
+var CJA_ESTATE_PROMPT = { id:"cja-estate", stages:["live"], single:true, q:"How much of your Adobe Analytics estate runs in CJA today?",
   options:["A pilot or one use case","Several use cases, Adobe Analytics still the main tool","Most reporting, finishing the move","Not sure"] };
-var CJA_SOURCE_PROMPT = { id:"cja-source-count", single:true, q:"How many are in the proof of concept?",
+var CJA_SOURCE_PROMPT = { id:"cja-source-count", stages:["evaluating","live"], single:true, q:"How many are in the proof of concept?",
   options:["None","1 to 2","3 to 5","6 to 10","More than 10","Not sure"] };
 var CJA_EXTRA_PROMPTS = [
   { id:"poc-dataview-note", host:"df", stages:["evaluating"], q:"Which Data View or connection did the proof of concept use?",
@@ -4634,9 +4645,38 @@ var CJA_EXTRA_PROMPTS = [
     text:{ id:"poc-owner", label:"Name or team", placeholder:"For example: the central analytics team", max:200 } },
   { id:"sponsor-note", host:"roles", stages:["champion"], q:"Who would sponsor this?",
     text:{ id:"sponsor-candidate", label:"Name or role", placeholder:"For example: VP Digital", max:200 } },
-  { id:"decommission-note", host:"roadmap", stages:["live"], q:"When do you want to retire Adobe Analytics?",
+  { id:"decommission-note", host:"roles", stages:["live"], q:"When do you want to retire Adobe Analytics?",
     text:{ id:"decommission-date", label:"Target date, or what it depends on", placeholder:"For example: end of Q3, once parity reports are signed off", max:200 } }
 ];
+/* Where each stage-specific answer is saved. The retirement date is asked on the Roles page because
+   the Roadmap page is in no view, but keeps its own section. */
+var CJA_STAGE_ANSWERS = [
+  { section:"discovery", id:"cja-estate", stages:["live"] },
+  { section:"discovery", id:"poc-covered", stages:["evaluating"], text:true },
+  { section:"identity", id:"cja-source-count", stages:["evaluating","live"] },
+  { section:"identity", id:"poc-identity", stages:["evaluating"], text:true },
+  { section:"data-foundations", id:"poc-dataview", stages:["evaluating"], text:true },
+  { section:"governance", id:"poc-environment", stages:["evaluating"] },
+  { section:"roles", id:"poc-owner", stages:["evaluating"], text:true },
+  { section:"roles", id:"sponsor-candidate", stages:["champion"], text:true },
+  { section:"roadmap", id:"decommission-date", stages:["live"], text:true }
+];
+/* Every conditional answer as the API saves it. One that doesn't apply now has no values, which
+   clears a saved answer; the page keeps what was entered, so it is sent again if it applies again. */
+function cjaConditionalAnswers(){
+  const s = cjaStage().stage, asked = inventoryKeys();
+  const segChoice = { evaluating:{ yes:'tested', no:'not-tested' }, live:{ yes:'rebuilt', no:'not-rebuilt' } }[s] || {};
+  return [
+    ...CJA_STAGE_ANSWERS.map(q=>({ section:q.section, question:q.id, text:!!q.text,
+      values: q.stages.indexOf(s)<0 ? [] : (q.text ? [textAnswer(q.id)] : Array.from(DISC.answers[q.id]||[])) })),
+    ...Object.keys(inventoryContext).map(k=>({ section:'data-foundations', question:'inventory-'+k,
+      values: asked.includes(k) && inventoryContext[k] ? [inventoryContext[k]] : [] })),
+    { section:'data-foundations', question:'items-already-in-cja', perItem:true,
+      values: DF_ITEMS.filter(it=>DF.selected.has(it.id) && cjaDfHas(it.id)).map(it=>it.id + (s==='live' ? ':in-cja' : ':in-proof-of-concept')) },
+    { section:'segmentation', question:'segment-patterns-in-cja', perItem:true,
+      values: SEGMENT_PATTERNS.filter(p=>segChoice[cjaSegAnswer(p.id)]).map(p=>p.id + ':' + segChoice[cjaSegAnswer(p.id)]) }
+  ];
+}
 
 function cjaFirst(id){ const a = (typeof DISC!=='undefined' && DISC.answers) ? DISC.answers[id] : null; return a && a.size ? Array.from(a)[0] : null; }
 /* Pure derivation from the two answers (also used by the expert review page, which reads saved answers). */
@@ -4673,15 +4713,15 @@ var CJA_GUIDANCE = {
   live: "Skip the basics. Focus on scale, parity gaps and retiring Adobe Analytics."
 };
 function cjaExtrasAnswers(){
-  const out = {};
-  [CJA_ESTATE_PROMPT, CJA_SOURCE_PROMPT, ...CJA_EXTRA_PROMPTS].forEach(p=>{
+  const out = {}, stage = cjaStage().stage;
+  [CJA_ESTATE_PROMPT, CJA_SOURCE_PROMPT, ...CJA_EXTRA_PROMPTS].filter(p=>p.stages.indexOf(stage)>=0).forEach(p=>{
     const a = DISC.answers[p.id] ? Array.from(DISC.answers[p.id]).join('; ') : '';
     const t = p.text ? textAnswer(p.text.id) : '';
     if(a || t) out[p.id] = { question: p.q, answer: a, ...(p.text ? { notes: t } : {}) };
   });
-  const df = DF_ITEMS.filter(it=>DF_CJA_STATUS[it.id]).map(it=>it.name);
+  const df = DF_ITEMS.filter(it=>DF.selected.has(it.id) && cjaDfHas(it.id)).map(it=>it.name);
   if(df.length) out['items-already-in-cja'] = { question: cjaDfStatusLabel() || 'Already in CJA', answer: df.join('; ') };
-  const seg = SEGMENT_PATTERNS.filter(p=>SEG_POC[p.id]).map(p=>p.name + ': ' + SEG_POC[p.id]);
+  const seg = SEGMENT_PATTERNS.filter(p=>cjaSegAnswer(p.id)).map(p=>p.name + ': ' + cjaSegAnswer(p.id));
   if(seg.length) out['segment-patterns-in-cja'] = { question: 'Segment patterns tested or rebuilt in CJA', answer: seg.join('; ') };
   return out;
 }
@@ -4721,7 +4761,7 @@ window.facilitatorCjaNotes = function(pageId){
     cjaSellerSignals().forEach(s=>points.push("Seller signal. " + s + " Ask this yourself; it is a prompt, not a score."));
   }
   if(pageId==='roles' && st.stage==='evaluating') prompts.push("Who is running the proof of concept, and how do we reach them?");
-  if(pageId==='roadmap' && st.stage==='live') prompts.push("What is the target date to retire Adobe Analytics, and what does it depend on?");
+  if(pageId==='roles' && st.stage==='live') prompts.push("What is the target date to retire Adobe Analytics, and what does it depend on?");
   if(!points.length && !prompts.length) return null;
   return { title:"For this CJA stage", talkingPoints:points, deeperPrompts:prompts };
 };
@@ -4861,11 +4901,11 @@ function cjaDfShowAllText(hidden){
 function cjaDfStatusLabel(){ const s = cjaStage().stage; return s==='evaluating' ? 'Already in our proof of concept data' : (s==='live' ? 'Already in CJA' : ''); }
 function cjaDfStatusBtn(it, modal){
   const l = cjaDfStatusLabel(); if(!l) return '';
-  const on = !!DF_CJA_STATUS[it.id];
+  const on = cjaDfHas(it.id);
   return `<button class="btn ${on?'btn-primary':'btn-ghost'} btn-sm" onclick="cjaDfToggleStatus('${it.id}',${modal?'true':'false'})">${on?'✓ ':''}${l}</button>`;
 }
 function cjaDfToggleStatus(id, modal){
-  DF_CJA_STATUS[id] = DF_CJA_STATUS[id] ? undefined : true;
+  DF_CJA_STATUS[id] = cjaDfHas(id) ? undefined : cjaStage().stage + ':yes';
   dfRenderMapping();
   if(modal && GUIDED_MODAL && GUIDED_MODAL.mode==='focus' && GUIDED_MODAL.customRender) GUIDED_MODAL.customRender(GUIDED_MODAL.prompts[GUIDED_MODAL.index]);
 }
@@ -4874,7 +4914,7 @@ function cjaMapRationale(it){
   const pre = it.cja.prereqs.length ? `<div style="margin-top:8px"><b style="color:var(--c-text)">Prerequisites:</b> ${it.cja.prereqs.join(', ')}</div>` : '';
   const why = `<b style="color:var(--c-text)">Why:</b> ${glossify(it.cja.rationale)}`;
   if(s==='live') return `<div class="map-rationale"><details><summary style="cursor:pointer;font-weight:600;color:var(--c-text)">Why this maps this way</summary><div style="margin-top:6px">${glossify(it.cja.rationale)}</div></details>${pre}</div>`;
-  if(s==='evaluating' && DF_CJA_STATUS[it.id] && pre) return `<div class="map-rationale">${why}<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600;color:var(--c-text)">Prerequisites (already covered in the proof of concept)</summary>${pre}</details></div>`;
+  if(s==='evaluating' && cjaDfHas(it.id) && pre) return `<div class="map-rationale">${why}<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600;color:var(--c-text)">Prerequisites (already covered in the proof of concept)</summary>${pre}</details></div>`;
   return `<div class="map-rationale">${why}${pre}</div>`;
 }
 
@@ -4888,15 +4928,15 @@ function cjaSegPocBlock(p){
   const s = cjaStage().stage;
   if(s!=='evaluating' && s!=='live') return '';
   const q = s==='live' ? 'Have you already rebuilt this in CJA?' : 'Did the proof of concept test this?';
-  const v = SEG_POC[p.id];
+  const v = cjaSegAnswer(p.id);
   return `<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--c-line);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     <span style="font-size:15px;font-weight:600;color:var(--c-text-soft)">${q}</span>
     <button class="btn ${v==='yes'?'btn-primary':'btn-ghost'} btn-sm" onclick="cjaSegSetPoc('${p.id}','yes')">Yes</button>
     <button class="btn ${v==='no'?'btn-primary':'btn-ghost'} btn-sm" onclick="cjaSegSetPoc('${p.id}','no')">No</button></div>`;
 }
-function cjaSegSetPoc(id, v){ SEG_POC[id] = SEG_POC[id]===v ? undefined : v; renderSegmentation(); }
+function cjaSegSetPoc(id, v){ SEG_POC[id] = cjaSegAnswer(id)===v ? undefined : cjaStage().stage + ':' + v; renderSegmentation(); }
 function cjaSegChip(p){
-  const s = cjaStage().stage, v = SEG_POC[p.id];
+  const s = cjaStage().stage, v = cjaSegAnswer(p.id);
   if(!v || (s!=='evaluating' && s!=='live')) return '';
   const label = s==='live' ? (v==='yes' ? 'Rebuilt in CJA' : 'Not rebuilt yet') : (v==='yes' ? 'Tested in the proof of concept' : 'Not tested yet');
   return `<span class="chip" style="margin-left:6px">${label}</span>`;
@@ -5227,7 +5267,7 @@ function promptVisibleOptions(p){
 function promptShowMore(qid, fn){ PROMPT_MORE[qid] = true; try{ window[fn || 'renderDiscovery'](); }catch(e){ renderDiscovery(); } }
 
 /* ---- follow-up and new questions: stage, then industry, then business type; three per page ---- */
-var FOLLOWUP_PAGE_OF = { df:'data-foundations', identity:'identity', gov:'governance', roles:'roles', roadmap:'roadmap' };
+var FOLLOWUP_PAGE_OF = { df:'data-foundations', identity:'identity', gov:'governance', roles:'roles' };
 function layerFollowups(host){
   const all = [
     ...cjaExtraPrompts(host).map(p=>({ layer:'stage', p })),
@@ -7413,13 +7453,21 @@ function renderRoleFocusCard(r){
     </div>`;
 }
 
+/* After the last card: stay on the page, at the questions the cards don't cover (the CJA stage
+   question, decision-making and funding). Continue on the page completes the section. */
+function showRolesQuestions(){
+  closeGuidedModal();
+  const stage = document.getElementById('cja-extra-roles');
+  const el = stage && stage.innerHTML ? stage : document.getElementById('roles-budget-section');
+  if(el) el.scrollIntoView({ block:'start' });
+}
 function openRolesFocusMode(onComplete){
   // at most eight roles, Executive Sponsor first (Personalization-4)
   const sorted = ROLES.filter(r=>!r._overCap).sort((a,b)=>{
     const score = r => (DISC.bucket && (r.bucket===DISC.bucket || r.bucket==='both')) ? 1 : 0;
     return ((b.id==='sponsor')-(a.id==='sponsor')) || (cjaRoleBoost(b)-cjaRoleBoost(a)) || (score(b)-score(a));
   });
-  openFocusMode('Roles & Stakeholders', sorted, null, null, onComplete || (() => finishGuidedSection('roles')), {
+  openFocusMode('Roles & Stakeholders', sorted, null, null, onComplete || showRolesQuestions, {
     customRender: renderRoleFocusCard,
     detailsRenderer: renderRoleDetails,
     itemLabel: 'Role',
@@ -7431,7 +7479,6 @@ function openRolesFocusMode(onComplete){
 let RM_OPEN = {foundation:true, parity:false, expansion:false};
 const RM_CHECKED = new Set();
 function renderRoadmap(){
-  renderCjaExtra('roadmap','renderRoadmap');
   document.getElementById('rm-phases').innerHTML = cjaRoadmapPhases().map(ph=>{
     const dotColor = `var(--c-${ph.tier==='foundation'?'sage':ph.tier==='parity'?'amber':'teal'}-600)`;
     let baseIdx = 0;
@@ -7543,7 +7590,7 @@ function buildResponsePayload(){
       // particular respondent actually saw (focus-based reordering, bucket filtering, etc).
       answers: allPrompts.map(p=>({ question:basePromptQ(p), answer: DISC.answers[p.id] ? Array.from(DISC.answers[p.id]).join('; ') : '' })),
       businessSegment: currentSegment() || '',
-      startingPoint: START_PROMPTS.filter(p=>p.id!=='business-segment').map(p=>({ question:p.q, answer: DISC.answers[p.id] ? Array.from(DISC.answers[p.id]).join('; ') : '' })),
+      startingPoint: START_PROMPTS.filter(p=>p.id!=='business-segment').map(p=>({ question:p.q, answer: DISC.answers[p.id] ? Array.from(DISC.answers[p.id]).join('; ') : '', ...(p.text ? { notes: textAnswer(p.text.id) } : {}) })),
       metrics: { suggested: DISC.answers['metrics-suggested'] ? Array.from(DISC.answers['metrics-suggested']) : [], custom: textAnswer('metrics-custom') }
     };
   }
@@ -7553,13 +7600,13 @@ function buildResponsePayload(){
       dataViewFields: DF_ITEMS.filter(it=>DF.dataview.has(it.id)).map(it=>it.cja.field),
       haveMultiple: DF_ITEMS.filter(it=>DF_QUANTITY[it.id]==='multiple').map(it=>it.name),
       unsure: DF_ITEMS.filter(it=>DF_QUANTITY[it.id]==='unsure').map(it=>it.name),
-      alreadyInCja: DF_ITEMS.filter(it=>DF_CJA_STATUS[it.id]).map(it=>it.name)
+      alreadyInCja: DF_ITEMS.filter(it=>DF.selected.has(it.id) && cjaDfHas(it.id)).map(it=>it.name)
     };
   }
   if(pages.includes('segmentation')){
     payload.segmentation = {
       prioritized: SEGMENT_PATTERNS.filter(p=>SEG_PRIORITY.has(p.id)).map(p=>p.name),
-      testedOrRebuiltInCja: SEGMENT_PATTERNS.filter(p=>SEG_POC[p.id]).map(p=>({ name:p.name, answer:SEG_POC[p.id] }))
+      testedOrRebuiltInCja: SEGMENT_PATTERNS.filter(p=>cjaSegAnswer(p.id)).map(p=>({ name:p.name, answer:cjaSegAnswer(p.id) }))
     };
   }
   if(pages.includes('identity')){
@@ -8267,6 +8314,8 @@ window.facilitatorMergedNotes=function(page){const n=btOriginalNotes(page);if(!n
 /* Shared inventory relevance controls; no technical mapping is fabricated. */
 const inventoryContext = {online:'',app:'',video:''};
 const inventoryQuestions = {online:'Do customers buy or sign up online?',app:'Do you have a mobile app?',video:'Do you use video or webinars?'};
+const inventoryChoices = {yes:'Yes',no:'No','not-sure':'Not sure'}; // '' is not answered
+function inventoryKeys(){return currentSegment()==='B2B'?['online','app','video']:industryFamily()?['online','video']:[];}
 const inventoryGroups = {online:['evar-product','evar-order','succ-orders','succ-cartadd'],app:['mobile-sdk','cross-device'],video:['heartbeat']};
 BUSINESS_TYPE_RULES.B2B.dfCollapse.push('mobile-sdk','cross-device');
 BUSINESS_TYPE_RULES.B2B.dfLead=['crmid','offline-batch','evar-campaign','attribution'];
@@ -8275,7 +8324,7 @@ const inventoryOriginalCollapsed=dfCollapsedBy;
 dfCollapsedBy=function(it){return inventoryOriginalCollapsed(it).filter(layer=>!Object.keys(inventoryGroups).some(k=>inventoryContext[k]==='yes'&&inventoryGroups[k].includes(it.id)&&(layer==='type'||layer==='industry')));};
 const inventoryOriginalSort=cjaDfSort;
 cjaDfSort=function(list){const sorted=inventoryOriginalSort(list);const f=industryFamily();return resolveLayerOrder(sorted,x=>x.id,[cjaStage().stage==='live'?sorted.filter(x=>x.tier!=='foundation').map(x=>x.id):[],f?f.dfLead:[],btRules().dfLead],4).list;};
-function inventoryControls(){const grid=document.getElementById('df-signal-grid');if(!grid)return;let el=document.getElementById('inventory-context');if(!el){el=document.createElement('div');el.id='inventory-context';el.style.cssText='margin:12px 0;display:grid;gap:8px';grid.before(el);}const f=industryFamily();const keys=currentSegment()==='B2B'?['online','app','video']:f?['online','video']:[];el.innerHTML=keys.map(k=>`<label>${inventoryQuestions[k]} <select class="select" onchange="inventoryContext['${k}']=this.value;dfRender()"><option value="">Not sure</option><option value="yes" ${inventoryContext[k]==='yes'?'selected':''}>Yes</option><option value="no" ${inventoryContext[k]==='no'?'selected':''}>No</option></select></label>`).join('');}
+function inventoryControls(){const grid=document.getElementById('df-signal-grid');if(!grid)return;let el=document.getElementById('inventory-context');if(!el){el=document.createElement('div');el.id='inventory-context';el.style.cssText='margin:12px 0;display:grid;gap:8px';grid.before(el);}el.innerHTML=inventoryKeys().map(k=>`<label>${inventoryQuestions[k]} <select class="select" onchange="inventoryContext['${k}']=this.value;dfRender()"><option value="">Select…</option>${Object.entries(inventoryChoices).map(([v,l])=>`<option value="${v}" ${inventoryContext[k]===v?'selected':''}>${l}</option>`).join('')}</select></label>`).join('');}
 const inventoryOriginalRender=dfRender;dfRender=function(){inventoryOriginalRender();inventoryControls();};
 const inventoryOriginalCombine=applyLayerCombination;
 applyLayerCombination=function(){inventoryOriginalCombine();const t=currentSegment();const f=industryFamily();DF_ITEMS.forEach(it=>{if(t==='B2B'&&it.id==='evar-custom-conv')it.name+=' (for example form fill, demo request, trial start)';if(t==='B2B'&&it.id==='succ-custom')it.name+=' (for example lead or sign-up)';if(t==='B2B2C'&&it.id==='evar-order')it.name+=' — Often the partner’s order, not yours. Capture only if you receive it.';});};
@@ -8486,13 +8535,21 @@ function collect(){
   choices(section,question,values);
  };
  const ans=id=>[...(DISC.answers[id]||[])];
- for(const p of START_PROMPTS) soft('discovery',p.id,ans(p.id));
+ const conditional=new Set(CJA_STAGE_ANSWERS.map(q=>q.id)); // sent below, in every stage
+ for(const p of START_PROMPTS) if(!conditional.has(p.id)) soft('discovery',p.id,ans(p.id));
  soft('discovery','metrics-suggested',ans('metrics-suggested'));
  soft('discovery','metrics-custom',[textAnswer('metrics-custom')],true);
  soft('discovery','participant-team',[LEAD.team||''],true);
- for(const p of ECOSYSTEM_PROMPTS){soft('identity',p.id,ans(p.id));if(p.text)soft('identity',p.text.id,[textAnswer(p.text.id)],true);}
+ for(const p of ECOSYSTEM_PROMPTS){if(conditional.has(p.id))continue;soft('identity',p.id,ans(p.id));if(p.text)soft('identity',p.text.id,[textAnswer(p.text.id)],true);}
  for(const p of BUDGET_PROMPTS){soft('roles',p.id,ans(p.id));if(p.text)soft('roles',p.text.id,[textAnswer(p.text.id)],true);}
  soft('governance','gov-regulation-notes',[textAnswer('gov-regulation-notes')],true);
+ // answers that depend on the CJA stage, business type or industry: empty when they don't apply
+ const from=answers.length;
+ for(const a of cjaConditionalAnswers()){
+  if(!a.perItem)soft(a.section,a.question,a.values,a.text);
+  else if(questionOf(a.section,a.question))answers.push({section:a.section,question:a.question,value:a.values});
+ }
+ answers.slice(from).forEach(a=>{a.conditional=true;});
  return {answers,problems};
 }
 
@@ -8535,7 +8592,7 @@ window.__gdResume=async function(saved){
  state.completed=!!saved.completed;state.progressSent=saved.progressSent||'';
  if(typeof saved.attendeesSent==='string')state.attendeesSent=saved.attendeesSent;
  if(!saved.responseId)return;
- state.responseId=saved.responseId;
+ state.responseId=saved.responseId;state.resumed=true;
  if(!window.__gdAttendeesRestored)api('/guided-discovery?responseId='+encodeURIComponent(state.responseId)).then(d=>{
   const list=(d.response&&Array.isArray(d.response.attendees))?d.response.attendees:[];
   state.attendeesSent=JSON.stringify(list);
@@ -8574,7 +8631,8 @@ async function doSave(opts){
  const {answers,problems}=collect();
  const changed=answers.filter(a=>{
   const prev=state.sent.get(sig(a));const now=JSON.stringify(a.value);
-  return prev===undefined?a.value.length>0:prev!==now;
+  // after a refresh the page doesn't know what is saved, so clear conditional answers that don't apply
+  return prev===undefined?a.value.length>0||(state.resumed&&a.conditional):prev!==now;
  });
  const failed=[];
  if(changed.length){
@@ -8996,7 +9054,7 @@ function snapshot(){
     page: window.CURRENT_PAGE_ID || 'overview',
     completed: [...COMPLETED], submitted: !!SUBMITTED,
     disc: { bucket: DISC.bucket, checked: arr(DISC.checked), answers, text: Object.assign({}, DISC.text||{}), showAllNeeds: !!DISC.showAllNeeds, segmentPreselected: DISC.segmentPreselected || '' },
-    df: { step: DF.step, selected: arr(DF.selected), dataview: arr(DF.dataview), quantity: Object.assign({}, DF_QUANTITY), cjaStatus: Object.assign({}, DF_CJA_STATUS) },
+    df: { step: DF.step, selected: arr(DF.selected), dataview: arr(DF.dataview), quantity: Object.assign({}, DF_QUANTITY), cjaStatus: Object.assign({}, DF_CJA_STATUS), inventory: Object.assign({}, inventoryContext) },
     seg: { priority: arr(SEG_PRIORITY), bucketFilter: SEG_BUCKET_FILTER, selected: SEG_SELECTED, poc: Object.assign({}, SEG_POC) },
     id: { current: ID_CURRENT, target: ID_TARGET, stage: ID_STAGE },
     gov, roles: { owners: Object.assign({}, ROLE_OWNERS), flagged: arr(ROLE_FLAGGED) },
@@ -9069,6 +9127,7 @@ function applySnapshot(s){
   DF.step = f.step || 1; fill(DF.selected, f.selected); fill(DF.dataview, f.dataview);
   wipe(DF_QUANTITY); Object.assign(DF_QUANTITY, f.quantity||{});
   wipe(DF_CJA_STATUS); Object.assign(DF_CJA_STATUS, f.cjaStatus||{});
+  Object.keys(inventoryContext).forEach(k=>{ const v = (f.inventory||{})[k]; inventoryContext[k] = inventoryChoices[v] ? v : ''; });
   const g = s.seg || {};
   fill(SEG_PRIORITY, g.priority); SEG_BUCKET_FILTER = g.bucketFilter || ''; SEG_SELECTED = g.selected || null;
   wipe(SEG_POC); Object.assign(SEG_POC, g.poc||{});
@@ -9590,6 +9649,10 @@ function fromDeviceSnapshot(key, s){
   });
   const texts = ids => ids.filter(id=>String(text[id]||'').trim()).map(id=>({ q: TEXT_FIELD_LABELS[id] || id, a: String(text[id]).trim() }));
   const cst = cjaDerive(arr(answers['cja-experience'])[0], arr(answers['cja-poc'])[0]);
+  // stage-specific answers: only those that apply to the stage this participant ended on
+  const applies = id => CJA_STAGE_ANSWERS.find(q=>q.id===id).stages.includes(cst.stage);
+  const stageTexts = ids => texts(ids.filter(applies));
+  const stageRows = ids => rows(ids.filter(applies));
   const bucket = DISCOVERY_BUCKETS.find(b=>b.id===d.bucket);
   const sections = [];
   const indName = lead.industryName || '';
@@ -9598,35 +9661,52 @@ function fromDeviceSnapshot(key, s){
     { q:'Industry', a: indName ? indName + (indFam ? ' (' + indFam.label + ')' : '') : '' },
     ...(indFam && indFam.sellerFlag ? [{ q:'Seller flag', a: indFam.sellerFlag }] : []),
     { q:'Business type', a: arr(answers['business-segment']).map(v=>(v==='B2C' && indFam && indFam.segmentB2CLabel) || optLabel(SEGMENT_PROMPT,v)).join(', ') },
-    ...rows(['cja-experience','cja-poc','cja-estate']),
+    ...rows(['cja-experience','cja-poc']), ...stageRows(['cja-estate']),
     ...(cst.answered ? [{ q:'CJA stage', a: cjaStageText(cst) }] : []),
     { q:'Personalized as', a: [arr(answers['business-segment'])[0] || 'No business type (B2C wording)', indName ? indName + (indFam ? ' (family ' + indFam.code + ')' : '') : 'Generic industry set', cjaStageText(cst.answered ? cst : cjaDerive('Not sure','Not sure'))].join(' · ') },
-    ...texts(['poc-covered']),
+    ...stageTexts(['poc-covered']),
     { q:'Focus', a: bucket ? bucket.name : '' },
     { q:'Needs selected', a: DISCOVERY_NEEDS.filter(n=>arr(d.checked).includes(n.id)).map(n=>n.name).join(', ') },
     ...rows(['metrics-suggested']), ...texts(['metrics-custom']),
     ...rows([...DISCOVERY_PROMPTS_OPEN, ...DISCOVERY_PROMPTS_POKE].map(p=>p.id))
   ]});
   const df = s.df || {};
-  if(arr(df.selected).length) sections.push({ title:'Connected data', rows:[{ q:'Adobe Analytics items tracked', a: DF_ITEMS.filter(i=>arr(df.selected).includes(i.id)).map(i=>i.name).join(', ') }] });
+  const tracked = DF_ITEMS.filter(i=>arr(df.selected).includes(i.id));
+  const inCja = tracked.filter(i=>cjaItemAnswer((df.cjaStatus||{})[i.id], cst.stage)==='yes');
+  const inventoryAsked = arr(answers['business-segment'])[0]==='B2B' ? ['online','app','video'] : (indFam ? ['online','video'] : []);
+  const dfRows = [
+    ...(tracked.length ? [{ q:'Adobe Analytics items tracked', a: tracked.map(i=>i.name).join(', ') }] : []),
+    ...(inCja.length ? [{ q: cst.stage==='live' ? 'Already in CJA' : 'Already in the proof of concept data', a: inCja.map(i=>i.name).join(', ') }] : []),
+    ...inventoryAsked.filter(k=>inventoryChoices[(df.inventory||{})[k]]).map(k=>({ q: inventoryQuestions[k], a: inventoryChoices[df.inventory[k]] })),
+    ...stageTexts(['poc-dataview'])
+  ];
+  if(dfRows.length) sections.push({ title:'Connected data', rows: dfRows });
   const seg = s.seg || {};
-  if(arr(seg.priority).length) sections.push({ title:'Segmentation', rows:[{ q:'Priority patterns to rebuild', a: SEGMENT_PATTERNS.filter(p=>arr(seg.priority).includes(p.id)).map(p=>p.name).join(', ') }] });
+  const patterns = v => SEGMENT_PATTERNS.filter(p=>cjaItemAnswer((seg.poc||{})[p.id], cst.stage)===v).map(p=>p.name).join(', ');
+  const segRows = [
+    { q:'Priority patterns to rebuild', a: SEGMENT_PATTERNS.filter(p=>arr(seg.priority).includes(p.id)).map(p=>p.name).join(', ') },
+    { q: cst.stage==='live' ? 'Patterns already rebuilt in CJA' : 'Patterns the proof of concept tested', a: patterns('yes') },
+    { q: cst.stage==='live' ? 'Patterns not rebuilt in CJA yet' : 'Patterns the proof of concept did not test', a: patterns('no') }
+  ].filter(x=>x.a);
+  if(segRows.length) sections.push({ title:'Segmentation', rows: segRows });
   const idd = s.id || {};
   const stage = id => { const st = IDENTITY_STAGES.find(x=>x.id===id); return st ? st.name : ''; };
   sections.push({ title:'Identity and data ecosystem', rows:[
     { q:'Identity today', a: stage(idd.current) }, { q:'Identity target', a: stage(idd.target) },
-    ...rows(ECOSYSTEM_PROMPTS.map(p=>p.id)), ...texts(['tp-tools-other','id-stitch-notes'])
+    ...rows(ECOSYSTEM_PROMPTS.map(p=>p.id).filter(id=>id!=='cja-source-count')),
+    ...stageRows(['cja-source-count']).map(x=>({ q: cst.stage==='live' ? 'Data sources already connected to CJA' : 'Data sources in the proof of concept', a: x.a })),
+    ...texts(['tp-tools-other','id-stitch-notes']), ...stageTexts(['poc-identity'])
   ]});
   const gov = s.gov || {};
   const govRows = GOVERNANCE_BUCKETS.filter(b=>gov[b.id]).map(b=>({ q: b.name.replace('&amp;','&'), a: gov[b.id]==='gap' ? 'Gap' : 'In place' }));
-  govRows.push(...texts(['gov-regulation-notes']));
+  govRows.push(...texts(['gov-regulation-notes']), ...stageRows(['poc-environment']));
   if(govRows.length) sections.push({ title:'Governance', rows: govRows });
   const roles = s.roles || {}, owners = roles.owners || {};
   sections.push({ title:'Roles and funding', rows:[
     ...ROLES.filter(r=>!r.industryRole).map(r=>({ q: r.name, a: [owners[r.id]||'', arr(roles.flagged).includes(r.id) ? 'needs a follow-up' : ''].filter(Boolean).join(', ') })),
     // role cards the participant saw because of their industry
     ...((indFam && indFam.roles) || []).filter(r=>!r.only || r.only.includes(indName)).map(r=>({ q: r.name, a: [owners[r.id]||'', arr(roles.flagged).includes(r.id) ? 'needs a follow-up' : ''].filter(Boolean).join(', ') })),
-    ...rows(BUDGET_PROMPTS.map(p=>p.id)), ...texts(['budget-owner-name'])
+    ...rows(BUDGET_PROMPTS.map(p=>p.id)), ...texts(['budget-owner-name']), ...stageTexts(['poc-owner','sponsor-candidate','decommission-date'])
   ]});
   sections.push({ title:'Strategy and adoption', rows: rows(STRATEGY_PROMPTS.map(p=>p.id)) });
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(' ') || 'Unnamed participant';
