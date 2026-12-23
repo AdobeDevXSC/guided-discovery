@@ -1,6 +1,6 @@
 const { explain } = require('../../lib/scoring-explain')
 const { errorResult } = require('../messages')
-const { nameOf, assessmentArgument, pageArgument, loadQuestions } = require('../content')
+const { nameOf, assessmentArgument, pageArgument, showQuestions } = require('../content')
 const { block, inline, paragraphs, pick, splitText } = require('../text')
 
 const FIXED = 'Scoring can\'t be changed here.'
@@ -21,7 +21,7 @@ module.exports = {
   },
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
-    const docs = await loadQuestions(client, args.assessment)
+    const docs = await showQuestions(client, args.assessment)
     const scoring = explain(args.assessment, docs)
     if (!scoring) return `${nameOf(args.assessment)} has no scoring. Its answers are saved, but no result is worked out from them. ${FIXED}`
 

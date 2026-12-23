@@ -33,7 +33,9 @@ The live content stays where it was: `assessment_questions`, `app_settings` and 
 | `newKeys` | Question and option keys this version added. They are never given to anything else, even if the publish failed |
 | `previous`, `verified`, `undoing`, `leftAlone`, `kept`, `error` | Used while a publish is running or being undone |
 
-The first change to an assessment's questions also adds the index `{ assessment: 1, updatedAt: -1 }` to `assessment_responses` and `cja_assessments`. When a publish is undone, the store uses it to look for answers to what the publish added. If there are more than 1000 recent responses, or they can't be read, what was added counts as answered and is kept.
+The first change to an assessment's questions also adds the index `{ assessment: 1, updatedAt: -1 }` to `assessment_responses` and `cja_assessments`. When a publish is undone, the store uses it to look for answers to what the publish added. It reads each of those responses by its id, also the ones a list doesn't show yet, and doesn't rely on their times. If an option was added to a question with more than 200 recent answers, or the responses can't be read, what was added counts as answered and is kept.
+
+Lists read from the App Builder database can be some 50 ms or more behind. The store doesn't rely on them: it reads the records and live documents it needs one by one, which is always current. Only the history list itself is shown as it was read, so a change made a moment ago can be missing from it until it is loaded again. The Questions page and the tools that only show questions fall back to the plain list if reading them one by one fails; saving, publishing and copying don't.
 
 The AI service's API key is never read or stored here.
 

@@ -1,6 +1,6 @@
 const settings = require('../../lib/settings')
 const { isScored } = require('../../lib/scoring-explain')
-const { ADMIN_ASSESSMENT_IDS, nameOf, isDraft, loadQuestions, sectionsOf, loadSetting, changed } = require('../content')
+const { ADMIN_ASSESSMENT_IDS, nameOf, isDraft, showQuestions, sectionsOf, loadSetting, changed } = require('../content')
 const { pageLinks } = require('../rebuild')
 const { block, paragraphs, plural } = require('../text')
 
@@ -8,7 +8,7 @@ const used = ({ doc, shared }) => (doc ? (shared ? 'the shared one' : 'its own')
 
 async function describe (client, assessment) {
   const links = pageLinks(assessment)
-  const docs = await loadQuestions(client, assessment)
+  const docs = await showQuestions(client, assessment)
   const asked = docs.filter((q) => q.retired !== true)
   const skill = await loadSetting(client, settings.SKILL_KEY, assessment)
   const template = await loadSetting(client, settings.TEMPLATE_KEY, assessment)

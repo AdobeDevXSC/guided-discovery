@@ -92,7 +92,9 @@ describe('every tool that shows live content', () => {
         expect(Buffer.byteLength(text)).toBeLessThan(200000)
       }
     }
-    expect([...touched].sort()).toEqual(['ai_prompts', 'app_settings', 'assessment_questions'])
+    // the history says what is live; reading it leaves nothing there
+    expect([...touched].sort()).toEqual(['ai_prompts', 'app_settings', 'assessment_questions', 'content_versions'])
+    expect(data.content_versions).toEqual([])
   })
 })
 

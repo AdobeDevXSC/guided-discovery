@@ -1,4 +1,4 @@
-const { ADMIN_ASSESSMENT_IDS, nameOf, loadQuestions } = require('../content')
+const { ADMIN_ASSESSMENT_IDS, nameOf, showQuestions } = require('../content')
 const { TEMPLATE, linkTo } = require('../downloads')
 const { paragraphs, plural } = require('../text')
 
@@ -11,7 +11,7 @@ module.exports = {
   async handler ({ client, params }) {
     const lines = []
     for (const id of ADMIN_ASSESSMENT_IDS) {
-      const docs = await loadQuestions(client, id)
+      const docs = await showQuestions(client, id)
       const retired = docs.filter((q) => q.retired === true).length
       const counts = `${plural(docs.length - retired, 'question')}${retired ? ` in use, plus ${retired} retired` : ''}`
       lines.push(docs.length ? `- [${nameOf(id)}, ${counts}](${linkTo(id, params)})` : `- ${nameOf(id)}: no questions yet`)

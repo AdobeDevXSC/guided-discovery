@@ -195,7 +195,8 @@ describe('3. a publish that was read back is never undone', () => {
 })
 
 describe('4. answers given during a publish that is undone', () => {
-  const answered = (answers) => ({ assessment: SG, updatedAt: '2026-10-01T10:00:01.000Z', sections: answers })
+  let ids = 0
+  const answered = (answers) => ({ responseId: `r${ids += 1}`, assessment: SG, updatedAt: '2026-10-01T10:00:01.000Z', sections: answers })
   // publishes and fails at the read-back; `then` runs once everything is written
   async function undone (s, then) {
     const draft = await ready(s.store)

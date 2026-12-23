@@ -1,7 +1,7 @@
 const { TYPE_LABELS } = require('../../lib/question-csv')
 const { NEW_TYPES } = require('../../lib/questions')
 const { errorResult } = require('../messages')
-const { nameOf, assessmentArgument, pageArgument, loadQuestions, sectionsOf } = require('../content')
+const { nameOf, assessmentArgument, pageArgument, showQuestions, sectionsOf } = require('../content')
 const { PAGE_CHARS, block, inline, paragraphs, pick, plural, splitText } = require('../text')
 
 const PLAIN = Object.values(NEW_TYPES).map((display) => TYPE_LABELS[display])
@@ -126,7 +126,7 @@ module.exports = {
   },
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
-    const docs = await loadQuestions(client, args.assessment)
+    const docs = await showQuestions(client, args.assessment)
     if (!docs.length) return `${nameOf(args.assessment)} has no questions yet.`
     const all = numbered(docs)
 

@@ -39,7 +39,7 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
 - MCP tools that change content go through `edit()` in `actions/mcp/drafts.js`. Only `publish_draft` and `restore_version` change live content. Draft, replace, merge and restore codes are opaque: return them, never ask the person for them. The "Rebuild the HTML assessment now?" wording lives only in `actions/mcp/rebuild.js`. Add new tools to `INSTRUCTIONS` and to `VALID` in `test/mcp-edit-tools.test.js`.
 - Templates are untrusted: `actions/lib/template.js` refuses `__proto__`, `prototype` and `constructor`, and limits nesting, render time and output size.
 - Questions are retired (`retired: true`), never deleted. Keys that appear anywhere in the history are never given to something else.
-- The database's default reads lag about 50 ms behind writes. Open it with `withDb` (`actions/lib/db.js`), which makes every read use the primary; never open it another way in an action.
+- The database's default reads lag about 50 ms behind writes. Open it with `withDb` (`actions/lib/db.js`), which makes `findOne` use the primary; never open it another way in an action. `find` fails with that option, so a list can miss what was just saved.
 - Question import is in `actions/mcp/import/`: limits in `limits.js`, rules in `plan.js`. An upload never changes content. Keep the file limit below 1 MB counted as base64, and `fflate` at 0.8.3 or later. When the columns in `actions/lib/question-csv.js` change, update the import and its round-trip tests.
 - Question and option keys are stable IDs stored with answers. Never rename or reuse them.
 - The CDN in front of web actions turns a 403 into an HTML 503 page, so use 400 or 404 for refusals.

@@ -17,6 +17,11 @@
 // back, and marks the version published. If something fails, it puts the previous content back. If the process
 // dies, the next change to the item, or recover(), finishes the publish or undoes it.
 //
+// A list (find) can be some 50 ms or more behind, so it may not show what was just saved, not even to the process that saved
+// it. Reads of one document (findOne) and conditional writes are always current. So nothing here is decided by a
+// list alone: records are found by findOne or by their _id, live documents that were or will be written are read one by one,
+// and lists of live content are corrected (see versions-kinds.js). Only history() shows a list as it is.
+//
 // Once a publish has been read back it is marked (verified) and only ever finished, never undone.
 //
 // What can still go wrong: the lock is checked right before each batch of live writes, not in the same step as the
@@ -241,8 +246,12 @@ function createStore (client, options = {}) {
 
   /* ---- live content ---- */
 
-  const liveOf = async (item, { strict = false } = {}) => {
-    const read = await item.adapter.read(client, item.assessment, { strict })
+  // `latest` is the version that should be live, `last` the last record of the history.
+  const liveOf = async (item, latest, last) => {
+    const read = await item.adapter.read(client, item.assessment, {
+      ...(latest ? { expected: contentOf(latest) } : {}),
+      suspects: last ? [...(last.kept || []), ...(last.leftAlone || [])] : []
+    })
     return { ...read, hash: hashOf(read.content) }
   }
 
@@ -310,8 +319,11 @@ function createStore (client, options = {}) {
 
   const isApplied = (live, changes) => changes.every((c) => same(valueAt(live, c.key), c.next))
 
-  // Reads live content that is known to have been there, so that finding nothing is an error and not an answer.
-  const liveAgain = (item, previous) => liveOf(item, { strict: item.adapter.unitsOf(previous).size > 0 })
+  // Reads the live documents of these changes as they are now. When there was content before, finding nothing at all is an
+  // error and not an answer.
+  const liveAgain = async (item, previous, changes) => ({
+    units: await item.adapter.readUnits(client, item.assessment, changes.map((c) => c.key), { strict: item.adapter.unitsOf(previous).size > 0 })
+  })
 
   // The time of a rollback write, never one the document already had: a write by the stalled process, which
   // requires the old updatedAt, then no longer matches.
@@ -355,7 +367,7 @@ function createStore (client, options = {}) {
     let failure = null
     for (let round = 0; round < 2; round += 1) {
       try {
-        const live = await liveAgain(item, previous)
+        const live = await liveAgain(item, previous, changes)
         const wrong = changes.filter((c) => written(live, c) || exposed(live, c))
         if (!wrong.length) return result(live)
         await inBatches(held, wrong, (c) => {
@@ -368,23 +380,52 @@ function createStore (client, options = {}) {
         failure = e
       }
     }
-    const live = await liveAgain(item, previous)
+    const live = await liveAgain(item, previous, changes)
     if (!changes.some((c) => written(live, c))) return result(live)
     throw failure || Error('the previous content can’t be read back')
   }
 
   /* ---- history records ---- */
 
-  const newest = async (item, filter) => (await readOr([], () => col.find({ ...item.where, ...filter }).sort({ version: -1 }).limit(1).toArray()))[0] || null
   const contentOf = (record) => (record.none ? null : record.content)
   const previousOf = (record) => (record.previousNone ? null : record.previous)
   const newKeysOf = (item, content, before) => (item.adapter.newKeys ? { newKeys: item.adapter.newKeys(content, before) } : {})
 
-  // The latest published version. One that was read back counts, even if its status couldn't be saved yet.
+  const numbered = (item, version) => readOne(col, { _id: `v:${item.id}:${version}` })
+
+  // The last numbered record, whatever its status. Numbers have no gaps, so from the last one a list shows,
+  // the next ones are read until there is none.
+  async function lastRecord (item) {
+    const [hint] = await readOr([], () => col.find({ ...item.where, record: 'history' }).sort({ version: -1 }).project({ version: 1 }).limit(1).toArray())
+    let number = (hint && hint.version) || 0
+    let last = null
+    for (let next = await numbered(item, number + 1); next; next = await numbered(item, number + 1)) {
+      last = next
+      number += 1
+    }
+    return last || (number ? numbered(item, number) : null)
+  }
+
+  // The latest published version and the last record. A version that was read back counts, even if its status couldn't
+  // be saved yet; `open` is a publish that is still running or was interrupted.
   async function latestOf (item) {
-    const open = await newest(item, { record: 'history', status: 'publishing' })
-    const latest = await newest(item, { record: 'history', status: 'published' })
-    return { latest: open && open.verified ? open : latest, open: open && !open.verified ? open : null }
+    const last = await lastRecord(item)
+    let latest = last
+    while (latest && latest.status !== 'published' && !(latest.status === 'publishing' && latest.verified)) {
+      latest = latest.version > 1 ? await numbered(item, latest.version - 1) : null
+    }
+    return { last, latest, open: last && last.status === 'publishing' && !last.verified ? last : null }
+  }
+
+  // The live content with the version it is. Without the lock a publish can finish in between; then this looks again.
+  async function look (item) {
+    for (let i = 0; ; i += 1) {
+      const found = await latestOf(item)
+      const live = await liveOf(item, found.latest, found.last)
+      if (i === 2 || (found.latest && found.latest.hash === live.hash)) return { ...found, live }
+      const now = await lastRecord(item)
+      if ((now && now.versionId) === (found.last && found.last.versionId) && (now && now.status) === (found.last && found.last.status)) return { ...found, live }
+    }
   }
 
   // Notes that the live content was read back as published; from then on the publish is only ever finished, never
@@ -423,15 +464,16 @@ function createStore (client, options = {}) {
 
   // Finishes or undoes a publish whose process stopped. Returns [{ version, outcome, record?, leftAlone, kept? }].
   async function repair (item, held) {
-    const open = await readOr([], () => col.find({ ...item.where, record: 'history', status: 'publishing' }).toArray())
+    const next = () => readOne(col, { ...item.where, record: 'history', status: 'publishing' })
     const out = []
-    for (const record of open) {
+    // each one gets another status here, or this throws
+    for (let record = await next(); record; record = await next()) {
       const previous = previousOf(record)
       const changes = changesBetween(item, previous, contentOf(record))
       await guard(held)
       try {
         // a publish that was read back is finished, whatever happened to the live content since
-        if (!await startUndo(record) || isApplied(await liveAgain(item, previous), changes)) {
+        if (!await startUndo(record) || isApplied(await liveAgain(item, previous, changes), changes)) {
           const stored = await settle(record, 'published', { publishedAt: record.createdAt, publishedBy: record.editor })
           if (!stored) throw Error('the history can’t be updated')
           out.push({ version: record.version, outcome: 'finished', record: stored, leftAlone: [] })
@@ -486,10 +528,11 @@ function createStore (client, options = {}) {
   // Brings the history up to date with the live content: version 1 on first use, and a new version when live content
   // was changed some other way. Returns { live, latest, nextNumber }.
   async function sync (item, { editor, note } = {}) {
-    const live = await liveOf(item)
-    const last = await newest(item, { record: 'history' })
+    const found = await latestOf(item)
+    const { last } = found
+    let { latest } = found
+    const live = await liveOf(item, latest, last)
     let nextNumber = ((last && last.version) || 0) + 1
-    let latest = await newest(item, { record: 'history', status: 'published' })
     if (!latest || latest.hash !== live.hash) {
       const before = latest ? contentOf(latest) : null
       if (item.kind === 'questions' && before && before.questions.length && !live.content.questions.length) {
@@ -544,9 +587,8 @@ function createStore (client, options = {}) {
 
   // True when a publish of exactly this draft went through but the draft wasn't removed.
   async function wasPublished (item, draft) {
-    const list = await readOr([], () => col.find({ ...item.where, record: 'history', 'fromDraft.versionId': draft.versionId, 'fromDraft.revision': draft.revision })
-      .project({ content: 0, previous: 0, previousMeta: 0 }).toArray())
-    return list.some((r) => r.status === 'published' || (r.status === 'publishing' && r.verified))
+    const from = { ...item.where, record: 'history', 'fromDraft.versionId': draft.versionId, 'fromDraft.revision': draft.revision }
+    return Boolean(await readOne(col, { ...from, status: 'published' }) || await readOne(col, { ...from, status: 'publishing', verified: true }))
   }
 
   async function removeDraft (draft) {
@@ -557,7 +599,23 @@ function createStore (client, options = {}) {
 
   /* ---- keys ---- */
 
-  const pastKeys = (item) => readOr([], () => col.find({ ...item.where, record: 'history' }).project({ content: 0, previous: 0, previousMeta: 0 }).toArray())
+  // Every record of the history. The keys in one never change, so only records the list doesn't show yet are read: the
+  // versions by their number, and discarded drafts, which have none, until there are no more.
+  async function pastKeys ({ item, nextNumber }) {
+    const records = await readOr([], () => col.find({ ...item.where, record: 'history' }).project({ content: 0, previous: 0, previousMeta: 0 }).toArray())
+    const shown = new Set(records.map((r) => r.version))
+    for (let n = nextNumber - 1; n > 0; n -= 1) {
+      const record = shown.has(n) ? null : await numbered(item, n)
+      if (record) records.push(record)
+    }
+    const drafts = records.filter((r) => r.status === 'discarded').map((r) => r.versionId)
+    const missed = () => readOne(col, { ...item.where, record: 'history', status: 'discarded', versionId: { $nin: drafts } })
+    for (let more = await missed(); more; more = await missed()) {
+      records.push(more)
+      drafts.push(more.versionId)
+    }
+    return records
+  }
   const usedIn = (records) => new Set(records.flatMap((r) => r.newKeys || []))
 
   /**
@@ -565,10 +623,11 @@ function createStore (client, options = {}) {
    * drafts included: answers may be stored under it. Such a key is replaced, with a warning, or refused with
    * `keepKeys`. The same question again (a second try of a failed save, or the same draft) keeps its key.
    */
-  async function reserve ({ item, live }, content, { draft, keepKeys } = {}) {
+  async function reserve (ctx, content, { draft, keepKeys } = {}) {
+    const { item, live } = ctx
     const fresh = item.adapter.newKeys && content ? item.adapter.newKeys(content, live.content) : []
     if (!fresh.length) return { content, warnings: [] }
-    const records = await pastKeys(item)
+    const records = await pastKeys(ctx)
     const clash = new Set()
     const loaded = new Map()
     for (const r of records) {
@@ -590,9 +649,10 @@ function createStore (client, options = {}) {
   }
 
   // A draft's content on top of live content it didn't start from.
-  async function carry ({ item, live }, content, base) {
+  async function carry (ctx, content, base) {
+    const { item, live } = ctx
     if (!item.adapter.carryOver || !content) return { content, warnings: [] }
-    return item.adapter.carryOver(content, live.content, base, usedIn(await pastKeys(item)))
+    return item.adapter.carryOver(content, live.content, base, usedIn(await pastKeys(ctx)))
   }
 
   /* ---- conflicts ---- */
@@ -659,9 +719,15 @@ function createStore (client, options = {}) {
 
   // Makes `content` live as the next version. The caller has checked it and holds the lock.
   async function makeLive (ctx, content, { source, editor, note, warnings = [], fromDraft, restoredFrom }) {
-    const { item, held, live, latest, nextNumber } = ctx
-    const changes = changesBetween(item, live.content, content)
+    const { item, held, latest, nextNumber } = ctx
+    const changes = changesBetween(item, ctx.live.content, content)
     if (item.kind === 'questions' && changes.some((c) => !c.next)) throw Error('a publish must keep every saved question')
+    // the writes need these documents exactly as they are now, their times included
+    const { units } = await liveAgain(item, ctx.live.content, changes)
+    if (changes.some((c) => !same(valueAt({ units }, c.key), c.prev))) {
+      throw new ContentError('busy', `Someone else changed the ${item.adapter.label} at the same moment. Nothing was published. Try again.`)
+    }
+    const live = { ...ctx.live, units: new Map([...ctx.live.units, ...units]) }
     const at = iso()
     const diff = item.adapter.diff(live.content, content)
     const record = {
@@ -704,9 +770,8 @@ function createStore (client, options = {}) {
     try {
       const meta = (c) => ({ updatedAt: at, updatedBy: editor, ...(c.prev ? {} : { createdAt: at }) })
       await inBatches(held, changes, (c) => writeUnit(item, c.key, live, c.next, meta(c)))
-      const now = await liveAgain(item, live.content)
-      if (!isApplied(now, changes)) throw Error('the saved content differs from what was published')
-      if (item.adapter.inUse && !item.adapter.inUse(now, content)) {
+      if (!isApplied(await liveAgain(item, live.content, changes), changes)) throw Error('the saved content differs from what was published')
+      if (item.adapter.inUse && !item.adapter.inUse(await liveOf(item, record), content)) {
         more.push({ code: 'not-in-use', message: `The ${item.adapter.label} was saved, but someone changed which one is used at the same time. Check the live content.` })
       }
     } catch (e) {
@@ -769,8 +834,7 @@ function createStore (client, options = {}) {
    */
   async function getState (assessment, kind) {
     const item = itemOf(assessment, kind)
-    const live = await liveOf(item)
-    const { latest, open } = await latestOf(item)
+    const { live, latest, open } = await look(item)
     const stored = await readOne(col, { _id: `draft:${item.id}` })
     const draft = stored && !await wasPublished(item, stored) ? stored : null
     const saved = lastSaved(item, live)
@@ -1061,6 +1125,7 @@ function createStore (client, options = {}) {
 
   /**
    * The item's versions, discarded drafts and failed publishes, newest first, without their content. Reads only.
+   * For people to look at: a change made a moment ago may not be in it yet. Nothing in this store relies on it.
    * Returns { assessment, kind, shared, items, nextOffset (null at the end) }.
    */
   async function history (assessment, kind, { limit = 20, offset = 0 } = {}) {
@@ -1109,8 +1174,7 @@ function createStore (client, options = {}) {
       const doc = await readOne(col, { _id: `v:${item.id}:${n}` })
       if (doc && doc.status === 'published') before = doc
     }
-    const live = await liveOf(item)
-    const { latest } = await latestOf(item)
+    const { live, latest } = await look(item)
     let next = clone(content)
     let warnings = []
     if (record.status === 'published' && item.adapter.forRestore) ({ content: next, warnings } = item.adapter.forRestore(next, live.content))
@@ -1127,7 +1191,7 @@ function createStore (client, options = {}) {
   async function compare (assessment, kind, { from, to = 'live' } = {}) {
     const item = itemOf(assessment, kind)
     const load = async (which) => {
-      if (which === 'live') return { which, content: (await liveOf(item)).content }
+      if (which === 'live') return { which, content: (await look(item)).live.content }
       if (which === 'draft') {
         const { draft } = await getState(assessment, kind)
         needDraft(item, draft)
@@ -1162,9 +1226,11 @@ function createStore (client, options = {}) {
     }
     if (kind !== undefined) return one(itemOf(assessment, kind), true)
     if (assessment !== undefined) throw new ContentError('invalid', 'Say which kind of content to repair, or leave both out to repair everything.', { errors: { kind: 'required' } })
-    const open = await readOr([], () => col.find({ record: 'history', status: 'publishing' }).project({ content: 0, previous: 0, previousMeta: 0 }).toArray())
     const out = []
-    for (const r of open) {
+    const seen = []
+    const next = () => readOne(col, { record: 'history', status: 'publishing', versionId: { $nin: seen } })
+    for (let r = await next(); r; r = await next()) {
+      seen.push(r.versionId)
       const shared = r.assessment === SHARED
       try {
         out.push(...await one(itemOf(r.assessment, r.kind), false))

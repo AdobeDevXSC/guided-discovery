@@ -11,6 +11,7 @@ const profileQuestions = require('../lib/profile-questions')
 const answerErrors = require('../lib/answer-errors')
 const features = require('../lib/features')
 const access = require('../lib/access')
+const { shownQuestions } = require('../lib/versions-current')
 const content = require('./content')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -173,6 +174,24 @@ async function attachProfiles (client, items) {
   })
 }
 
+// Whether an analysis of this response is queued or running. A list can miss one that was just queued, so that is asked
+// for as well: first without old ones, because one that got stuck counts as failed and could be found instead. The
+// second time is for a database that can't compare times.
+async function isRunning (col, responseId) {
+  const listed = await col.find({ responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray()
+  const running = (d) => Boolean(d) && ['queued', 'running'].includes(ai.publicAnalysis(d).status)
+  for (const d of listed.filter(running)) if (running(await findOneOrNull(col, { analysisId: d.analysisId }))) return true
+  const recent = { createdAt: { $gte: new Date(Date.now() - ai.STALE_MS).toISOString() } }
+  for (const status of ['queued', 'running']) {
+    const found = await findOneOrNull(col, { responseId, status, ...recent }).catch((e) => {
+      console.error('could not look for recent analyses only:', e.name, e.httpStatusCode, e.message)
+      return null
+    })
+    if (running(found) || running(await findOneOrNull(col, { responseId, status }))) return true
+  }
+  return false
+}
+
 // AI analyses of one response: list them, or queue a new one and start the ai-analysis action.
 async function aiAnalyses (params) {
   const method = (params.__ow_method || 'get').toLowerCase()
@@ -196,9 +215,7 @@ async function aiAnalyses (params) {
       if (!settings.hasKey(saved)) return reply(400, { ok: false, error: 'no API key is saved; add one on the Settings page' })
       const configuration = await guide.loadConfiguration(client, response.assessment)
       if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: `no wrap-up skill is configured for ${response.assessment || 'this assessment'}` })
-      const pending = (await col.find({ responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray())
-        .map((d) => ai.publicAnalysis(d)).filter((d) => d.status !== 'failed')
-      if (pending.length) return reply(409, { ok: false, error: 'an analysis of this assessment is already running' })
+      if (await isRunning(col, responseId)) return reply(409, { ok: false, error: 'an analysis of this assessment is already running' })
 
       const profile = response.submissionId
         ? await findOneOrNull(client.collection(assessments.COLLECTION), { submissionId: response.submissionId })
@@ -257,9 +274,7 @@ async function llmRerun (params) {
       if (!old.input || !old.promptText) return reply(400, { ok: false, error: 'this query has nothing to send again' })
       const store = client.collection(settings.SETTINGS_COLLECTION)
       if (!settings.hasKey(await findOneOrNull(store, { key: settings.AI_KEY }))) return reply(400, { ok: false, error: 'no API key is saved; add one on the Settings page' })
-      const pending = (await col.find({ responseId: old.responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray())
-        .map((d) => ai.publicAnalysis(d)).filter((d) => d.status !== 'failed')
-      if (pending.length) return reply(409, { ok: false, error: 'a query for this assessment is already running' })
+      if (await isRunning(col, old.responseId)) return reply(409, { ok: false, error: 'a query for this assessment is already running' })
 
       let systemText = old.systemText
       let templateText = old.templateText || null
@@ -503,7 +518,10 @@ async function questionBank (params) {
       const col = client.collection(questions.COLLECTION)
       await ensureIndexes(col, questions.INDEXES)
       if (method === 'get') {
-        const items = await col.find({ assessment }).limit(1000).toArray()
+        // the form saves what this shows, so after a publish or a restore it must not be a moment old
+        const items = content.enabled()
+          ? await shownQuestions(client, assessment)
+          : await col.find({ assessment }).limit(1000).toArray()
         items.sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
         return reply(200, { ok: true, dataset: 'questions', total: items.length, count: items.length, items })
       }
@@ -531,7 +549,10 @@ async function profileQuestionBank (params) {
       await ensureIndexes(col, profileQuestions.INDEXES)
       await profileQuestions.seedMissing(col)
       if (method === 'get') {
-        const items = await col.find({}).limit(100).toArray()
+        // a list can be a moment old, and the form saves what this shows; there are only a few, with fixed ids
+        const list = await col.find({}).limit(100).toArray()
+        const ids = [...new Set([...profileQuestions.defaults(), ...list].map((q) => q.questionId))]
+        const items = (await Promise.all(ids.map((questionId) => findOneOrNull(col, { questionId })))).filter(Boolean)
         items.sort((a, b) => a.order - b.order)
         return reply(200, {
           ok: true,
@@ -706,7 +727,7 @@ async function appSettings (params) {
 
       if (method === 'get') {
         const ai = await findOneOrNull(store, { key: settings.AI_KEY })
-        const list = await prompts.find({}).limit(500).toArray()
+        const list = await guide.currentPrompts(client, [], { lenient: true })
         list.sort(guide.comparePrompts)
         const skill = await findOneOrNull(store, { key: skillKey })
         const template = await findOneOrNull(store, { key: templateKey })

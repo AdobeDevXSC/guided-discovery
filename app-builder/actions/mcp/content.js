@@ -2,7 +2,7 @@
 // of app_settings: it holds the Claude key.
 const { ADMIN_ASSESSMENT_IDS, ASSESSMENT_IDS } = require('../assessments/schema')
 const TITLES = require('../assessments/titles.json')
-const questions = require('../lib/questions')
+const { currentQuestions, shownQuestions } = require('../lib/versions-current')
 const settings = require('../lib/settings')
 const guide = require('../lib/guide')
 const { inline } = require('./text')
@@ -19,11 +19,12 @@ const assessmentArgument = {
 }
 const pageArgument = { type: 'integer', minimum: 1, maximum: 1000, description: 'Page of a long result. Leave out for the first page.' }
 
-/** An assessment's saved questions in page order, retired ones included. */
-async function loadQuestions (client, assessment) {
-  const docs = await client.collection(questions.COLLECTION).find({ assessment }).limit(1000).toArray()
-  return docs.sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
-}
+/**
+ * An assessment's saved questions in page order, retired ones included. loadQuestions is for a tool that saves what it reads,
+ * and fails when they can't be read exactly. showQuestions is for showing them.
+ */
+const loadQuestions = currentQuestions
+const showQuestions = shownQuestions
 
 /** The questions as [{ key, title, questions }], in page order. */
 function sectionsOf (docs) {
@@ -57,5 +58,5 @@ function changed (doc) {
 const changedLine = (doc) => (changed(doc) ? `Last changed: ${changed(doc)}.` : '')
 
 module.exports = {
-  ADMIN_ASSESSMENT_IDS, titleOf, nameOf, isDraft, assessmentArgument, pageArgument, loadQuestions, sectionsOf, loadSetting, sharedNote, changed, changedLine
+  ADMIN_ASSESSMENT_IDS, titleOf, nameOf, isDraft, assessmentArgument, pageArgument, loadQuestions, showQuestions, sectionsOf, loadSetting, sharedNote, changed, changedLine
 }

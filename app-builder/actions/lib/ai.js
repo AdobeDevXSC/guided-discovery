@@ -280,6 +280,7 @@ function publicAnalysis (d, now = Date.now()) {
 }
 
 module.exports = {
+  STALE_MS,
   ANALYSES_COLLECTION,
   ANALYSES_INDEXES,
   STATUSES,

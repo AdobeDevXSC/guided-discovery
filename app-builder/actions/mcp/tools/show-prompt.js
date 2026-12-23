@@ -1,4 +1,3 @@
-const settings = require('../../lib/settings')
 const guide = require('../../lib/guide')
 const { WRAPUP_PROMPT } = require('../../lib/ai')
 const { errorResult } = require('../messages')
@@ -14,7 +13,7 @@ module.exports = {
   inputSchema: { type: 'object', properties: { page: pageArgument }, additionalProperties: false },
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
-    const prompts = await client.collection(settings.PROMPTS_COLLECTION).find({}).limit(500).toArray()
+    const prompts = await guide.currentPrompts(client, [], { lenient: true })
     const used = guide.sharedPrompt(prompts)
     const others = prompts.filter((p) => p !== used).sort(guide.comparePrompts)
     const page = pick(splitText((used && used.text) || WRAPUP_PROMPT), args.page)

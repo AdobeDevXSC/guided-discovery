@@ -4,7 +4,6 @@ const crypto = require('crypto')
 const assessments = require('../assessments/schema')
 const { withDb, findOneOrNull } = require('../lib/db')
 const { createStore, ContentError, KINDS, hashOf } = require('../lib/versions')
-const { readOr } = require('../lib/versions-util')
 const { cleanQuestion, nextPlace, titleOf } = require('../lib/versions-questions')
 const questions = require('../lib/questions')
 const settings = require('../lib/settings')
@@ -132,14 +131,12 @@ async function saveSetting (client, assessment, kind, content, editor) {
   }
 }
 
-const allPrompts = (col) => readOr([], () => col.find({}).limit(500).toArray())
-
 // The history follows the prompt that is used: the first by name. A save that keeps it first is a version of its own;
 // anything else is saved as before, and if another prompt is used afterwards, that is recorded as an outside change.
 async function savePrompt (client, { promptId, name, text }, editor) {
   const col = client.collection(settings.PROMPTS_COLLECTION)
   const store = createStore(client)
-  const all = await allPrompts(col)
+  const all = await guide.currentPrompts(client, [promptId])
   const first = guide.sharedPrompt(all)
   const id = promptId || crypto.randomUUID()
   if (promptId && !all.some((p) => p.promptId === promptId)) return reply(404, { ok: false, errors: { promptId: 'not found' } })
@@ -178,7 +175,7 @@ const samePrompt = (promptId, next) => (live) => {
 async function deletePrompt (client, promptId, editor) {
   const col = client.collection(settings.PROMPTS_COLLECTION)
   const store = createStore(client)
-  const all = await allPrompts(col)
+  const all = await guide.currentPrompts(client, [promptId])
   if (!all.some((p) => p.promptId === promptId)) return reply(404, { ok: false, error: 'not found' })
   try {
     if (all.length === 1) await store.saveLive('', 'prompt', samePrompt(promptId, null), { editor })

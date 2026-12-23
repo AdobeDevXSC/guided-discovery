@@ -2,16 +2,15 @@ const { generateAccessToken } = require('@adobe/aio-sdk').Core.AuthClient
 const libDb = require('@adobe/aio-lib-db')
 
 // By default the service reads from a copy that is often some 50 ms behind, so a document that was just saved is
-// "not found" or still the old one. Reads from the primary are always up to date (measured on Stage).
+// "not found" or still the old one. `findOne` from the primary is always up to date (measured on Stage).
+// Never add `find` here without trying it on a real environment: with this option it fails there.
 const READ = { readPreference: 'primary' }
 function readFromPrimary (client) {
   const open = client.collection.bind(client)
   client.collection = (...args) => {
     const col = open(...args)
-    for (const op of ['findOne', 'find', 'countDocuments']) {
-      const read = col[op].bind(col)
-      col[op] = (filter = {}, options = {}) => read(filter, { ...READ, ...options })
-    }
+    const findOne = col.findOne.bind(col)
+    col.findOne = (filter, options = {}) => findOne(filter, { ...READ, ...options })
     return col
   }
   return client
