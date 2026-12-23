@@ -13,6 +13,8 @@ function check (config) {
   for (const [key, o] of Object.entries(config.orgs)) {
     const f = o.features
     if (f !== undefined && (!Array.isArray(f) || !f.every((x) => typeof x === 'string' && x))) throw new Error(`environments.json: features of org "${key}" must be a list of names`)
+    const m = o.mcpAccess
+    if (m !== undefined && (!Array.isArray(m) || !m.every((x) => typeof x === 'string' && x.includes('@')))) throw new Error(`environments.json: mcpAccess of org "${key}" must be a list of email addresses`)
   }
   return config
 }
@@ -69,6 +71,13 @@ const featureEnabledForNamespace = (namespace, name, config = CONFIG) => {
   return Boolean(org) && hasFeature(org, name, config)
 }
 
+// the emails that may manage content through the MCP server until a list is saved in the namespace's database
+// (actions/lib/access.js); an org without "mcpAccess" starts with nobody
+const initialMcpAccess = (namespace, config = CONFIG) => {
+  const org = orgForNamespace(namespace, config)
+  return (org && config.orgs[org].mcpAccess) || []
+}
+
 module.exports = {
   CONFIG,
   TARGETS,
@@ -82,5 +91,6 @@ module.exports = {
   hasFeature,
   featureOrgs,
   orgForNamespace,
-  featureEnabledForNamespace
+  featureEnabledForNamespace,
+  initialMcpAccess
 }

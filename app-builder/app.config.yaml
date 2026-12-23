@@ -21,6 +21,13 @@ application:
             function: actions/mcp/index.js
             web: 'raw'
             runtime: nodejs:22
+            # the access list is in the database; the credentials are passed explicitly because
+            # include-ims-credentials is not reliably applied by the platform (see guided-discovery below)
+            inputs:
+              clientId: $ADMIN_IMS_CLIENT_ID
+              clientSecret: $ADMIN_IMS_CLIENT_SECRET
+              orgId: $ADMIN_IMS_ORG_ID
+              scopes: $ADMIN_IMS_SCOPES
             annotations:
               require-adobe-auth: false
               final: true

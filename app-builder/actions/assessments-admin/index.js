@@ -9,6 +9,8 @@ const ai = require('../lib/ai')
 const guide = require('../lib/guide')
 const profileQuestions = require('../lib/profile-questions')
 const answerErrors = require('../lib/answer-errors')
+const features = require('../lib/features')
+const access = require('../lib/access')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -72,6 +74,11 @@ const DATASETS = {
 //   GET ?dataset=answer-errors &assessment= &op=start|save|answer &responseId= &limit=1..200 &skip=
 //        -> { ok, total, items } answers the public API rejected (400), newest first; owner names are masked
 //   POST {op:'answer-error-delete', errorId} -> { ok, deleted:1 } removes one, by id only
+//   GET ?dataset=mcp-access -> { ok, people: [{ email, addedAt, addedBy, hasSignedIn }], source: 'initial'|'saved' }
+//        who may manage content through the MCP server (lib/access.js); 'initial' = no list saved yet, so the one in
+//        environments.json is used. 404 for an org without the content-mcp feature
+//   POST {op:'mcp-access-save', add:{email} | remove:{email}, editor?} -> { ok, people, source } one change per call;
+//        400 { errors: { email } } for an invalid or duplicate email, someone not listed, or the last person
 //   GET ?dataset=answers-export&assessment=self-guided -> { ok, columns, rows } for the CSV export:
 //        columns = every bank question in page order; rows = { submissionId: latest run's status,
 //        result and answers as text } for every profile with a linked response
@@ -90,6 +97,7 @@ async function main (params) {
   if (params.op === 'llm-rerun') return llmRerun(params)
   if (params.dataset === 'answer-errors') return answerErrorList(params)
   if (params.op === 'answer-error-delete') return answerErrorDelete(params)
+  if (params.dataset === 'mcp-access' || params.op === 'mcp-access-save') return mcpAccess(params)
   if (params.dataset === 'settings' || ['settings-save', 'prompt-save', 'prompt-delete', 'skill-save', 'template-save', 'template-preview'].includes(params.op)) return appSettings(params)
   const dataset = params.dataset || 'assessments'
   const ds = DATASETS[dataset]
@@ -616,6 +624,33 @@ async function answersExport (params) {
   }
 }
 
+// Who may manage content through the MCP server: the list, or one person added or removed.
+async function mcpAccess (params) {
+  if (!features.enabled(features.CONTENT_MCP)) return reply(404, { ok: false, error: 'Copilot access is not available in this environment' })
+  const method = (params.__ow_method || 'get').toLowerCase()
+  if (method !== 'get' && method !== 'post') return reply(405, { ok: false, error: 'method not allowed' })
+  if (method === 'post') {
+    if (params.op !== 'mcp-access-save') return reply(400, { ok: false, error: 'op must be mcp-access-save' })
+    if (Boolean(params.add) === Boolean(params.remove)) return reply(400, { ok: false, error: 'send either add or remove' })
+  }
+  try {
+    return await withDb(params, async (client) => {
+      if (method === 'post') {
+        const editorId = tokenUserId(params)
+        const { error } = params.add
+          ? await access.add(client, params.add.email, editorOf(params), editorId)
+          : await access.remove(client, params.remove.email)
+        if (error) return reply(400, { ok: false, errors: { email: error } })
+        console.log('assessments-admin', params.add ? 'added a person to' : 'removed a person from', 'the MCP access list, by', editorId || 'unknown')
+      }
+      return reply(200, { ok: true, ...await access.list(client) })
+    })
+  } catch (e) {
+    console.error('assessments-admin mcp-access failed:', e.name, e.httpStatusCode, e.message)
+    return reply(500, { ok: false, error: 'internal error' })
+  }
+}
+
 // Settings page: the AI service's API key (stored encrypted, write-only) and the stored prompts.
 async function appSettings (params) {
   const method = (params.__ow_method || 'get').toLowerCase()
@@ -734,7 +769,11 @@ async function appSettings (params) {
 // Who saved it, for the record: the editor's email from the Shell profile, else the token's user id.
 function editorOf (params) {
   const email = String(params.editor || '').trim().slice(0, 200)
-  if (email) return email
+  return email || tokenUserId(params)
+}
+
+// The user id in the caller's token, which the gateway has validated; '' when there is none. Never from the parameters.
+function tokenUserId (params) {
   try {
     const auth = String(((params.__ow_headers || {}).authorization) || '')
     const payload = JSON.parse(Buffer.from(auth.split('.')[1] || '', 'base64url').toString('utf8'))

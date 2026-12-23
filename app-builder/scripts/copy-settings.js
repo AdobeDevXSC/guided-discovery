@@ -3,6 +3,7 @@
 // Production in one org, or the old org to the Marketing org (see environments.json and docs/ci-cd.md).
 //   - app_settings: the encrypted Bedrock API key and the wrap-up skills and templates (every key: the shared
 //                   'skill' / 'template' and the per-assessment 'skill:<id>' / 'template:<id>')
+//                   except 'mcp-access': each environment decides for itself who may manage its content
 //   - ai_prompts:   the saved prompts
 //   - with --questions: the question bank (assessment_questions) and the RFI intake definitions (profile_questions)
 // The saved API key is copied exactly as stored (encrypted). It stays readable in the target only when the target
@@ -21,6 +22,7 @@
 // Workspace files are downloaded from Developer Console; each needs the OAuth Server-to-Server credential with the
 // App Builder Data Services scopes. Only adds or (with --update) updates documents by their own key; it never
 // deletes anything, and it prints names and counts, never values.
+const { KEY: ACCESS_KEY } = require('../actions/lib/access')
 const { fromWorkspaceFile, fromEnvFile, dbOf, all } = require('./lib/workspace-db')
 
 const args = process.argv.slice(2)
@@ -81,6 +83,7 @@ async function main () {
         const id = keyOf(rest)
         if (!id) { console.log(`  ${name}: skipped a document with no ${idFields.join(' / ')}`); continue }
         const label = `${name}/${id}`
+        if (name === 'app_settings' && id === ACCESS_KEY) { console.log(`  skip     ${label} (not copied between environments)`); continue }
         if (existing.has(id)) {
           if (!update) { kept += 1; console.log(`  keep     ${label} (already in the target)`); continue }
           if (!dry) await to.collection(name).updateOne(Object.fromEntries(idFields.map((f) => [f, rest[f]])), { $set: rest })

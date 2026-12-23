@@ -1,8 +1,11 @@
-// Content management MCP server (Streamable HTTP, stateless, JSON responses). For now only the sign-in check:
-// one read-only tool that returns the caller's own Adobe identity. It reads and writes no app data.
-// Before any tool touches content, add the access list: a valid Adobe token alone is not permission.
+// Content management MCP server (Streamable HTTP, stateless, JSON responses). This file handles sign-in and the
+// protocol; the tools are in tools/. Anyone with an Adobe account can sign in, so a valid token is not permission:
+// registry.js refuses every tool that isn't marked open to people who aren't on the access list (lib/access.js).
 const features = require('../lib/features')
+const { createRegistry } = require('./registry')
 const { hostOf } = require('../../environments')
+
+const registry = createRegistry(require('./tools'))
 
 const IMS = 'https://ims-na1.adobelogin.com'
 const ENDPOINT = '/api/v1/web/marketingprototype/mcp'
@@ -10,19 +13,12 @@ const METADATA = '/.well-known/oauth-protected-resource'
 const SCOPES = ['openid', 'email', 'profile']
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
-const WHO_AM_I = {
-  name: 'who_am_i',
-  title: 'Who am I signed in as?',
-  description: 'Returns the name and email of the Adobe account signed in to Guided Discovery. Changes nothing.',
-  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  annotations: { readOnlyHint: true }
-}
-
 // Sent to the assistant when it connects. Without this it answers "what can this do?" from the open repository.
 // Keep the abilities listed here in step with the tools.
 const INSTRUCTIONS = [
   'Guided Discovery is a set of Adobe assessments. The people using this server manage its content and are usually not developers.',
-  'What it can do now: confirm which Adobe account is signed in. It cannot yet see or change questions, prompts, templates, assessments or responses.',
+  'What it can do now: confirm which Adobe account is signed in and whether it has access to manage content. It cannot yet see or change questions, prompts, templates, assessments or responses.',
+  'Signing in is not enough to manage content. Someone who can use the admin viewer adds people there, under Settings.',
   'Answer questions about Guided Discovery and this server only from these instructions and the results of its tools.',
   'Do not look up or mention GitHub, pull requests, branches, source code, scripts or deployments unless the person asks about them.',
   'If something is not possible yet, say so in a sentence. Do not suggest developer workarounds.',
@@ -48,7 +44,19 @@ function parseBody (raw) {
   }
 }
 
-// The caller's Adobe profile, or null when Adobe rejects the token. Throws when Adobe can't be reached.
+// The claims inside a token, or {} when it isn't a readable JWT. The signature isn't checked here, so use this only on
+// a token Adobe has just accepted.
+function claimsOf (token) {
+  try {
+    return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) || {}
+  } catch (e) {
+    return {}
+  }
+}
+
+// The caller's Adobe profile, or null when Adobe rejects the token or it isn't an access token. Throws when Adobe
+// can't be reached. Which app the token was issued to is not checked: Copilot registers its own client with Adobe
+// (dynamic registration), so its client_id isn't known in advance, and Adobe's tokens don't name this server.
 async function adobeUser (headers) {
   const [, token] = /^Bearer\s+(\S+)$/i.exec(headers.authorization || '') || []
   if (!token) return null
@@ -56,28 +64,30 @@ async function adobeUser (headers) {
   if (response.status === 400 || response.status === 401 || response.status === 403) return null
   if (!response.ok) throw new Error(`Adobe sign-in service returned ${response.status}`)
   const user = await response.json()
+  const { type } = claimsOf(token)
+  if (type !== undefined && type !== 'access_token') return null
   return user && user.sub ? user : null
 }
 
-function call (message, user) {
-  const { id, method, params = {} } = message
+async function call (message, user, actionParams) {
+  const { id, method } = message
+  const params = message.params || {}
   switch (method) {
     case 'initialize':
       return result(id, {
         protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'guided-discovery', title: 'Guided Discovery', version: '0.1.0' },
+        serverInfo: { name: 'guided-discovery', title: 'Guided Discovery', version: '0.2.0' },
         instructions: INSTRUCTIONS
       })
     case 'ping':
       return result(id, {})
     case 'tools/list':
-      return result(id, { tools: [WHO_AM_I] })
-    case 'tools/call':
-      if (params.name !== WHO_AM_I.name) return failure(200, id, -32602, 'Unknown tool')
-      return result(id, {
-        content: [{ type: 'text', text: `Signed in to Guided Discovery as ${user.name || 'an Adobe user'} (${user.email || 'email not shared'}).` }]
-      })
+      return result(id, { tools: registry.list() })
+    case 'tools/call': {
+      const reply = await registry.call(params.name, { args: params.arguments, user, params: actionParams })
+      return reply ? result(id, reply) : failure(200, id, -32602, 'Unknown tool')
+    }
     default:
       return failure(200, id, -32601, 'Method not found')
   }
@@ -123,7 +133,7 @@ async function main (params) {
     return failure(400, null, -32600, 'Invalid request')
   }
   if (message.id === undefined) return empty(202)
-  return call(message, user)
+  return call(message, user, params)
 }
 
 exports.main = main

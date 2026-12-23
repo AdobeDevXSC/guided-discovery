@@ -985,6 +985,31 @@ const adminApi = {
       fetch: fetchPost('assessments-admin', { op: 'ai-send', responseId: '<responseId>' }, ADMIN_FETCH_HEADERS + ', '),
     },
     {
+      id: 'admin-mcp-access',
+      title: 'Copilot access',
+      method: 'GET / POST',
+      summary: 'Who may manage content through the MCP server for GitHub Copilot. Everyone listed can edit and publish. `GET ?dataset=mcp-access` returns the list; `op: "mcp-access-save"` adds or removes one person per call and returns the new list. `source` is `initial` until a list is first saved in this environment, then `saved`. `hasSignedIn` tells whether the person has used the MCP server; from then on another Adobe account with the same email is refused, until the person is removed and added again. Only in orgs with the `content-mcp` feature.',
+      fields: [
+        ['op', '"mcp-access-save"', 'POST', ''],
+        ['add.email', 'string', 'add or remove', 'The person to add. Up to 200 characters; saved in lower case. The list can have up to 200 people.'],
+        ['remove.email', 'string', 'add or remove', 'The person to remove. The last person can\u2019t be removed.'],
+        ['editor', 'string', 'no', 'Who made the change (stored as `addedBy`).'],
+      ],
+      success: {
+        status: 200,
+        body: json({
+          ok: true, people: [{ email: 'jordan.rivera@example.com', addedAt: NOW, addedBy: 'sam.patel@example.com', hasSignedIn: true }], source: 'saved',
+        }),
+      },
+      errors: [
+        { status: 400, when: 'Invalid or duplicate email, someone who isn\u2019t listed, a full list, or the last person', body: json({ ok: false, errors: { email: 'This person is already on the list.' } }) },
+        { status: 400, when: 'Both or neither of add and remove', body: json({ ok: false, error: 'send either add or remove' }) },
+        { status: 404, when: 'The org doesn\u2019t have the content-mcp feature', body: json({ ok: false, error: 'Copilot access is not available in this environment' }) },
+      ],
+      curl: [curlGet('assessments-admin', 'dataset=mcp-access', ADMIN_CURL_HEADERS), '', '# add a person', curlPost('assessments-admin', { op: 'mcp-access-save', add: { email: 'jordan.rivera@example.com' } }, ADMIN_CURL_HEADERS), '', '# remove a person', curlPost('assessments-admin', { op: 'mcp-access-save', remove: { email: 'jordan.rivera@example.com' } }, ADMIN_CURL_HEADERS)].join('\n'),
+      fetch: fetchPost('assessments-admin', { op: 'mcp-access-save', add: { email: 'jordan.rivera@example.com' } }, ADMIN_FETCH_HEADERS + ', '),
+    },
+    {
       id: 'admin-answer-errors',
       title: 'Rejected answers',
       method: 'GET / POST',

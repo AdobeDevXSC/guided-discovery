@@ -3,7 +3,7 @@
 An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, then `app-builder/docs/ci-cd.md` for deploys. There is no EDS site any more (the last version is at tag `eds-final`), so ignore EDS conventions.
 
 ## Layout
-- `app-builder/actions/`: the web actions (`assessments`, `assessments-admin`, `guided-discovery`, `ai-analysis`, `items`). Shared code is in `actions/lib/`; scoring rules are in `actions/lib/scoring-config.json`.
+- `app-builder/actions/`: the web actions (`assessments`, `assessments-admin`, `guided-discovery`, `ai-analysis`, `mcp`, `items`). Shared code is in `actions/lib/`; scoring rules are in `actions/lib/scoring-config.json`.
 - `app-builder/web-src/src/`: the React admin viewer (Experience Cloud Shell sign-in): Settings, LLM log, API reference.
 - `app-builder/pages-master/guided-discovery.html`: the master of the public assessment page. This is the file the page's owner edits.
 - `app-builder/web-src/self-guided.html` and `facilitator.html`: **built** from the master by `node scripts/build-pages.js`. Never edit them by hand. The facilitator page takes `?view=executive|practitioner`.
@@ -20,6 +20,7 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
   - `build-pages.js` takes the pages' `API_HOST_OUTSIDE_APP_BUILDER` (the primary org's Stage by default) and the landing page's environment sections from it.
   - Pages served from App Builder follow the host serving them.
   - An org's optional `"features"` list switches features on for that org only. `"facilitator-attendees"` (Marketing only) enables the attendees page, its landing links and download, and saving `attendees` on responses; elsewhere the page shows "This assessment isn't available in this environment.", the download is a 404 and the API refuses attendees with a 400. Actions read it through `actions/lib/features.js` (by `__OW_NAMESPACE`).
+  - An org's optional `"mcpAccess"` list (emails, Marketing only) is who may manage content through the MCP server (`actions/mcp`) until a list is saved in that environment's database. After that only the saved list counts.
 - GitHub Actions deploy through the reusable `deploy.yml`.
   - Every branch push deploys Marketing Stage, then the old org's Stage.
   - A merge to `main` deploys Marketing Production, then the old org's Production, each after its own approval.
@@ -32,6 +33,7 @@ An Adobe App Builder app in `app-builder/`. Read `app-builder/README.md` first, 
 - Attendees (`firstName`, `lastName`, `email`, `role`) are saved on the response. Their emails are shown in the admin viewer only: never in the wrap-up guide and never sent to Claude (Claude gets only the count and roles).
 - The page's dropdown values (country, primary product, industry) must match the server's lists in `actions/assessments/options.json` exactly. A value the server does not list is rejected with a 400 and the person cannot start.
 - The App Builder database holds real people's data. Delete test records only by the explicit IDs you created; never filter deletes by date.
+- A valid Adobe sign-in is not permission to manage content. MCP tools go in `actions/mcp/tools/` and are called only through `actions/mcp/registry.js`, which refuses anyone not on the access list (`actions/lib/access.js`; anyone who can use the admin viewer adds and removes people there, under Settings). Mark a tool `open: true` only if any Adobe user may call it. `copy-settings.js` never copies the access list.
 - Question and option keys are stable IDs stored with answers. Never rename or reuse them.
 - The CDN in front of web actions turns a 403 into an HTML 503 page, so use 400 or 404 for refusals.
 - CORS allows landing.adobe.com, localhost and the action's own host. A page opened from disk (Origin null) is rejected, so test through a local server.
