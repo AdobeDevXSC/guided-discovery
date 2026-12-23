@@ -18,7 +18,7 @@ const ATTENDEES_ONLY = new Set([
 const PAGES = {
   'self-guided': { file: 'self-guided.html', name: 'aa-to-cja-self-guided.html', assessment: 'self-guided', live: true },
   facilitator: { file: 'facilitator.html', name: 'aa-to-cja-facilitator.html', assessment: 'facilitator-led', live: true, views: true, skip: ATTENDEES_ONLY },
-  'aem-facilitator': { file: 'aem-facilitator.html', name: 'aem-sites-facilitator.html', assessment: 'aem-sites' },
+  'aem-facilitator': { file: 'aem-facilitator.html', name: 'aem-sites-facilitator.html', assessment: 'aem-sites', live: true, views: true },
   'facilitator-attendees': {
     file: 'facilitator-attendees.html',
     name: 'aa-to-cja-facilitator-attendees.html',

@@ -306,8 +306,8 @@ test('the question about rebuilding is only asked where publishing changes the p
   const text = await reword('One')
   expect(text).toContain(question)
   expect(await ok('publish_draft', { draft: draftOf(text) })).toContain('assessment-page?assessment=self-guided')
-  const id = db.list('assessment_questions').find((q) => q.assessment === 'aem-sites').questionId
-  const other = await ok('update_questions', { assessment: 'aem-sites', changes: [{ question: id, title: 'Other' }] })
+  const id = db.list('assessment_questions').find((q) => q.assessment === 'facilitator-led').questionId
+  const other = await ok('update_questions', { assessment: 'facilitator-led', changes: [{ question: id, title: 'Other' }] })
   expect(other).not.toContain(question)
   expect(other).toContain('can\'t be rebuilt from here yet')
 })

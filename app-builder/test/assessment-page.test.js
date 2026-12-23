@@ -137,9 +137,9 @@ test('refusals and redirects', async () => {
   expect((await page({ assessment: 'nope' })).statusCode).toBe(400)
   expect((await page({ assessment: '__proto__' })).statusCode).toBe(400)
   expect((await page({})).statusCode).toBe(400)
-  const moved = await page({ assessment: 'aem-facilitator', view: 'executive', version: '"><b>', mode: ['expert'], wrapupTest: 'x', clientSecret: 'hidden' })
+  const moved = await page({ assessment: 'facilitator-attendees', view: 'executive', version: '"><b>', mode: ['expert'], wrapupTest: 'x', clientSecret: 'hidden' })
   expect(moved.statusCode).toBe(302)
-  expect(moved.headers.Location).toBe(`https://${LIVE_NS}.adobeio-static.net/aem-facilitator.html?view=executive`)
+  expect(moved.headers.Location).toBe(`https://${LIVE_NS}.adobeio-static.net/facilitator-attendees.html?view=executive`)
   process.env.__OW_NAMESPACE = OTHER_NS
   expect((await page({ assessment: 'self-guided' })).statusCode).toBe(404)
   expect(withDb).not.toHaveBeenCalled()
@@ -212,6 +212,47 @@ describe('the facilitator page', () => {
   })
 })
 
+describe('the AEM Sites page', () => {
+  const VIEW_LINE = "const VIEW_PROFILE = new URLSearchParams(location.search).get('view') === 'executive' ? 'executive' : 'practitioner';"
+  beforeEach(() => {
+    questions.forget('aem-sites')
+    global.fetch = jest.fn(async () => ({ ok: true, text: async () => `${HTML}<script>${VIEW_LINE}</script>` }))
+    rows = [row('q0-1', 1, { assessment: 'aem-sites', section: 'estate', title: 'Reworded', options: [], display: 'text' }), row('other', 1)]
+  })
+
+  test('has its own bank\'s questions, and reads the view itself', async () => {
+    const res = await page({ assessment: 'aem-facilitator', view: 'executive' })
+    const live = injected(res.body)
+    expect(live.assessment).toBe('aem-sites')
+    expect(live.sections).toMatchObject([{ section: 'estate', questions: [{ question: 'q0-1', text: 'Reworded', display: 'text' }] }])
+    expect(res.body).toContain(VIEW_LINE)
+    expect(global.fetch.mock.calls[0][0]).toBe(`https://${LIVE_NS}.adobeio-static.net/aem-facilitator.html`)
+  })
+
+  test('a download has them too, in the view asked for', async () => {
+    const res = await download({ form: 'aem-facilitator', view: 'executive' })
+    expect(res.headers['Content-Disposition']).toBe('attachment; filename="aem-sites-facilitator-executive.html"')
+    expect(injected(res.body).sections[0].questions[0].text).toBe('Reworded')
+    expect(res.body).toContain("|| 'executive') === 'executive'")
+  })
+
+  test('without the database it keeps its built-in questions and is not cached', async () => {
+    withDb.mockRejectedValue(new Error('down'))
+    const res = await page({ assessment: 'aem-facilitator' })
+    expect(injected(res.body)).toBeNull()
+    expect(res.headers['Cache-Control']).toBe('no-store')
+  })
+
+  test('the old org has no live page, and its download is the static page', async () => {
+    process.env.__OW_NAMESPACE = OTHER_NS
+    expect((await page({ assessment: 'aem-facilitator' })).statusCode).toBe(404)
+    const res = await download({ form: 'aem-facilitator', view: 'executive' })
+    expect(res.body).toBe(`${HTML}<script>${VIEW_LINE}</script>`.replace('https://x.example', `https://${OTHER_NS}.adobeio-static.net`))
+    expect(res.headers['Content-Disposition']).toBe('attachment; filename="aem-sites-facilitator.html"')
+    expect(withDb).not.toHaveBeenCalled()
+  })
+})
+
 test('a draft carries the preview flag and another version', async () => {
   const sections = await questions.sectionsOf(fakeClient({ assessment_questions: rows }), 'self-guided')
   const published = liveData('self-guided', sections)
@@ -224,7 +265,7 @@ test('a draft carries the preview flag and another version', async () => {
 })
 
 describe('the page and the question bank', () => {
-  const { applyLiveQuestions, liveSeed, selfGuided, facilitator, MASTER, SNIPPET } = require('../scripts/build-pages')
+  const { applyLiveQuestions, liveSeed, aemSeed, selfGuided, facilitator, aemFacilitator, MASTER, AEM_MASTER, SNIPPET } = require('../scripts/build-pages')
   const { CODE_CONTROLLED } = require('../actions/lib/code-controlled-questions')
   const master = fs.readFileSync(MASTER, 'utf8')
   const seed = liveSeed()
@@ -281,6 +322,44 @@ describe('the page and the question bank', () => {
     warn.mockRestore()
   })
 
+  describe('of AEM Sites', () => {
+    const aemMaster = fs.readFileSync(AEM_MASTER, 'utf8')
+    const wrapUp = fs.readFileSync(SNIPPET, 'utf8')
+    const build = (change = () => {}, html = aemMaster) => { const bank = aemSeed(); change(bank); return () => aemFacilitator(html, wrapUp, undefined, bank) }
+    const ask = (bank, section, id) => bank[section].data.questions.find((q) => q.id === id)
+    const swap = (from, to) => { expect(aemMaster).toContain(from); return aemMaster.replace(from, to) }
+    let warn
+    beforeEach(() => { warn = jest.spyOn(console, 'warn').mockImplementation(() => {}) })
+    afterEach(() => warn.mockRestore())
+
+    test('they match, and different wording is noted while the page keeps its own', () => {
+      expect(build()).not.toThrow()
+      expect(warn.mock.calls[0][0]).toMatch(/for cloud-readiness\.q3-11\. The page keeps its own/)
+    })
+
+    test.each([
+      ['a question only the bank has', (b) => { b.estate.data.questions.push({ id: 'q0-99', title: 'New', options: [] }) }, /no match on the page for:[^]*estate\.q0-99/],
+      ['a question only the page has', (b) => { b.estate.data.questions.splice(1, 1) }, /would not be saved:[^]*question estate\.q0-2/],
+      ['an option only the bank has', (b) => { ask(b, 'estate', 'q0-3').options.push({ id: 'x', label: 'Version 9' }) }, /no match on the page for:[^]*estate\.q0-3\.x/],
+      ['an option only the page has', (b) => { ask(b, 'estate', 'q0-3').options.pop() }, /option ".+" of estate\.q0-3/],
+      ['a page that accepts several answers where the bank allows one', (b) => { ask(b, 'estate', 'q0-10').display = 'chips-single' }, /the question bank allows one[^]*estate\.q0-10/],
+      ['a version', (b) => { ask(b, 'business-drivers', 'q1-version').options.pop() }, /version "Underused"/],
+      ['a mark', (b) => { ask(b, 'estate', 'flags-0').options.pop() }, /"Needs another owner" mark of estate\.q0-/],
+      ['a name field', (b) => { const { data } = b['team-operations']; data.questions = data.questions.filter((q) => q.id !== 'q8-1-name') }, /name field of team-operations\.q8-1/]
+    ])('the build stops for %s', (name, change, message) => {
+      expect(build(change)).toThrow(message)
+    })
+
+    test('the build stops when a signal looks for an answer that is gone, or the page lost a function', () => {
+      expect(build(undefined, swap('"2.1 Heavily customized"', '"2.1 Heavily changed"'))).toThrow(/2\.1 Heavily changed/)
+      expect(build(undefined, swap('function discPromptById(', 'function promptById('))).toThrow(/function discPromptById/)
+    })
+
+    test('a master with Windows line endings gives the same page', () => {
+      expect(build(undefined, aemMaster.replace(/\n/g, '\r\n'))().html).toBe(build()().html)
+    })
+  })
+
   test('a master with Windows line endings gives the same pages', () => {
     const wrapUp = fs.readFileSync(SNIPPET, 'utf8')
     const windows = master.replace(/\n/g, '\r\n')
@@ -296,8 +375,9 @@ describe('the page and the question bank', () => {
   })
 
   test('the code-controlled list only names keys the bank has', () => {
-    for (const { section, question, option, reason } of CODE_CONTROLLED) {
-      const q = sectionIn(seed, section).questions.find((x) => x.id === question)
+    const aem = aemSeed()
+    for (const { assessment, section, question, option, reason } of CODE_CONTROLLED) {
+      const q = sectionIn(assessment === 'aem-sites' ? aem : seed, section).questions.find((x) => x.id === question)
       expect(q).toBeDefined()
       if (option) expect(q.options.map((o) => o.id)).toContain(option)
       expect(reason).toBeTruthy()

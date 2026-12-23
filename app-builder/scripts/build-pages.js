@@ -15,6 +15,9 @@
 // It also builds the AEM Sites facilitator page from its own master (pages-master/aem-facilitator.html):
 //   web-src/aem-facilitator.html  the master as it is, with the current wrap-up guide code; saves as "aem-sites"
 //                                 with the view from ?view=executive|practitioner
+//                                 It also gets its own live questions code (web-src/live-questions-aem.snippet.js),
+//                                 checked against scripts/aem-sites-questions.json in the same way. It keeps its own
+//                                 wording until the bank's is edited.
 // and the facilitator page with attendees from its master (pages-master/facilitator-attendees.html):
 //   web-src/facilitator-attendees.html  the master as it is, with the current wrap-up guide code; saves as
 //                                 "facilitator-led" with the view and the attendee list. Only for orgs with the
@@ -41,6 +44,8 @@ const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
 const SNIPPET = path.join(ROOT, 'web-src', 'wrapup-guide.snippet.js')
 const LIVE_SNIPPET = path.join(ROOT, 'web-src', 'live-questions.snippet.js')
+const LIVE_AEM_SNIPPET = path.join(ROOT, 'web-src', 'live-questions-aem.snippet.js')
+const AEM_SEED = path.join(ROOT, 'scripts', 'aem-sites-questions.json')
 const LIVE_SEED = path.join(ROOT, 'test', 'fixtures', 'self-guided-questions.json')
 const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
 const ATTENDEES_MASTER = path.join(ROOT, 'pages-master', 'facilitator-attendees.html')
@@ -95,18 +100,23 @@ const BASELINE_SLOT = '/*live-questions-baseline*/null/*end-live-questions-basel
 // Goes just before the wrap-up code, or replaces the block a master already carries. `seed`: the questions the page
 // was written with, or null for a page that isn't converted.
 function applyLiveQuestions (html, seed, snippet = fs.readFileSync(LIVE_SNIPPET, 'utf8')) {
-  if (snippet.split(SLOT).length !== 2) throw new Error('the live questions code has no single place for the data')
   let baseline = 'null'
   if (seed) {
     html = unixLines(html)
     const pageText = checkPageQuestions(html, seed, snippet)
-    const { sections } = liveData('', new Map(Object.entries(seed).map(([id, value]) => [id, { data: value.data || value }])))
-    baseline = scriptJson({ sections: withPageText(sections, pageText) })
+    baseline = scriptJson({ sections: withPageText(seedSections(seed), pageText) })
   }
-  const block = `${LIVE_START}\n${replaceOnce(snippet.trim(), BASELINE_SLOT, baseline)}\n${LIVE_END}\n`
-  const a = html.indexOf(LIVE_START)
+  return insertLiveBlock(html, LIVE_START, snippet, baseline)
+}
+
+const seedSections = (seed) => liveData('', new Map(Object.entries(seed).map(([id, value]) => [id, { data: value.data || value }]))).sections
+
+function insertLiveBlock (html, start, snippet, baseline) {
+  if (snippet.split(SLOT).length !== 2) throw new Error('the live questions code has no single place for the data')
+  const block = `${start}\n${replaceOnce(snippet.trim(), BASELINE_SLOT, baseline)}\n${LIVE_END}\n`
+  const a = html.indexOf(start)
   if (a >= 0) {
-    if (html.split(LIVE_START).length !== 2 || html.split(LIVE_END).length !== 2) throw new Error('the live questions markers in the master are not a single pair')
+    if (html.split(start).length !== 2 || html.split(LIVE_END).length !== 2) throw new Error('the live questions markers in the master are not a single pair')
     html = html.slice(0, a) + html.slice(html.indexOf(LIVE_END) + LIVE_END.length + 1)
   }
   return replaceOnce(html, WRAP_START, block + WRAP_START)
@@ -197,11 +207,19 @@ function checkPageQuestions (html, seed, snippet) {
   for (const label of new Set(Object.values(constant('SUMMARY_ROWS')).flatMap((rows) => rows || []))) if (!html.includes(`sumRow('${label}',`)) missing.push(`summary row "${label}"`)
   for (const label of Object.values(constant('SNAPSHOT_ROWS'))) if (!html.includes(`snapshot.push(['${label}',`)) missing.push(`one-pager row "${label}"`)
 
+  stopOnProblems({ pageOnly, missing, tooMany, seedFile: LIVE_SEED })
+  if (differs.size) {
+    console.warn(`Note: the page's wording differs from the question bank for ${[...differs.keys()].join(', ')}. With live questions the page shows the bank's wording; to change it, edit the question bank.`)
+  }
+  return differs
+}
+
+function stopOnProblems ({ pageOnly, missing, tooMany, seedFile, single = 'single:true' }) {
   const problems = []
   if (pageOnly.length) {
     problems.push(`The page has questions or answers that the question bank doesn't have, so what people choose there would not be saved:
   - ${pageOnly.join('\n  - ')}
-  Add them to the question bank and to ${path.relative(ROOT, LIVE_SEED)}, or take them off the page.
+  Add them to the question bank and to ${path.relative(ROOT, seedFile)}, or take them off the page.
   If only the wording of an answer changed, change it in the question bank instead: the page shows the bank's wording.`)
   }
   if (missing.length) {
@@ -212,13 +230,9 @@ function checkPageQuestions (html, seed, snippet) {
   if (tooMany.length) {
     problems.push(`The page lets people choose several answers where the question bank allows one, so their answers would not be saved:
   - ${tooMany.join('\n  - ')}
-  Put single:true back on the page.`)
+  Put ${single} back on the page.`)
   }
   if (problems.length) throw new Error(`live questions: ${problems.join('\n')}`)
-  if (differs.size) {
-    console.warn(`Note: the page's wording differs from the question bank for ${[...differs.keys()].join(', ')}. With live questions the page shows the bank's wording; to change it, edit the question bank.`)
-  }
-  return differs
 }
 
 // The sections with the page's wording where it differs, so the page sees the bank's wording as a change to show.
@@ -231,6 +245,95 @@ function withPageText (sections, differs) {
       return { ...q, text: pick(at, q.text), help: pick(`${at} help`, q.help), options: q.options.map((o) => ({ ...o, label: pick(`${at}.${o.key}`, o.label) })) }
     })
   }))
+}
+
+/* ---- the AEM Sites page: its questions are in its own SECTIONS, by number ---- */
+const LIVE_AEM_START = LIVE_START.replace('live-questions.snippet.js', 'live-questions-aem.snippet.js')
+const SHARED_SLOT = '/*live-questions-shared*/'
+
+// The AEM code starts with the same helpers and draft preview as the other pages', taken from their code.
+function aemLiveSnippet () {
+  const other = fs.readFileSync(LIVE_SNIPPET, 'utf8')
+  const from = other.indexOf('const esc=')
+  const to = other.indexOf('function applyLiveQuestions(')
+  if (from < 0 || to < from) throw new Error('live questions: the shared part of web-src/live-questions.snippet.js was not found')
+  return replaceOnce(fs.readFileSync(LIVE_AEM_SNIPPET, 'utf8'), SHARED_SLOT, other.slice(from, to).trim())
+}
+
+const DISPLAYS = { single: 'chips-single', multiple: 'chips-multi', text: 'text' }
+/** scripts/aem-sites-questions.json in the shape of the other seed: section -> { data }. */
+function aemSeed () {
+  const seed = {}
+  for (const q of JSON.parse(fs.readFileSync(AEM_SEED, 'utf8')).questions) {
+    const section = seed[q.section] || (seed[q.section] = { data: { sectionId: q.section, eyebrow: q.sectionTitle, questions: [] } })
+    section.data.questions.push({
+      id: q.questionId, title: q.title, help: q.help || '', display: DISPLAYS[q.type], required: q.required === true, options: (q.options || []).map((o) => ({ id: o.key, label: o.label }))
+    })
+  }
+  return seed
+}
+
+// The same check as checkPageQuestions for the AEM page. Besides its questions, the bank has the answers its own code
+// saves: the version (q1-version), the questions marked "Needs another owner" (flags-N) and the names (qN-M-name).
+// The page keeps its own wording until the bank's is edited, so different wording is only noted.
+function checkAemQuestions (html, seed, snippet) {
+  const read = (name, pattern) => {
+    const found = html.match(new RegExp(`^const ${name}\\s*=\\s*(${pattern});`, 'm'))
+    if (!found) throw new Error(`live questions: the page has no list ${name}`)
+    return vm.runInNewContext(`(${found[1]})`)
+  }
+  const pageSections = read('SECTIONS', '\\[[\\s\\S]*?^\\]')
+  const signals = read('SIGNALS', '\\[[\\s\\S]*?^\\]')
+  const versions = read('VERSIONS', '\\[[\\s\\S]*?\\]')
+  const sectionKeys = read('API_SECTIONS', '\\[.*?\\]')
+  const versionKeys = read('VERSION_KEYS', '\\{.*?\\}')
+  const keyOf = (q) => (q.version ? versionKeys[q.version] : `q${String(q.id).replace('.', '-')}`)
+  const missing = []
+  const pageOnly = []
+  const tooMany = []
+  const differs = []
+  const bank = new Map(Object.values(seed).flatMap(({ data }) => data.questions.map((q) => [`${data.sectionId}.${q.id}`, q])))
+  const onPage = new Set()
+  const byNumber = new Map()
+  if (pageSections.length !== sectionKeys.length) throw new Error(`live questions: the page has ${pageSections.length} sections and ${sectionKeys.length} section keys`)
+  pageSections.forEach(({ qs }, n) => {
+    const section = sectionKeys[n]
+    const flags = `${section}.flags-${n}`
+    onPage.add(flags)
+    const flagged = bank.get(flags)
+    if (!flagged) pageOnly.push(`the "Needs another owner" mark of section ${n} (${flags})`)
+    for (const q of qs) {
+      const at = `${section}.${keyOf(q)}`
+      const known = bank.get(at)
+      onPage.add(at)
+      byNumber.set(String(q.id), q)
+      if (!known) { pageOnly.push(`question ${at} ("${q.q}")`); continue }
+      if (plainText(q.q) !== known.title) differs.push(at)
+      if ((q.type === 'text') !== (known.display === 'text')) missing.push(`${at} as ${known.display === 'text' ? 'a text question' : 'a question with answers to choose from'}`)
+      if (q.type === 'multi' && known.display === 'chips-single') tooMany.push(at)
+      for (const o of known.options) if (!q.options.some((v) => norm(v) === norm(o.label))) missing.push(`${at}.${o.id} ("${o.label}")`)
+      for (const v of q.options) if (!known.options.some((o) => norm(v) === norm(o.label))) pageOnly.push(`option "${v}" of ${at}`)
+      if (flagged && !flagged.options.some((o) => o.id === keyOf(q))) pageOnly.push(`the "Needs another owner" mark of ${at} (an option of ${flags})`)
+      if (q.optText && q.type !== 'text') {
+        onPage.add(`${at}-name`)
+        if (!bank.has(`${at}-name`)) pageOnly.push(`the name field of ${at} (${at}-name)`)
+      }
+    }
+  })
+  const version = `${sectionKeys[1]}.q1-version`
+  onPage.add(version)
+  for (const v of versions) if (!((bank.get(version) || {}).options || []).some((o) => o.id === v.id)) pageOnly.push(`version "${v.label}" (an option of ${version})`)
+  for (const at of bank.keys()) if (!onPage.has(at)) missing.push(at)
+  for (const s of signals) {
+    for (const ref of s.any) {
+      const [, number, text] = ref.match(/^(\d+\.\d+) (.+)$/) || []
+      const q = byNumber.get(number)
+      if (!q || !q.options.some((v) => v.toLowerCase() === text.toLowerCase())) missing.push(`"${ref}", which the page's signal ${s.id} looks for`)
+    }
+  }
+  for (const [, name] of snippet.matchAll(/\bwrap\('(\w+)'/g)) if (!html.includes(`function ${name}(`)) missing.push(`function ${name}`)
+  stopOnProblems({ pageOnly, missing, tooMany, seedFile: AEM_SEED, single: '"type": "single"' })
+  if (differs.length) console.warn(`Note: the AEM page's wording differs from the question bank for ${differs.join(', ')}. The page keeps its own until the question bank is edited.`)
 }
 
 const liveSeed = () => JSON.parse(fs.readFileSync(LIVE_SEED, 'utf8'))
@@ -306,7 +409,8 @@ const AEM_SNIPPET_EDITS = [
   ["'-Analytics-Modernization-Guide'", "'-Experience-Manager-Modernization-Guide'"],
   ["if (window.CURRENT_PAGE_ID === 'onepager') renderOnePager();", "if (window.CURRENT_PAGE_ID === 'summary') renderSummary();"]
 ]
-function aemFacilitator (master, snippet, config = envs.CONFIG) {
+function aemFacilitator (master, snippet, config = envs.CONFIG, seed = aemSeed()) {
+  master = unixLines(master)
   const found = master.match(BASE_ANCHOR) || []
   if (found.length !== 1 || found[0].startsWith("const BASE='")) throw new Error(`pages-master/${AEM_FILE} must contain exactly once: the API base line (API_HOST_OUTSIDE_APP_BUILDER)`)
   for (const line of ["const ASSESSMENT='aem-sites';", `const SOURCE='app-builder:/${AEM_FILE}';`]) {
@@ -315,7 +419,9 @@ function aemFacilitator (master, snippet, config = envs.CONFIG) {
   if (!master.includes(WRAP_START)) throw new Error(`pages-master/${AEM_FILE} has no wrap-up markers`)
   const html = replaceOnce(master, found[0], baseLine(config))
   const aemSnippet = AEM_SNIPPET_EDITS.reduce((text, [from, to]) => replaceOnce(text, from, to), snippet)
-  return { file: AEM_FILE, html: applyWrapUp(html, aemSnippet) }
+  const live = aemLiveSnippet()
+  checkAemQuestions(html, seed, live)
+  return { file: AEM_FILE, html: insertLiveBlock(applyWrapUp(html, aemSnippet), LIVE_AEM_START, live, scriptJson({ sections: seedSections(seed) })) }
 }
 
 // The facilitator page with attendees carries its own App Builder block like the AEM page. It belongs to the orgs with
@@ -538,7 +644,7 @@ function main () {
   const master = fs.readFileSync(masterPath, 'utf8')
   const snippet = fs.readFileSync(SNIPPET, 'utf8')
   const pages = build(master, snippet)
-  const aem = aemFacilitator(unixLines(fs.readFileSync(AEM_MASTER, 'utf8')), snippet)
+  const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
   const attendees = facilitatorAttendees(unixLines(fs.readFileSync(ATTENDEES_MASTER, 'utf8')), snippet)
   for (const { file, html } of [...pages, aem, attendees]) write(path.join(ROOT, 'web-src', file), html)
   // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
@@ -550,6 +656,6 @@ function main () {
 
 if (require.main === module) main()
 module.exports = {
-  build, applyLiveQuestions, checkPageQuestions, liveSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, landing, baseLine,
+  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, liveSeed, aemSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, landing, baseLine,
   MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
 }

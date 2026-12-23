@@ -59,9 +59,62 @@ const FACILITATOR = [
     .map((path) => at(path, 'layout', NOT_EXECUTIVE))
 ]
 
+// The AEM Sites page has its own master and its own rules.
+const both = (path, reason, ...kinds) => kinds.map((kind) => at(path, kind, reason))
+const signal = (path, names) => at(path, 'rule', `some of its original answers count toward ${names} on the "Service prescription" page, which only Adobe sees. That keeps working when an answer is reworded, but the page doesn't notice when its meaning changes. A newly added answer doesn't count toward anything there.`)
+const AEM = [
+  ...both('business-drivers.q1-version', `people don't see this as a question. The page fills it in with the version chosen at the start or in the link. The names of the versions on the page are ${FIXED}.`, 'text', 'layout', 'rule'),
+  ...[['q1-v1', 'Approved but stuck'], ['q1-v2', 'Cost under pressure'], ['q1-v3', 'Not sold yet'], ['q1-v4', 'Underused']].flatMap(([key, version]) =>
+    both(`business-drivers.${key}`, `it is only asked when the version "${version}" is chosen, and always at the end of the Discovery step.`, 'text', 'order')),
+  // the "Needs another owner" checkbox under each question
+  ...['estate', 'business-drivers', 'current-platform', 'cloud-readiness', 'content-authoring',
+    'performance-delivery', 'edge-delivery', 'integrations-compliance', 'team-operations', 'migration-approach'].flatMap((section, n) =>
+    both(`${section}.flags-${n}`, `people don't see this as a question. It keeps which questions of this section someone marked with "Needs another owner", and that text is ${FIXED}. Only questions listed in its answers can be marked, so add a new question here if people should be able to mark it.`, 'text', 'layout', 'rule')),
+  ...['estate.q0-9-name', 'team-operations.q8-1-name'].flatMap((path) =>
+    both(path, 'it is shown as a small text field under the question about the same topic, with the help text inside the field. It has no place of its own, and it disappears together with that question.', 'text', 'order', 'rule')),
+  // also answered one by one as cards
+  ...['business-drivers.q1-4', 'current-platform.q2-9', 'content-authoring.q4-5', 'performance-delivery.q5-3',
+    'performance-delivery.q5-8', 'edge-delivery.q6-4', 'edge-delivery.q6-6', 'edge-delivery.q6-8', 'edge-delivery.q6-9',
+    'integrations-compliance.q7-7', 'team-operations.q8-6', 'team-operations.q8-7', 'team-operations.q8-10', 'migration-approach.q9-5'].flatMap((path) => [path, `${path}.yes`, `${path}.no`]).map((path) =>
+    at(path, 'layout', `people can also answer it on a card with the two buttons Yes and No, which are ${FIXED}. An added answer can only be chosen in the list of questions.`)),
+  ...['content-authoring.q4-2', 'performance-delivery.q5-2', 'edge-delivery.q6-1',
+    'edge-delivery.q6-7', 'integrations-compliance.q7-4', 'integrations-compliance.q7-5'].map((path) =>
+    at(path, 'layout', `it is a slider made of the original answers. Their order is ${FIXED}. Added answers appear as buttons below the slider.`)),
+  ...[
+    ['estate.q0-10', '"Performance and SEO are a business problem" and "End-of-support or contract deadline"'],
+    ['estate.q0-11', '"Platform-level authorization required (FedRAMP or equivalent)"'],
+    ['business-drivers.q1-3', '"Performance and SEO are a business problem"'],
+    ['current-platform.q2-1', '"Heavily customized, legacy Maven, mixed mutable/immutable" and "Reasonably clean, archetype-aligned code base"'],
+    ['current-platform.q2-2', '"Heavily customized, legacy Maven, mixed mutable/immutable"'],
+    ['current-platform.q2-3', '"Classic UI, static templates, foundation components"'],
+    ['current-platform.q2-4', '"Classic UI, static templates, foundation components"'],
+    ['current-platform.q2-5', '"Classic UI, static templates, foundation components"'],
+    ['current-platform.q2-6', '"Weak internal DevOps or cloud skills"'],
+    ['current-platform.q2-9', '"Reasonably clean, archetype-aligned code base"'],
+    ['cloud-readiness.q3-1', '"Heavily customized, legacy Maven, mixed mutable/immutable"'],
+    ['cloud-readiness.q3-2', '"Heavily customized, legacy Maven, mixed mutable/immutable" and "Reasonably clean, archetype-aligned code base"'],
+    ['cloud-readiness.q3-9', '"Heavily customized, legacy Maven, mixed mutable/immutable" and "Reasonably clean, archetype-aligned code base"'],
+    ['cloud-readiness.q3-12', '"Heavily customized, legacy Maven, mixed mutable/immutable" and "Reasonably clean, archetype-aligned code base"'],
+    ['performance-delivery.q5-1', '"Performance and SEO are a business problem"'],
+    ['performance-delivery.q5-2', '"Performance and SEO are a business problem"'],
+    ['performance-delivery.q5-3', '"Performance and SEO are a business problem"'],
+    ['performance-delivery.q5-8', '"Heavy back-end (Java) processing or third-party-sourced content"'],
+    ['edge-delivery.q6-6', '"Wants a simpler code base and has a small developer team"'],
+    ['edge-delivery.q6-8', '"Heavy back-end (Java) processing or third-party-sourced content"'],
+    ['edge-delivery.q6-9', '"Heavy back-end (Java) processing or third-party-sourced content"'],
+    ['integrations-compliance.q7-7', '"Platform-level authorization required (FedRAMP or equivalent)"'],
+    ['team-operations.q8-2', '"Wants a simpler code base and has a small developer team"'],
+    ['team-operations.q8-4', '"Weak internal DevOps or cloud skills"'],
+    ['team-operations.q8-5', '"Weak internal DevOps or cloud skills"'],
+    ['team-operations.q8-6', '"Weak internal DevOps or cloud skills"'],
+    ['migration-approach.q9-1', '"End-of-support or contract deadline"']
+  ].map(([path, names]) => signal(path, names))
+]
+
 const CODE_CONTROLLED = [
   ...SHARED.map((entry) => ({ assessment: 'self-guided', ...entry })),
-  ...[...SHARED, ...FACILITATOR].map((entry) => ({ assessment: 'facilitator-led', ...entry }))
+  ...[...SHARED, ...FACILITATOR].map((entry) => ({ assessment: 'facilitator-led', ...entry })),
+  ...AEM.map((entry) => ({ assessment: 'aem-sites', ...entry }))
 ]
 
 module.exports = { CODE_CONTROLLED }
