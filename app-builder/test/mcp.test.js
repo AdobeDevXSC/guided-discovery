@@ -29,7 +29,8 @@ const METADATA = '/.well-known/oauth-protected-resource'
 
 describe('MCP sign-in check', () => {
   const saved = { ns: process.env.__OW_NAMESPACE, fetch: global.fetch }
-  const rename = tools[1].handler
+  const renameTool = tools.find((t) => t.name === 'rename')
+  const rename = renameTool.handler
   let data
   const listed = (...people) => { data.app_settings = [{ key: 'mcp-access', people, revision: 'r1' }] }
 
@@ -149,7 +150,7 @@ describe('MCP sign-in check', () => {
   })
 
   test('a tool whose schema has a rule that isn\'t checked can\'t be registered', () => {
-    const tool = { ...tools[1], inputSchema: { type: 'object', properties: { t: { type: 'string', maxLength: 5, pattern: 'x' } }, additionalProperties: false } }
+    const tool = { ...renameTool, inputSchema: { type: 'object', properties: { t: { type: 'string', maxLength: 5, pattern: 'x' } }, additionalProperties: false } }
     expect(() => createRegistry([tool])).toThrow(/pattern/)
   })
 

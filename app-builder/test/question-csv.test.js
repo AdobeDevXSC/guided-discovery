@@ -27,6 +27,12 @@ test('custom layouts add their choices and source question', () => {
   expect(second).toMatchObject({ Section: 'estate', 'Answer type': 'Choice per item', 'Choices for each option': 'gap | Gap', 'Options come from question': 'channels' })
 })
 
+test('a Retired column is added only when a question is retired', () => {
+  const gone = { ...channels, questionId: 'gone', retired: true }
+  expect(cells(questionTable([channels, gone])).map((r) => r.Retired)).toEqual(['No', 'Yes'])
+  expect(questionTable([channels, { ...channels, retired: false }]).columns.map((c) => c.label)).toEqual(questionTable([channels]).columns.map((c) => c.label))
+})
+
 test('the template has the same columns and only guidance rows', () => {
   const template = templateTable()
   expect(template.columns.map((c) => c.label)).toEqual(questionTable([]).columns.map((c) => c.label))

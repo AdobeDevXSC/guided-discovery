@@ -293,16 +293,16 @@ function environmentPanel (env, pad, config = envs.CONFIG) {
   return panel.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
 }
 
-// How to add the content MCP server to GitHub Copilot, for orgs with the feature. Stage only: the server is a sign-in
-// test and isn't in Production yet.
+// How to add the content MCP server to GitHub Copilot, for orgs with the feature. Stage only: the
+// server isn't in Production yet.
 function copilotSection (env, pad) {
   const section = `<section class="environment copilot" aria-labelledby="${env.org}-copilot-heading">
   <div class="environment-heading">
     <h2 id="${env.org}-copilot-heading">Connect GitHub Copilot</h2>
-    <span class="environment-label">Sign-in test</span>
+    <span class="environment-label">Read only</span>
   </div>
   <div class="environment-content">
-    <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. For now it only confirms who you are signed in as. It can't see or change questions, prompts, templates, or responses.</p>
+    <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. You can ask it to show the questions, skill, prompt, templates, and scoring, and to give you the questions as a spreadsheet. It can't change anything yet, and it never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings.</p>
     <h3>Server details</h3>
     <dl class="server-details">
       <dt>Name</dt><dd><code>guided-discovery</code></dd>

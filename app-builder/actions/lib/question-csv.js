@@ -30,17 +30,18 @@ const COLUMNS = [
   { label: 'Required', value: (q) => (q.required ? 'Yes' : 'No') },
   { label: 'Options', value: (q) => lines(q.options) }
 ]
-// only custom layouts have these, so the columns are added only when a question uses them
-const CUSTOM_COLUMNS = [
+// added only when a question uses them: the first two are for custom layouts
+const EXTRA_COLUMNS = [
   { label: 'Choices for each option', used: (q) => (q.choices || []).length > 0, value: (q) => lines(q.choices) },
-  { label: 'Options come from question', used: (q) => Boolean(q.itemsFrom), value: (q) => q.itemsFrom }
+  { label: 'Options come from question', used: (q) => Boolean(q.itemsFrom), value: (q) => q.itemsFrom },
+  { label: 'Retired', used: (q) => q.retired === true, value: (q) => (q.retired === true ? 'Yes' : 'No') }
 ]
 
 const table = (columns, rows) => ({ columns: columns.map(({ label, value }) => ({ label, value })), rows })
 
 /** Every question given, in page order: { columns:[{label, value(row)}], rows }. */
 function questionTable (questions) {
-  return table([...COLUMNS, ...CUSTOM_COLUMNS.filter((c) => questions.some(c.used))], questions)
+  return table([...COLUMNS, ...EXTRA_COLUMNS.filter((c) => questions.some(c.used))], questions)
 }
 
 const NOTES = [
