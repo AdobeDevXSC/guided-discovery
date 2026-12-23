@@ -2,24 +2,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchProfileQuestions, fetchQuestions, saveProfileQuestion, saveQuestion,
 } from './api';
+import { toCsv, download } from './csv';
+import { TYPE_LABELS, questionTable, templateTable } from '../../actions/lib/question-csv';
 
 // The question bank for one assessment: full question text and keys, editable, plus "Add question".
 // Keys are fixed once saved and saved options can be relabelled but not removed, so stored answers
 // keep their meaning (the API enforces the same rules).
 
-const TYPE_OF_DISPLAY = {
-  'cards-single': 'Single choice',
-  'chips-single': 'Single choice',
-  slider: 'Single choice (slider)',
-  'cards-multi': 'Multiple choice',
-  'chips-multi': 'Multiple choice',
-  swipe: 'Multiple choice (swipe)',
-  inventory: 'Multiple choice (inventory)',
-  text: 'Free text',
-  sort: 'Choice per option',
-  'per-item': 'Choice per item',
-  'owner-cards': 'Owner per option',
-};
 const NEW_TYPES = [['single', 'Single choice'], ['multiple', 'Multiple choice'], ['text', 'Free text']];
 const PROFILE_TYPE_LABELS = {
   text: 'Free text',
@@ -32,7 +21,7 @@ const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
   .slice(0, 64);
 
-const typeLabel = (q) => TYPE_OF_DISPLAY[q.display] || q.display;
+const typeLabel = (q) => TYPE_LABELS[q.display] || q.display;
 const blank = (section) => ({
   isNew: true,
   questionId: '',
@@ -197,7 +186,7 @@ function Editor({
           </>
         ) : (
           <p className="muted">
-            Section: <strong>{draft.sectionTitle}</strong> <code>{draft.section}</code> · {TYPE_OF_DISPLAY[draft.display] || draft.display}
+            Section: <strong>{draft.sectionTitle}</strong> <code>{draft.section}</code> · {TYPE_LABELS[draft.display] || draft.display}
           </p>
         )}
 
@@ -326,6 +315,10 @@ export default function QuestionsPage({
       ...(x.options || []).flatMap((o) => [o.id, o.label])].join(' ').toLowerCase().includes(q)));
   }, [items, section, query]);
 
+  // the whole assessment, whatever the filters show; the RFI fields are the same for every assessment
+  const bankQuestions = items.filter((q) => !q.field);
+  const downloadTable = (filename, { columns, rows: tableRows }) => download(filename, toCsv(columns, tableRows));
+
   const open = (draftValue) => { setDraft(draftValue); setErrors(null); setMessage(null); };
 
   const save = async () => {
@@ -382,6 +375,17 @@ export default function QuestionsPage({
         </div>
         <div className="actions">
           <button type="button" className="ghost" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={loading || Boolean(error) || !bankQuestions.length}
+            onClick={() => downloadTable(`${assessment}-questions-${new Date().toISOString().slice(0, 10)}.csv`, questionTable(bankQuestions))}
+          >
+            Download questions
+          </button>
+          <button type="button" className="ghost" onClick={() => downloadTable('new-assessment-template.csv', templateTable())}>
+            Download new assessment template
+          </button>
           {section !== 'rfi-intake' && (
             <button type="button" className="primary" onClick={() => open(blank(section))}>Add question</button>
           )}

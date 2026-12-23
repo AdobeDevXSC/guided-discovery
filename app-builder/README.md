@@ -27,7 +27,7 @@ The public environment landing page is served at `/` on every host. It links to 
 | Profiles API | `actions/assessments`: the assessment's initial form (`cja_assessments`, people in `cja_users`) |
 | Responses API | `actions/guided-discovery`: answers, progress and results (`assessment_responses`), plus `GET ?op=questions` |
 | Admin API | `actions/assessments-admin`: lists, deletes, the question bank, exports; needs an Adobe IMS token (`require-adobe-auth`) |
-| Question bank | `assessment_questions`, edited on the viewer's Questions page (`actions/lib/questions.js`) |
+| Question bank | `assessment_questions`, edited on the viewer's Questions page (`actions/lib/questions.js`). The page also downloads an assessment's questions, and a blank template for a new assessment, as CSV (`actions/lib/question-csv.js`) |
 | RFI intake definitions | `profile_questions`, seeded on first admin read and editable in the Questions page's RFI intake section; reference only and not connected to the public form |
 | Scoring rules | `actions/lib/scoring-config.json`, used by `actions/lib/scoring.js` |
 | Settings (AI API key, shared prompt, skill and template) | the viewer's Settings page: `app_settings` and `ai_prompts`, via `actions/lib/settings.js`. The API key is stored encrypted and never returned. Send to AI and Finish & Wrap Up use the same prompt, skill/resources and template. The skill and template are per assessment (keys `skill:<assessment>` / `template:<assessment>`, picked on the Settings page); the CJA assessments fall back to the shared `skill` / `template`, `aem-sites` never does |
