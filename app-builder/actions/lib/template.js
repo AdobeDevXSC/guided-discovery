@@ -54,7 +54,21 @@ for (const name of ['each', 'with', 'if', 'unless', 'blockHelperMissing']) {
   })
 }
 
-const RULES = /^(blocks can be at most|the names __proto__)/
+const RULES = /^(blocks can be at most|the names __proto__|raw output|partials, lookup and log)/
+
+const RAW_OUTPUT = 'raw output ({{{ }} or {{& }}) is not allowed; use {{field}}'
+const BANNED_HELPERS = new Set(['lookup', 'log'])
+// The name Handlebars looks a helper up by: the first part of the path, or a literal such as "log" itself.
+const calledName = ({ type, path }) => /^(MustacheStatement|BlockStatement|SubExpression)$/.test(type) ? (path.parts ? path.parts[0] : String(path.original)) : null
+
+// Refuses raw output, partials, decorators and the helpers lookup and log anywhere in the parsed template.
+function checkAllowed (node) {
+  if (!isObject(node)) return
+  if (/^(Partial|Decorator)/.test(node.type) || BANNED_HELPERS.has(calledName(node))) throw new Error('partials, lookup and log are not supported')
+  if (node.escaped === false) throw new Error(RAW_OUTPUT)
+  Object.values(node).forEach(checkAllowed)
+}
+
 // Refuses unsafe names and too much nesting anywhere in the parsed template.
 function checkTree (ast) {
   const paths = (node, depth) => {
@@ -91,15 +105,16 @@ function check (text) {
   return parse(text, true)
 }
 
-// strict: the rules for a template being saved. One saved before a rule existed is still read, without what is unsafe in it.
+// strict: also the rules for names and nesting, for a template being saved. One saved before those existed is still read,
+// without what is unsafe in it. What checkAllowed refuses is never read.
 function parse (text, strict) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('required')
   if (text.length > MAX_TEMPLATE) throw new Error(`at most ${MAX_TEMPLATE.toLocaleString('en-US')} characters`)
-  if (/\{\{\{|\{\{&/.test(text)) throw new Error('raw output ({{{ }} or {{& }}) is not allowed; use {{field}}')
-  if (/\{\{>|\{\{#\*|\{\{\s*lookup|\{\{\s*log/.test(text)) throw new Error('partials, lookup and log are not supported')
+  if (text.includes('{{{{')) throw new Error(RAW_OUTPUT) // a raw block, which looks like any other block once parsed
   let ast
   try {
     ast = Handlebars.parse(text)
+    checkAllowed(ast)
     if (strict) checkTree(ast)
     within(FILL_MS, 'it has too many blocks', () => Handlebars.precompile(text))
   } catch (e) {

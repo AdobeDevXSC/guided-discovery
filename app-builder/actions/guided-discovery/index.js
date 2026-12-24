@@ -25,6 +25,11 @@ const hasErrors = (errors) => Object.keys(errors).length > 0
 // viewer). Each assessment's scoring rules (readiness bands, engagement sizes, capabilities) are in
 // lib/scoring-rules.js (scoring-config.json); an assessment exists when it has rules there.
 const SCORING = require('../lib/scoring-rules')
+const isAssessment = (id) => typeof id === 'string' && Object.hasOwn(SCORING, id)
+
+// A guide is text from Claude in a template people edit, so it runs in a sandbox with an origin of its own and can't call
+// any API. The template's own script, printing and links in a new tab keep working. Never add allow-same-origin.
+const GUIDE_CSP = "sandbox allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src data: https:; font-src data: https:; base-uri 'none'; form-action 'none'"
 
 // The recommendation, scored from the assessment's rules and the bank's questions.
 async function scoredResult (client, assessment, sections) {
@@ -42,13 +47,18 @@ async function sectionContent (client, assessment, sectionId) {
 }
 
 // The browser's tab-close save is sent as text/plain (a CORS-safelisted type, so no preflight);
-// the web action then receives the raw body in __ow_body instead of merged params.
+// the web action then receives the raw body in __ow_body instead of merged params. Values from the
+// platform (__*) and the deployment (the action's inputs, and the database region) never come from the body.
+const DEPLOYMENT_INPUTS = ['clientId', 'clientSecret', 'orgId', 'scopes', 'region']
 function readBody (params) {
   if (params.op || typeof params.__ow_body !== 'string') return params
   for (const decode of [(b) => b, (b) => Buffer.from(b, 'base64').toString('utf8')]) {
     try {
       const parsed = JSON.parse(decode(params.__ow_body))
-      if (parsed && typeof parsed === 'object') return { ...params, ...parsed }
+      if (parsed && typeof parsed === 'object') {
+        const sent = Object.entries(parsed).filter(([k]) => !k.startsWith('__') && !DEPLOYMENT_INPUTS.includes(k))
+        return { ...params, ...Object.fromEntries(sent) }
+      }
     } catch (e) { /* try next decoding */ }
   }
   return params
@@ -78,9 +88,9 @@ function readBody (params) {
 //   GET  ?op=wrapup-status&responseId=...&analysisId=...     -> 200 {status: queued|running|done|failed, output, error}
 //   GET  ?responseId=...                                     -> 200 {response}
 //   GET  ?op=questions&assessment=self-guided                -> 200 {sections:[{section, title, questions}]}
-//   GET  ?op=answers&userId=...&responseId=...&assessment=?  -> 200 {userId, responses:[...]} every run of
-//        that person, answers labelled with the question text; responseId must be one of their own
-//        responses (the secret), otherwise 404
+//   GET  ?op=answers&userId=...&responseId=...&assessment=?  -> 200 {userId, responses:[...]} the runs with
+//        the same profile submission as responseId (only that run when it has none), answers labelled with the
+//        question text; responseId must be one of the person's own responses (the secret), otherwise 404
 // Clients from before the rename send sessionId (and read sessionId / session back); both are
 // accepted and answered, and "sc-<sectionId>" section keys are accepted as <sectionId>.
 async function handle (raw) {
@@ -147,7 +157,7 @@ async function recordRejection (client, col, params, responseId, body) {
 // the questions themselves. Public: the bank holds no personal data.
 async function listQuestions (params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!SCORING[assessment]) return reply(400, { ok: false, error: 'unknown assessment' })
+  if (!isAssessment(assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
   try {
     return await withDb(params, async (client) => {
       const bank = await questions.sectionsOf(client, assessment)
@@ -159,22 +169,26 @@ async function listQuestions (params) {
   }
 }
 
-// Every response of one person, with each answer labelled from the question bank. The caller must
-// hold one of that person's responseIds (the resume token kept by the browser that answered), so a
-// userId alone, which is not secret, reads nothing. Other runs' responseIds are not returned: they
-// are write tokens.
+// The responses started from one profile submission, with each answer labelled from the question bank.
+// The caller must hold one of their responseIds (the resume token kept by the browser that answered);
+// a userId is not secret. A responseId opens only the runs that share its submissionId, or only its
+// own when it has none, never the person's other submissions. Other runs' responseIds are not
+// returned: they are write tokens.
 async function listAnswers (params) {
   const { userId, responseId } = params
   if (!UUID_RE.test(userId || '') || !UUID_RE.test(responseId || '')) {
     return reply(400, { ok: false, error: 'userId and responseId are required' })
   }
-  if (params.assessment && !SCORING[params.assessment]) return reply(400, { ok: false, error: 'unknown assessment' })
+  if (params.assessment && !isAssessment(params.assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
   try {
     return await withDb(params, async (client) => {
       const col = client.collection(COLLECTION)
       const proof = await findOneOrNull(col, { responseId })
       if (!proof || proof.userId !== userId) return reply(404, { ok: false, error: 'not found' })
-      const filter = { userId, ...(params.assessment ? { assessment: params.assessment } : {}) }
+      const filter = {
+        ...(proof.submissionId ? { userId, submissionId: proof.submissionId } : { responseId }),
+        ...(params.assessment ? { assessment: params.assessment } : {})
+      }
       const docs = await col.find(filter).limit(100).toArray()
       docs.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
       const banks = new Map()
@@ -233,7 +247,7 @@ async function verifiedLead (client, input, assessment) {
 
 async function start (client, col, params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!SCORING[assessment]) return reply(400, { ok: false, errors: { assessment: 'unknown assessment' } })
+  if (!isAssessment(assessment)) return reply(400, { ok: false, errors: { assessment: 'unknown assessment' } })
   const { view, error } = validateView(assessment, params.view)
   if (error) return reply(400, { ok: false, errors: { view: error } })
   const lead = await verifiedLead(client, params.leadRef, assessment)
@@ -508,7 +522,8 @@ async function wrapupStatus (params) {
             'Cache-Control': 'no-store',
             'X-Content-Type-Options': 'nosniff',
             'X-Robots-Tag': 'noindex, nofollow',
-            'Referrer-Policy': 'no-referrer'
+            'Referrer-Policy': 'no-referrer',
+            'Content-Security-Policy': GUIDE_CSP
           },
           body: deck
         }

@@ -167,7 +167,7 @@ const VIEWS = { 'facilitator-led': ['executive', 'practitioner'], 'aem-sites': [
 
 /** { view, error }: the view for a new response of this assessment (null when it has none). */
 function validateView (assessment, input) {
-  const allowed = VIEWS[assessment]
+  const allowed = Object.hasOwn(VIEWS, assessment) ? VIEWS[assessment] : null
   if (!allowed) return input === undefined || input === null || input === '' ? { view: null } : { error: 'this assessment has no views' }
   if (!allowed.includes(input)) return { error: `one of ${allowed.join(', ')}` }
   return { view: input }

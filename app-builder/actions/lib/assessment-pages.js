@@ -64,7 +64,7 @@ function executiveByDefault (html) {
 
 /** The page of a form in this environment, or null. `form` in it is another one where the page is replaced. */
 function pageOf (form) {
-  if (!Object.hasOwn(PAGES, form)) return null
+  if (typeof form !== 'string' || !Object.hasOwn(PAGES, form)) return null
   const { shared, replacedBy, ...page } = PAGES[form]
   if (replacedBy && features.enabled(PAGES[replacedBy].feature)) return pageOf(replacedBy)
   return { form, ...page, ...(shared && features.enabled(features.SHARED_QUESTIONS) ? shared : {}) }
