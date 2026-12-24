@@ -94,6 +94,9 @@ async function asksSomething (client, key) {
   return Boolean(await readOne(client.collection('assessment_questions'), { assessment: contentKeyOf(key), retired: { $ne: true } }))
 }
 
+/** Whether an added assessment, read before, takes no new responses. `sections`: its published ones (sectionsOf in questions.js). */
+const isClosed = (key, sections) => Boolean(addedOf(key).offline) || ![...sections.values()].some(({ data }) => data.questions.some((q) => q.retired !== true))
+
 /**
  * Why nobody can start this added assessment, or '' when they can. One that isn't published is unknown to the public.
  * `since`: when this person handed in the form of the same assessment, if they did. Whoever did so before it went offline may go on.
@@ -234,6 +237,6 @@ function validateAssessment (input) {
 module.exports = {
   COLLECTION, INDEXES, BUILT_IN, TYPES, GUIDE_OUTPUTS, MAX_NAME, MAX_TITLE, MAX_INTRO, MAX_ID,
   enabled, aboutKey, availabilityKey, isId, partsOf, contentKeyOf,
-  TRY_LATER, added, all, find, addedOf, unreadable, startError, isPublic,
+  TRY_LATER, added, all, find, addedOf, unreadable, startError, isClosed, isPublic,
   ensure, refresh, reload: readAll, preview, request, withAssessments, idFor, sameName, sameNames, validateAssessment
 }

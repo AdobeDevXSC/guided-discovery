@@ -1,5 +1,7 @@
+const { createStore } = require('../../lib/versions')
 const settings = require('../../lib/settings')
 const catalog = require('../../lib/assessment-catalog')
+const ready = require('../../lib/assessment-ready')
 const { isScored } = require('../../lib/scoring-explain')
 const { ADMIN_ASSESSMENT_IDS, ASSESSMENTS, enabled, entryOf, typeOf, nameOf, isDraft, showQuestions, sectionsOf, loadSetting, changed } = require('../content')
 const { pageLinks } = require('../rebuild')
@@ -75,6 +77,13 @@ async function describeWhole (client, entry) {
   ].join('\n')
 }
 
+// The changes in the drafts of an assessment that isn't live yet.
+async function draftChanges (client, id) {
+  const store = createStore(client)
+  const drafts = await Promise.all(ready.ORDER.map(async (kind) => (await store.getState(ready.keyFor(kind, id), kind)).draft))
+  return drafts.flatMap((d, i) => (d ? [{ what: `its ${ready.ORDER[i] === 'assessment' ? 'name or texts' : ready.ORDER[i]}`, doc: { updatedAt: d.updatedAt, updatedBy: d.editor } }] : []))
+}
+
 // An assessment that people added: one skill and one template for both audiences.
 async function describeAdded (client, entry) {
   const docs = await showQuestions(client, entry.questions)
@@ -88,7 +97,7 @@ async function describeAdded (client, entry) {
     `- Audiences: ${entry.audiences.map((x) => x.type).join(' and ')}, with the same skill and guide output`,
     ...(entry.published ? [`- Skill: ${used(skill)}`, `- Guide output: ${entry.guideOutput === 'plain' ? 'plain, laid out by Claude' : 'its template'}`] : []),
     '- Scored: no',
-    lastLine([...asChanges(docs), { what: 'its skill', doc: skill.doc }, { what: 'its template', doc: template.doc }]),
+    lastLine([...asChanges(docs), { what: 'its skill', doc: skill.doc }, { what: 'its template', doc: template.doc }, ...(entry.published ? [] : await draftChanges(client, entry.id))]),
     ...(entry.published ? entry.audiences.flatMap((x) => pageLinks(x.id).map(([, url]) => `- Page, ${x.type}: ${url}`)) : [])
   ].join('\n')
 }

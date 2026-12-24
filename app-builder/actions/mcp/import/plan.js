@@ -24,6 +24,8 @@ const tidy = (text) => String(text === undefined || text === null ? '' : text).r
 const fold = (text) => inline(text).toLowerCase()
 const cellsOf = ({ columns, rows }) => rows.map((r) => Object.fromEntries(columns.map((c) => [c.label, tidy(c.value(r))])))
 const guided = (row) => row.values.Section === 'NOTE' || row.values.Section === 'EXAMPLE'
+/** Whether this row is guidance of the template and not a question. */
+const isGuidance = (row) => guided(row) && !row.values['Question key']
 const GUIDANCE = new Set(cellsOf(templateTable()).map((r) => fold(r.Question)))
 
 /** Whether a cell still says what the download had for `saved`, with or without the apostrophe the download may add. */
@@ -209,7 +211,7 @@ function planImport (table, before, assessment) {
   const say = (row, text) => problems.push({ row, text: `Row ${row}: ${text}` })
 
   // guidance of the template
-  const skipped = table.rows.filter((r) => guided(r) && !r.values['Question key'])
+  const skipped = table.rows.filter(isGuidance)
   const edited = skipped.filter((r) => !GUIDANCE.has(fold(typed(r.values.Question || ''))))
   if (edited.length) warnings.push(`${edited.length > 1 ? 'Rows' : 'Row'} ${ranges(edited.map((r) => r.row))} ${edited.length > 1 ? 'are' : 'is'} marked NOTE or EXAMPLE in the Section column but ${edited.length > 1 ? 'have' : 'has'} other text than the template. Such rows are never imported. If it is a real question, write the name of its section there.`)
   const rows = table.rows.filter((r) => !skipped.includes(r))
@@ -500,4 +502,4 @@ function ranges (numbers) {
   return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ')
 }
 
-module.exports = { planImport, ranges }
+module.exports = { planImport, isGuidance, ranges }

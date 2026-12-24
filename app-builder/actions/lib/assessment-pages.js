@@ -110,8 +110,9 @@ const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
 /**
  * The standard page for one audience of an added assessment (`entry`, from the catalog), without its questions.
  * Its texts are escaped here and shown as text by the page. `apiBase`: this app's address, for a page that is saved.
+ * `closed`: it takes no new responses. The page also asks for this when it opens, because a saved copy can be older.
  */
-function fillStandard (html, form, entry, { apiBase = '' } = {}) {
+function fillStandard (html, form, entry, { apiBase = '', closed = false } = {}) {
   const { type } = catalog.partsOf(form)
   if ((html.match(CONFIG) || []).length !== 1 || !TITLE.test(html)) throw new Error('the standard page has no place for its assessment')
   const config = {
@@ -122,7 +123,7 @@ function fillStandard (html, form, entry, { apiBase = '' } = {}) {
     intro: entry.intro,
     attendees: type === 'facilitator-led' && features.enabled(features.ATTENDEES),
     apiBase,
-    ...(entry.offline && !apiBase ? { closed: true } : {}) // a saved page can be used again once it is back online
+    ...(closed && { closed: true })
   }
   return html
     .replace(CONFIG, (all, open, close) => open + scriptJson(config) + close)
@@ -131,16 +132,20 @@ function fillStandard (html, form, entry, { apiBase = '' } = {}) {
 
 /**
  * The finished standard page with the published questions, or null when the public doesn't know this assessment.
- * It has no built-in questions to fall back to, so it throws when they can't be read.
+ * It has no built-in questions to fall back to, so it throws when they can't be read. Without any in use it is closed,
+ * and people who started can still see what they saved and finish.
  */
 async function standardPage (host, page, params, options) {
-  const found = await within(READ_MS, catalog.withAssessments(params, async (client) => (
-    await catalog.isPublic(client, page.form)
-      ? { entry: catalog.addedOf(page.form), sections: await sectionsOf(client, page.form) }
-      : null
-  )))
+  const found = await within(READ_MS, catalog.withAssessments(params, async (client) => {
+    if (!await catalog.isPublic(client, page.form)) return null
+    const sections = await sectionsOf(client, page.form)
+    return { entry: catalog.addedOf(page.form), sections, closed: catalog.isClosed(page.form, sections) }
+  }))
   if (!found) return null
-  return insertLive(fillStandard(await loadPage(host, page.file), page.form, found.entry, options), liveData(page.form, found.sections))
+  return insertLive(
+    fillStandard(await loadPage(host, page.file), page.form, found.entry, { ...options, closed: found.closed }),
+    liveData(page.form, found.sections, { mayBeEmpty: true })
+  )
 }
 
 module.exports = { STANDARD_FILE, fillStandard, standardPage, PAGES, ATTENDEES_ONLY, PAGE_PARAMS, pageOf, builtPages, pageParams, executiveByDefault, ownHost, loadPage, withApiHost }

@@ -98,6 +98,13 @@ const AUDIENCE_NOTES = {
 const DESCRIPTIONS = {
   list_assessments: 'Lists every Guided Discovery assessment (CJA, AEM Sites and the ones people added) with its key, whether it is live, its number of questions and sections, and its audiences (self-guided, facilitator-led). For each audience it says whether it uses its own or the shared skill and template and whether it is scored, and links to its pages. Also says when the content last changed and by whom. Changes nothing.'
 }
+// What else to say about a tool for the assessments that people added.
+const FACTS = 'In the template of an assessment that people added, {{computed.assessmentName}} is the name of the assessment. A list needs {{#each}}, otherwise its entries run together.'
+const ALSO = {
+  show_template: FACTS,
+  update_template: FACTS,
+  discard_draft: 'When an assessment that was never live is thrown away as a whole, no copy of it can be shown.'
+}
 // the tools' own words for one stored key
 const reworded = (text) => text
   .replace(/for this assessment only/g, 'for this audience only')
@@ -148,7 +155,7 @@ function resolve (tool, args) {
 
 /** The same tool, asked by assessment and audience. */
 function adapt (tool) {
-  const description = DESCRIPTIONS[tool.name] || reworded(tool.description)
+  const description = [DESCRIPTIONS[tool.name] || reworded(tool.description), ALSO[tool.name]].filter(Boolean).join(' ')
   if (!tool.inputSchema.properties.assessment) return { ...tool, description }
   const byAudience = BY_AUDIENCE[tool.name]
   return {

@@ -155,7 +155,7 @@ async function listQuestions (params) {
     return await catalog.withAssessments(params, async (client) => {
       if (!SCORING[assessment] && !await catalog.isPublic(client, assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
       const bank = await questions.sectionsOf(client, assessment)
-      return reply(200, { ok: true, assessment, sections: questions.publicSections(bank) })
+      return reply(200, { ok: true, assessment, ...(catalog.partsOf(assessment) && { closed: catalog.isClosed(assessment, bank) }), sections: questions.publicSections(bank) })
     })
   } catch (e) {
     console.error('guided-discovery questions failed:', e.name, e.httpStatusCode, e.message)
@@ -236,16 +236,18 @@ async function verifiedLead (client, input, assessment) {
   return { submissionId, userId: found.userId || null }
 }
 
-// When the person behind a ?lead= hand-off handed in the form of exactly this assessment, or null.
-async function formSentAt (client, input, assessment) {
+// When the person behind a ?lead= hand-off handed in the form of exactly this assessment, or null. Also null when they
+// already started with it: they can go on with that one, and don't need a second.
+async function formSentAt (client, col, input, assessment) {
   const submissionId = catalog.partsOf(assessment) ? leadRefId(input) : null
   const found = submissionId && await findOneOrNull(client.collection(assessments.COLLECTION), { submissionId })
-  return found && found.assessment === assessment && typeof found.createdAt === 'string' ? found.createdAt : null
+  if (!found || found.assessment !== assessment || typeof found.createdAt !== 'string') return null
+  return await findOneOrNull(col, { submissionId, assessment }) ? null : found.createdAt
 }
 
 async function start (client, col, params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  const refused = SCORING[assessment] ? '' : await catalog.startError(client, assessment, await formSentAt(client, params.leadRef, assessment))
+  const refused = SCORING[assessment] ? '' : await catalog.startError(client, assessment, await formSentAt(client, col, params.leadRef, assessment))
   if (refused) return reply(400, { ok: false, errors: { assessment: refused } })
   const { view, error } = validateView(assessment, params.view)
   if (error) return reply(400, { ok: false, errors: { view: error } })

@@ -291,7 +291,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 
   const engine = saved.warnings.filter((w) => w.code === 'new-key' || w.code === 'kept-from-live')
   const goodToKnow = [...new Set([...warnings, ...warningLines(engine), ...(kind === 'questions' ? pageNotes(assessment, diff, before, content) : [])])]
-  const changes = firstPage(changesText(kind, diff, before, content, { owner: ownerOf(kind, assessment) }))
+  const changes = firstPage(changesText(kind, diff, before, content, { owner: await ownerOf(store, kind, assessment) }))
   const conflict = Boolean(draft && draft.conflict)
   return paragraphs(
     `Saved in ${draft ? 'the' : 'a new'} draft of the ${contentName(kind, assessment)}. Nothing is live yet.`,

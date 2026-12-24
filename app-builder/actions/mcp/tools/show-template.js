@@ -13,7 +13,7 @@ function fieldsOf (text, scored = true) {
   try { shape = skeleton(text, notes) } catch (e) { return 'The fields can\'t be listed, because this template has an error in it.' }
   if (!Object.keys(shape).length) return 'The template asks Claude for no fields.'
   return paragraphs(
-    `These are the fields the template asks Claude to write. Facts such as the company name${scored ? ' and the result' : ''} are filled in automatically.`,
+    `These are the fields the template asks Claude to write. Facts such as the company name${scored ? ' and the result' : ' and the name of the assessment, {{computed.assessmentName}},'} are filled in automatically.`,
     block('fields', [JSON.stringify(shape, null, 2), ...(notes.length ? ['', 'Notes:', ...notes.map((n) => `- ${n}`)] : [])].join('\n'))
   )
 }

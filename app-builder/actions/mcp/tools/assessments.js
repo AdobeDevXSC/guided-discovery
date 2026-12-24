@@ -138,13 +138,14 @@ function partLines (parts, user, entry) {
   const live = entry.published
   const { questions, skill, template, assessment } = parts
   const count = ready.inUse(questions.content)
+  const retired = count ? questions.content.questions.length - count : 0
   const sections = count ? sectionsOf(questions.content.questions.filter((q) => q.retired !== true)).length : 0
   const draftOf = (part) => (part.state.draft ? ` ${live ? 'There is a draft with changes that aren\'t live' : 'Draft'}, last changed by ${by(part.state.draft.editor, user)}, ${when(part.state.draft.updatedAt)}.` : '')
   const noScore = template.needed && template.ready ? scoreWarning(template.content.text, entry.questions) : ''
   const line = (part, label, good, missing) => `- ${part.ready ? 'Ready' : part.needed ? 'MISSING' : 'Not needed'}: ${label}. ${part.ready ? good : missing}${draftOf(part)}`
   return [
     line(assessment, 'name and texts', assessment.content && assessment.content.intro ? 'There is a title and an introduction.' : 'There is no introduction for the start screen. That is allowed, but people see only the title.', ''),
-    line(questions, 'questions', `${plural(count, 'question')} in ${plural(sections, 'section')}.`, 'There are no questions in use yet. Add them one by one, copy them from another assessment, or import a spreadsheet.'),
+    line(questions, 'questions', `${plural(count, 'question')} in ${plural(sections, 'section')}${retired ? `, plus ${retired} retired` : ''}.`, 'There are no questions in use yet. Add them one by one, copy them from another assessment, or import a spreadsheet.'),
     line(skill, 'skill', 'Claude knows what to write in the wrap-up guide.', 'The skill tells Claude what to write in the wrap-up guide. update_skill saves one.'),
     line(template, 'template', template.needed ? `It is the layout of the guide.${noScore && ` BUT: ${noScore}`}` : 'There is one, but it isn\'t used, because the guide output is plain.', template.needed
       ? 'The template is the layout of the guide. update_template saves one. To do without, set guide_output to plain with update_assessment: Claude then lays out each guide itself, and guides can look different each time.'

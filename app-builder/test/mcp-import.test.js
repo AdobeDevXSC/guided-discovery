@@ -849,3 +849,12 @@ test('the other org has no import: no tools and no upload links', async () => {
 test('the test table has the columns of a download', () => {
   expect(questionTable([]).columns).toHaveLength(NEW.length)
 })
+
+test('the upload page counts questions, not the guidance of the template', async () => {
+  const { columns, rows } = templateTable()
+  const guidance = rows.map((r) => columns.map((c) => c.value(r)))
+  const { link } = await newLink()
+  const r = await open(link, workbook([{ name: 'Questions', rows: [columns.map((c) => c.label), ...guidance, NEW] }]))
+  expect(guidance.length).toBeGreaterThan(1)
+  expect(r.body).toContain('Your file is uploaded: 1 question.')
+})

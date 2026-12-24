@@ -1,10 +1,11 @@
 const openwhisk = require('openwhisk')
 const { createStore } = require('../../lib/versions')
 const guide = require('../../lib/guide')
+const ready = require('../../lib/assessment-ready')
 const catalog = require('../../lib/assessment-catalog')
 const guideTests = require('../../lib/guide-tests')
 const { sampleResponse } = require('../../lib/sample-answers')
-const { assessmentArgument, bankTitle, enabled, keysOf, questionSetOf, titleOf, typeOf } = require('../content')
+const { assessmentArgument, assessmentOf, bankTitle, enabled, isUnpublished, keysOf, questionSetOf, titleOf, typeOf } = require('../content')
 const { Refusal, guarded, by, contentName, verb } = require('../drafts')
 const { templateLink, guideLink, pageLink } = require('../previews')
 const { VIEWS, draftData, formsOf, formName, publishedLink } = require('../page-preview')
@@ -103,6 +104,14 @@ const showPagePreview = {
     const links = (list, linkOf) => list.flatMap((f) => (f.views.length ? f.views.filter((v) => !view || v === view) : [undefined])
       .map((v) => `- [${pageName(f, v)}](${linkOf(f.form, v)})`)).join('\n')
     const used = await usedContent(createStore(client), set, 'questions')
+    if (isUnpublished(set) && !(used && used.draft && ready.inUse(used.content))) {
+      const missing = ready.missingFrom(await ready.partsOf(createStore(client), assessmentOf(set).id))
+      return paragraphs(
+        `There is no page to show yet. The ${name} isn't live, and it has no draft questions to show on a page.`,
+        missing.length > 0 && `Still missing before it can be published: ${missing.join(', ')}.`,
+        'show_assessment_status shows what to do next.'
+      )
+    }
     if (!used || !used.draft) {
       return paragraphs(
         `There are no draft questions to preview for the ${name}.`,

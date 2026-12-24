@@ -2,6 +2,9 @@ jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db
 const { withDb } = require('../actions/lib/db')
 const { main } = require('../actions/mcp')
 const tools = require('../actions/mcp/tools')
+const { HAS, DIFFERS, textState } = require('../actions/mcp/carried')
+const { changesText } = require('../actions/mcp/describe')
+const { diffPrompt, diffSkill } = require('../actions/lib/versions-diff')
 const bank = require('../actions/lib/questions')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { fakeDb } = require('./fixtures/versions-db')
@@ -715,7 +718,7 @@ test.each([
 })
 
 test('while merging, each live change says whether the draft has it', async () => {
-  const [HAS, DIFFERS, KEPT] = ['The draft already has this change.', 'The draft still differs here: publishing it would undo this change.', "The draft doesn't have this yet, but publishing keeps it."]
+  const [KEPT] = ["The draft doesn't have this yet, but publishing keeps it."]
   const liveQuestion = (id, set) => setLive('assessment_questions', { assessment: storedIn(SG), questionId: id }, set)
   let text = await ok('retire_questions', { assessment: SG, questions: ['pain'] })
   await liveQuestion('needs', { title: 'Live needs?' })
@@ -737,11 +740,79 @@ test('while merging, each live change says whether the draft has it', async () =
 
 test('a merged text has the live change when it took over the new lines and dropped the old ones', async () => {
   const shared = { assessment: SG, applies_to: SHARED }
-  let text = await ok('update_skill', { ...shared, text: 'Draft text' })
-  await setLive('app_settings', { key: 'skill' }, { text: 'Newer live text' })
+  await setLive('app_settings', { key: 'skill' }, { text: 'One\nTwo\nThree' })
+  let text = await ok('update_skill', { ...shared, text: 'One\nTwo\nThree\nDraft text' })
+  await setLive('app_settings', { key: 'skill' }, { text: 'Newer\nTwo\nThree' })
   expect(await ok('show_draft', { draft: draftOf(text) })).toContain('The draft still differs here. Under each')
-  text = await ok('update_skill', { ...shared, draft: draftOf(text), text: 'Newer live text\nDraft text' })
+  text = await ok('update_skill', { ...shared, draft: draftOf(text), text: 'Newer\nTwo\nThree\nDraft text' })
   expect(await ok('show_draft', { draft: draftOf(text) })).toContain('None of those newer changes gets lost')
+})
+
+test('a text only has a live change that was made at the same place in the draft', () => {
+  const has = (base, live, draft) => textState(...[base, live, draft].map((t) => t.split(' ').join('\n'))) === HAS
+  const cases = [
+    // a line like it elsewhere says nothing
+    ['a <b> b </b> c <b> d', 'a <b> b </b> c <b> d </b>', 'A <b> b </b> c <b> d', false],
+    ['a <b> b </b> c <b> d', 'a <b> b </b> c <b> d </b>', 'A <b> b </b> c <b> d </b>', true],
+    ['x a x b x', 'x a x x b x', 'x a x b x x', false],
+    // removals
+    ['a b c b d', 'a c b d', 'a b c d', false],
+    ['a b c b d', 'a c b d', 'a c b d e', true],
+    ['a b c', 'a c', 'a b c d', false],
+    // moved blocks
+    ['a b c d e', 'a d b c e', 'a b c d E', false],
+    ['a b c d e', 'a d b c e', 'a b c e d', false],
+    ['a b c d e', 'a d b c e', 'a d b c e f', true],
+    // next to an edit of the draft
+    ['a b c', 'a B c', 'a B C', true],
+    ['a b c', 'a B c', 'A B c', true],
+    ['a b c', 'a new b c', 'a own new b c', true],
+    ['a b c', 'a B c', 'a B b! c', false],
+    ['a b c', 'a B c', 'a B b C', false],
+    ['a b c', 'a B c', 'B a c', false]
+  ]
+  expect(cases.filter(([base, live, draft, expected]) => has(base, live, draft) !== expected)).toEqual([])
+  expect(textState(undefined, 'a', 'b')).toBe(DIFFERS)
+})
+
+test('a fix that a colleague brought back is not said to be in the draft', async () => {
+  const own = { assessment: SG, applies_to: OWN }
+  const html = (title, end) => `<div>\n<div>\n<h1>${title}</h1>\n</div>\n<p>{{headline}}</p>\n${end}`
+  const publish = async (text) => ok('publish_draft', { draft: draftOf(await ok('update_template', { ...own, text })) })
+  await publish(html('One', '</div>'))
+  await publish(html('One', '<br>'))
+  const drafted = await ok('update_template', { ...own, text: html('Two', '<br>') })
+  await ok('restore_version', { restore_code: restoreOf(await ok('show_version', { what: 'template', assessment: SG, applies_to: OWN, version: 2 })) })
+  const text = await ok('show_draft', { draft: draftOf(drafted) })
+  expect(text).toContain(DIFFERS)
+  expect(text).not.toContain('None of those newer changes gets lost')
+})
+
+test('the same goes for the files of a skill and the prompt', async () => {
+  const lines = (...l) => l.join('\n')
+  const base = { text: 'Text', files: [{ path: 'a.md', text: lines('x', 'end', 'y') }] }
+  const live = { text: 'Text', files: [{ path: 'a.md', text: lines('x', 'end', 'y', 'end') }] }
+  const draft = { text: 'Text', files: [{ path: 'a.md', text: lines('X', 'end', 'y') }] }
+  const told = (kind, was, is, inDraft) => changesText(kind, (kind === 'skill' ? diffSkill : diffPrompt)(was, is), undefined, is, { inDraft, base: was })
+  expect(told('skill', base, live, draft)).toContain(DIFFERS)
+  expect(told('skill', base, live, { ...live, text: 'Mine' })).not.toContain(DIFFERS)
+  const [was, is] = [base, live].map((c) => ({ text: c.files[0].text }))
+  expect(told('prompt', was, is, { text: draft.files[0].text })).toContain(DIFFERS)
+  expect(told('prompt', was, is, { text: is.text.replace('x', 'mine') })).not.toContain(DIFFERS)
+})
+
+test.each([
+  ['skill', 'update_skill', 'Own text'],
+  ['template', 'update_template', '<p>{{headline}}</p>']
+])('without a shared %s, no reply says that one was used', async (kind, tool, text) => {
+  db.data.set('app_settings', db.data.get('app_settings').filter((s) => s.key !== kind))
+  const drafted = await ok(tool, { assessment: SG, applies_to: OWN, text, ...(kind === 'skill' ? { name: 'Own' } : {}) })
+  const about = { what: kind, assessment: SG, applies_to: OWN }
+  const texts = [drafted, await ok('show_draft', { draft: draftOf(drafted) })]
+  await ok('publish_draft', { draft: draftOf(drafted) })
+  texts.push(await ok('show_history', about))
+  for (const version of [1, 2]) for (const show of ['changes', 'content']) texts.push(await ok('show_version', { ...about, version, show }))
+  for (const t of texts) expect(t).not.toMatch(/(used|uses|back to) the shared|shared (skill|template) was used|went back/)
 })
 
 test('copying without a section names the new section, and that another one can be chosen', async () => {

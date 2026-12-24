@@ -1,6 +1,7 @@
 // Whether a draft already contains what changed live since it was started. Someone merging the two needs to know that for
 // each change: the list of live changes alone stays the same until the merge is confirmed.
 const { same } = require('../lib/versions-util')
+const { hunksOf } = require('../lib/versions-diff')
 const { plural } = require('./text')
 
 const HAS = 'The draft already has this change.'
@@ -55,13 +56,31 @@ function questionStates (live, draft) {
   }
 }
 
-/** The state of a changed text. Besides an equal text, one that took over every line that was added and none that was removed. */
-function textState (diff, live, draft) {
+const times = (text, line) => String(text || '').split('\n').filter((l) => l === line).length
+// Whether the draft's change `mine` contains the live change `live` next to an edit of its own. Only when that is certain:
+// every new line is found nowhere else, so it can't be another line with the same text, it is at the same end, and no extra
+// line could be a reworded one that the live change took out.
+function within (live, mine, texts) {
+  const gone = live.end - live.start
+  const more = mine.lines.length - live.lines.length
+  if (!live.lines.length || mine.start > live.start || mine.end < live.end || more < 0) return false
+  if (gone && more > mine.end - mine.start - gone) return false
+  const place = (mine.end === live.end && same(mine.lines.slice(more), live.lines)) ||
+    (mine.start === live.start && same(mine.lines.slice(0, live.lines.length), live.lines))
+  return place &&
+    live.lines.every((l) => l.trim() && !times(texts.base, l) && times(texts.live, l) === 1 && times(texts.draft, l) === 1) &&
+    texts.base.split('\n').slice(live.start, live.end).every((l) => !times(texts.draft, l))
+}
+
+/**
+ * The state of a changed text. `base` is what the draft was started from. The live change is in the draft when putting it
+ * there would change nothing: each part of it was made in the draft too, at the same place. If in doubt it isn't.
+ */
+function textState (base, live, draft) {
   if (live === draft) return HAS
-  const own = String(draft || '').split('\n')
-  const cut = diff.truncated || diff.lines.some((l) => l.op !== 'same' && !l.text.trim())
-  const has = (op) => diff.lines.filter((l) => l.op === op).map((l) => own.includes(l.text))
-  return !cut && has('added').every(Boolean) && !has('removed').some(Boolean) ? HAS : DIFFERS
+  if (typeof base !== 'string' || typeof live !== 'string' || typeof draft !== 'string') return DIFFERS
+  const own = hunksOf(base, draft)
+  return hunksOf(base, live).every((h) => own.some((o) => same(o, h) || within(h, o, { base, live, draft }))) ? HAS : DIFFERS
 }
 
 /** What all of these states together mean, as one sentence. */

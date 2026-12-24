@@ -152,7 +152,7 @@ const showDraft = {
     const { kind, assessment } = target
     const read = await readDraft(store, target)
     if (!read) throw staleDraft(kind, assessment, null, user)
-    const { draft, live, warnings, liveChanges, state } = read
+    const { draft, live, warnings, base, liveChanges, state } = read
     const conflict = conflictOf(state)
     const name = contentName(kind, assessment)
     const newer = args.draft !== undefined && !same(draft, target)
@@ -162,8 +162,9 @@ const showDraft = {
       await sharedLine(store, kind, assessment)
     )
 
+    const owner = await ownerOf(store, kind, assessment)
     if (args.show === 'content') {
-      const { label, about, pages } = contentPages(kind, state.draft.content, args.file, ownerOf(kind, assessment))
+      const { label, about, pages } = contentPages(kind, state.draft.content, args.file, owner)
       const page = pick(pages, args.page)
       if (page.problem) throw new Refusal(page.problem)
       return paragraphs(head, `${label} ${page.label}`.trim(), about, block('draft', page.text), page.more, codeLine(kind, assessment, draft))
@@ -171,9 +172,8 @@ const showDraft = {
 
     const before = state.live.none && state.live.fallback ? state.live.fallback.content : state.live.content
     const diff = kind === 'questions' ? withMoves(read.diff, before, state.draft.content, draft.moved) : read.diff
-    const owner = ownerOf(kind, assessment)
     const notes = [...new Set([...warningLines(warnings), ...(kind === 'questions' ? pageNotes(assessment, diff, before, state.draft.content) : [])])]
-    const since = conflict === 'live' && liveChanges ? changesText(kind, liveChanges, undefined, state.live.content, { inDraft: state.draft.content || {}, owner }) : ''
+    const since = conflict === 'live' && liveChanges ? changesText(kind, liveChanges, undefined, state.live.content, { inDraft: state.draft.content || {}, base, owner }) : ''
     // the order of files has no state of its own, so it never counts as already in the draft
     const complete = /^(The draft already has|Publishing the draft keeps) /.test(since) && !since.includes(DIFFERS) && !(liveChanges.files && liveChanges.files.reordered)
     const text = [
@@ -349,7 +349,8 @@ const discardDraft = {
       await catalog.refresh(client, assessment)
       return paragraphs(
         `The ${called} is thrown away. Nobody could ever start it, so no answers are lost.`,
-        removed.length > 0 && `Publishing it had stopped halfway and had already saved its ${removed.join(', ')}. ${removed.length > 1 || isMany(removed[0]) ? 'Those are' : 'That is'} removed too. The history keeps a copy.`
+        removed.length > 0 && `Publishing it had stopped halfway and had already saved its ${removed.join(', ')}. ${removed.length > 1 || isMany(removed[0]) ? 'Those are' : 'That is'} removed too.`,
+        'It can\'t be shown or brought back.'
       )
     }
     await store.discardDraft(assessment, kind, { versionId, revision, editor: normalizeEmail(user.email) })

@@ -1142,7 +1142,7 @@ function createStore (client, options = {}) {
   }
 
   /**
-   * What the draft would change. Reads only. { draft, diff, comparedWith, conflict, warnings, liveChanges }:
+   * What the draft would change. Reads only. { draft, diff, comparedWith, conflict, warnings, base, liveChanges }:
    * comparedWith is 'live', or 'shared' / 'built-in' when nothing of its own is live; liveChanges is the diff of the
    * live content since the draft began, when that is a conflict.
    */
@@ -1160,6 +1160,7 @@ function createStore (client, options = {}) {
       conflict: draft.conflict,
       live: { version: live.version, hash: live.hash, editor: live.editor, updatedAt: live.updatedAt },
       warnings: item.adapter.warnings ? item.adapter.warnings(item.assessment, from, content) : [],
+      base,
       liveChanges: base === undefined ? null : item.adapter.diff(base, live.content)
     }
   }

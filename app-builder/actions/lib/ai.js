@@ -55,7 +55,7 @@ function computedFacts ({ assessment, response, profile }) {
     date: when.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }),
     // assessments that people added have no score, so these don't exist for them (SCORE_FIELDS)
     ...(catalog.partsOf(assessment)
-      ? {}
+      ? { assessmentName: (catalog.addedOf(assessment) || {}).name || '' }
       : {
           readinessPct: typeof r.readinessPct === 'number' ? Math.round(r.readinessPct * 100) : null,
           band: r.headline ? labelOf(rules.headlines, r.headline) : '',
