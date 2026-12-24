@@ -753,6 +753,15 @@ table.gd-table tr:hover td{background:var(--c-surface-alt)}
   background:var(--c-accent-600);padding:6px 14px;border-radius:20px;white-space:nowrap;font-weight:600;
 }
 .facilitator-btn:hover{background:var(--c-accent-500);border-color:var(--c-accent-500)}
+/* on a phone the title gives way, so the header is never wider than the screen */
+@media(max-width:700px){
+  .topbar{padding:0 12px}
+  .brand,.brand-text{min-width:0}
+  .brand{gap:8px;overflow:hidden}
+  .brand-text b{overflow:hidden;text-overflow:ellipsis}
+  .brand-logo,.hamburger-btn,.glossary-btn,.facilitator-btn{flex-shrink:0}
+  .glossary-btn,.facilitator-btn{padding:6px 10px}
+}
 .modal-overlay{
   position:fixed;inset:0;background:var(--c-paper);z-index:800;
   display:none;align-items:center;justify-content:center;padding:40px;

@@ -246,17 +246,21 @@ describe('the self-guided page that shares its questions with the facilitator pa
   })
   const hostsOf = (org) => Object.values(CONFIG.orgs[org].targets).map((t) => new URL(hostOf(t)).hostname)
 
+  const unmarked = (html) => html.replace(/^[ \t]*(?:<!--|\/\*) >>> facilitator only[\s\S]*?<<< facilitator only.*\n/gm, '')
+
   test('asks the same questions: only settings, wording for one person and the attendee list differ', () => {
     // every line of the page is a line of the facilitator page, except the ones listed here
     const lines = new Set(ATT.split('\n').map((l) => l.trim()))
     const own = SHARED.slice(0, SHARED.indexOf(GUARD_START)) + SHARED.slice(SHARED.indexOf(GUARD_STOP))
     const added = own.split('\n').map((l) => l.trim()).filter((l) => !lines.has(l))
     const about = [/<title>/, /This assessment walks through/, /Your progress/, /scoped or completed/, /provided in this assessment/, /SELF-GUIDED PAGE/,
-      /attendees; edit pages-master/, /questions and saves as/, /const VIEW_PROFILE = "selfguided";/, /const EXPERT_MODE = false;/, /find out who is and add them here/,
+      /attendees; edit pages-master/, /questions and saves as/, /const VIEW_PROFILE = "selfguided";/, /const EXPERT_MODE = false;/, /find out who is and add them here/, /based on the answers given/,
       /Find out what it showed/, /assessment:'self-guided'/, /self-guided assessment$/, /const ASSESSMENT='self-guided';/, /^const SOURCE=/, /^const state=/, /op:'start'/, /progressSent: /]
     assert.deepStrictEqual(added.filter((l) => !about.some((a) => a.test(l))), [])
-    // and what is missing is about attendees or the lines above
-    assert.ok(ATT.split('\n').length - SHARED.split('\n').length < 200)
+    // and what is missing is one of those lines, or marked in the master as not for this page
+    const kept = new Set(SHARED.split('\n').map((l) => l.trim()))
+    const missing = unmarked(ATT).split('\n').map((l) => l.trim()).filter((l) => !kept.has(l))
+    assert.ok(missing.length <= 30, missing.join('\n'))
   })
 
   test('has no attendee list, sends none and starts without a view', () => {
@@ -267,8 +271,36 @@ describe('the self-guided page that shares its questions with the facilitator pa
 
   test('the build stops when a part to change is gone, there twice, or attendee code is left', () => {
     assert.throws(() => sharedSelfGuided(ATT.replace("const ASSESSMENT='facilitator-led';", '')), /expected exactly one match/)
-    assert.throws(() => sharedSelfGuided(ATT.replace('<div id="ja-addbar">', '<div id="ja-bar">')), /expected exactly one match/)
+    assert.throws(() => sharedSelfGuided(ATT.replace("const ASSESSMENT='facilitator-led';", (m) => m + m)), /expected exactly one match/)
     assert.throws(() => sharedSelfGuided(ATT.replace('async function api(', 'saveAttendees();\nasync function api(')), /left over from the facilitator page/)
+  })
+
+  test('only what is between the markers is left out: what an owner adds around it stays', () => {
+    const last = ATT.lastIndexOf('<<< facilitator only', ATT.indexOf('</style>'))
+    assert.ok(last > 0)
+    const css = '.owner-added{color:red}'
+    const note = '<p>A note from the owner.</p>'
+    const list = ATT.match(/<[^>]*id="ov-progress-list"/)[0]
+    const page = sharedSelfGuided(ATT.replace('</style>', () => css + '\n</style>').replace(list, () => note + '\n' + list)).html
+    assert.ok(page.includes(css) && page.includes(note))
+  })
+
+  test('the build stops when a marker has no partner', () => {
+    const start = ATT.match(/^.*>>> facilitator only.*\n/m)[0]
+    const end = ATT.match(/^.*<<< facilitator only.*\n/m)[0]
+    assert.throws(() => sharedSelfGuided(ATT.replace(start, '')), /an end without a start/)
+    assert.throws(() => sharedSelfGuided(ATT.replace(end, '')), /has no end/)
+    assert.throws(() => sharedSelfGuided(ATT + '\n' + start), /has no end/)
+  })
+
+  test('the build stops when a visible text still speaks of a facilitated session', () => {
+    const inPage = (text) => ATT.replace('id="ov-progress-heading"', (m) => `title="${text}" ${m}`)
+    const inScript = (text) => ATT.replace('async function api(', (m) => `function added(){ showToast('${text}'); }\n${m}`)
+    for (const text of ['The facilitator will ask', 'Decide this during this session', 'Discussed in this workshop', 'Everyone in the room']) {
+      for (const add of [inPage, inScript]) assert.throws(() => sharedSelfGuided(add(text)), (e) => e.message.includes(text), text)
+    }
+    for (const text of ['Session Replay', 'Your session has expired']) for (const add of [inPage, inScript]) assert.doesNotThrow(() => sharedSelfGuided(add(text)))
+    assert.doesNotThrow(() => sharedSelfGuided(ATT.replace('async function api(', (m) => `// the facilitator will ask\n${m}`)))
   })
 
   test('runs nowhere but on localhost until an org has the feature', () => {

@@ -7,10 +7,9 @@ const { COLLECTION, KEEP_LATEST } = require('../actions/mcp/import/store')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { diffQuestions } = require('../actions/lib/versions-diff')
 const { questionTable, templateTable } = require('../actions/lib/question-csv')
-const { plan } = require('../scripts/seed-questions')
-const FEEDBACK = require('../scripts/facilitator-feedback-questions.json')
 const { fakeDb } = require('./fixtures/versions-db')
-const { SECRET, contentData } = require('./fixtures/content-db')
+const { SECRET, contentData, feedbackQuestions } = require('./fixtures/content-db')
+const { SHARED, storedIn } = require('./fixtures/features')
 const { workbook, cellsOf, csvOf } = require('./fixtures/xlsx')
 const { environments, hasFeature } = require('../environments')
 
@@ -27,7 +26,7 @@ let clock
 beforeEach(() => {
   const data = contentData(ADA)
   data.app_settings[0].people.push({ email: BEN })
-  data.assessment_questions.push(...plan(FEEDBACK, '2026-03-01T10:00:00.000Z'))
+  data.assessment_questions.push(...feedbackQuestions())
   db = fakeDb(data)
   email = ADA
   clock = jest.spyOn(Date, 'now')
@@ -37,6 +36,8 @@ beforeEach(() => {
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ sub: email, name: email, email }) }))
 })
 afterEach(() => {
+  // with shared questions, nothing may write to the set that isn't used any more
+  if (SHARED) expect(db.list('assessment_questions').filter((q) => q.assessment === SG)).toEqual(contentData(ADA).assessment_questions.filter((q) => q.assessment === SG).map((q) => expect.objectContaining(q)))
   jest.restoreAllMocks()
   if (saved.ns === undefined) delete process.env.__OW_NAMESPACE
   else process.env.__OW_NAMESPACE = saved.ns
@@ -97,7 +98,7 @@ const send = async (bytes, assessment = SG) => {
 
 // The file a person gets from the download link, as text and as cells.
 async function download (assessment = SG) {
-  const link = [...(await ok('list_question_downloads')).matchAll(/https:[^)\s]+/g)].map(([l]) => l).find((l) => l.includes(`/${assessment}/`))
+  const link = [...(await ok('list_question_downloads')).matchAll(/https:[^)\s]+/g)].map(([l]) => l).find((l) => l.includes(`/${storedIn(assessment)}/`))
   const { statusCode, body } = await main({ __ow_method: 'get', __ow_path: link.slice(link.indexOf('/downloads/')), __ow_headers: {}, clientSecret: 'test-secret' })
   expect(statusCode).toBe(200)
   return body
@@ -109,7 +110,7 @@ const text = (rows) => csvOf(rows)
 const some = async (...keys) => { const rows = await csvRows(); return [rows[0], ...keys.map((k) => at(rows, k))] }
 const preview = (rows, more = {}) => ok('preview_question_import', { assessment: SG, file_text: text(rows), ...more })
 const problem = (rows, more = {}) => no('preview_question_import', { assessment: SG, file_text: text(rows), ...more })
-const change = (questionId, values) => { Object.assign(db.data.get('assessment_questions').find((q) => q.questionId === questionId && q.assessment === SG), values); bank.forget(SG) }
+const change = (questionId, values) => { Object.assign(db.data.get('assessment_questions').find((q) => q.questionId === questionId && q.assessment === storedIn(SG)), values); bank.forget(storedIn(SG)) }
 const NEW = ['Discovery', '', 'Which channels do you use?', '', 'Choose all', 'Multiple choice', 'Yes', 'Web\nApp\nEmail']
 
 /* ---- the whole way ---- */
@@ -146,11 +147,11 @@ test.each(Object.keys(FORMATS))('download, edit, preview, save, publish and rest
   expect(db.list(COLLECTION).filter((d) => d.plan || d.table)).toEqual([])
 
   await ok('publish_draft', { draft: draftOf(imported) })
-  const added = db.list('assessment_questions').filter((q) => q.title === NEW[2] && q.assessment === SG)
+  const added = db.list('assessment_questions').filter((q) => q.title === NEW[2] && q.assessment === storedIn(SG))
   expect(added).toMatchObject([{ display: 'chips-multi', required: true, help: 'Choose all', section: db.live('needs').section }])
   expect(added[0].options.map((o) => o.label)).toEqual(['Web', 'App', 'Email'])
   expect(db.live('needs').title).toBe(TITLE)
-  expect(db.live('needs').options).toEqual(JSON.parse(before)[0].find((q) => q.questionId === 'needs' && q.assessment === SG).options)
+  expect(db.live('needs').options).toEqual(JSON.parse(before)[0].find((q) => q.questionId === 'needs' && q.assessment === storedIn(SG)).options)
 
   // the new download has the new question, and importing it changes nothing
   expect(await ok('preview_question_import', await send(Buffer.from(await download())))).toContain('changes nothing')
@@ -164,7 +165,7 @@ test.each(Object.keys(FORMATS))('download, edit, preview, save, publish and rest
   expect(db.live(added[0].questionId).retired).toBe(true)
 })
 
-test.each([[SG, 23], ['facilitator-led', 42], ['aem-sites', 118]])('the unchanged file of %s with %i questions changes nothing, as CSV and as Excel', async (assessment, count) => {
+test.each([[SG, SHARED ? 42 : 23], ['facilitator-led', 42], ['aem-sites', 118]])('the unchanged file of %s with %i questions changes nothing, as CSV and as Excel', async (assessment, count) => {
   const csv = await download(assessment)
   const rows = cellsOf(csv)
   expect(rows).toHaveLength(count + 1)
@@ -180,7 +181,7 @@ test.each([[SG, 23], ['facilitator-led', 42], ['aem-sites', 118]])('the unchange
 })
 
 test('text that starts like a formula and odd saved text survive the round trip', async () => {
-  const doc = db.data.get('assessment_questions').find((q) => q.questionId === 'needs' && q.assessment === SG)
+  const doc = db.data.get('assessment_questions').find((q) => q.questionId === 'needs' && q.assessment === storedIn(SG))
   Object.assign(doc, { title: '=1+1 "quoted"; or, not?', help: '- a list\n+ more\ttab  ' })
   bank.forget(SG)
   const csv = await download()
@@ -250,10 +251,10 @@ test('retires and brings back with the Retired column, and leaves questions that
   const shown = await preview(rows)
   expect(shown).toContain('RETIRED QUESTIONS')
   expect(shown).toContain('NOT IN THE FILE (their content stays as it is)')
-  expect(shown).toContain('22 questions of the assessment aren\'t in the file and will stay as they are')
+  expect(shown).toContain(`${SHARED ? 41 : 22} questions of the assessment aren't in the file and will stay as they are`)
   expect(shown).toContain('Only if they want them gone, retire them')
   await ok('publish_draft', { draft: draftOf(await ok('import_questions', { assessment: SG, preview: codeOf(shown) })) })
-  expect(db.list('assessment_questions').filter((q) => q.assessment === SG && q.retired).map((q) => q.questionId)).toEqual(['needs'])
+  expect(db.list('assessment_questions').filter((q) => q.assessment === storedIn(SG) && q.retired).map((q) => q.questionId)).toEqual(['needs'])
 
   const again = await csvRows()
   expect(again[0].at(-1)).toBe('Retired')
@@ -281,7 +282,7 @@ test('a section isn\'t renamed while questions of it are missing from the file',
   const rows = await some('needs')
   rows[1][0] = 'Data Goals'
   const shown = await problem(rows)
-  expect(shown).toContain('10 questions of that section aren\'t in the file, such as "Where\'s your focus?"')
+  expect(shown).toContain(`${SHARED ? 17 : 10} questions of that section aren't in the file, such as "Where's your focus?"`)
   expect(shown).toContain('To rename the whole section, start from a new download with all its questions')
   expect(shown).toContain('A saved question can\'t move to another section')
 
@@ -400,7 +401,8 @@ test('new questions don\'t move the sections there are', async () => {
   expect(shown).toContain('3 new')
   expect(shown).not.toMatch(/moved|different order/i)
   await ok('publish_draft', { draft: draftOf(await ok('import_questions', { assessment: SG, preview: codeOf(shown) })) })
-  const place = new Map(db.list('assessment_questions').filter((q) => q.assessment === SG).map((q) => [q.sectionTitle, q.sectionOrder]))
+  const place = new Map()
+  for (const q of db.list('assessment_questions').filter((x) => x.assessment === storedIn(SG) && x.order < 100)) place.set(q.sectionTitle, q.sectionOrder) // the added ones name their section in another way
   expect([...place].sort((a, b) => a[1] - b[1]).map(([title]) => title)).toEqual(['Start here · Technology-agnostic', 'Data Foundations', 'Segmentation Rebuild', 'Brand new', 'Identity & Stitching', 'Governance & Access', 'Roles & Stakeholders', 'Strategy & Adoption'])
 })
 
@@ -439,7 +441,7 @@ test('new sections and rows in another order', async () => {
   const shown = await preview([...rows, ['Brand new', ...NEW.slice(1)], ['brand NEW', '', 'Second?', '', '', 'Free text', '', '']])
   expect(shown).toContain('New section: "Brand new"')
   await ok('publish_draft', { draft: draftOf(await ok('import_questions', { assessment: SG, preview: codeOf(shown) })) })
-  const added = db.list('assessment_questions').filter((q) => q.assessment === SG && q.sectionTitle === 'Brand new')
+  const added = db.list('assessment_questions').filter((q) => q.assessment === storedIn(SG) && q.sectionTitle === 'Brand new')
   expect(added.map((q) => q.title)).toEqual([NEW[2], 'Second?'])
 
   const all = await csvRows()
@@ -530,7 +532,7 @@ const rewordFile = async (title = TITLE) => { const rows = await some('needs'); 
 
 test('saving is refused when the live questions moved after the preview', async () => {
   const id = codeOf(await preview(await rewordFile()))
-  await db.client.collection('assessment_questions').updateOne({ questionId: 'success', assessment: SG }, { $set: { title: 'Changed by Ben', updatedBy: BEN } })
+  await db.client.collection('assessment_questions').updateOne({ questionId: 'success', assessment: storedIn(SG) }, { $set: { title: 'Changed by Ben', updatedBy: BEN } })
   bank.forget(SG)
   expect(await no('import_questions', { assessment: SG, preview: id })).toContain('changed after this preview')
   expect(drafts()).toBe(0)
@@ -559,7 +561,8 @@ test('a preview is only for its maker and assessment, for one import and for an 
   email = BEN
   expect(await no('import_questions', { assessment: SG, preview: id })).toContain('This preview can\'t be used')
   email = ADA
-  expect(await no('import_questions', { assessment: 'facilitator-led', preview: id })).toContain('This preview can\'t be used')
+  expect(await no('import_questions', { assessment: 'aem-sites', preview: id })).toContain('This preview can\'t be used')
+  if (!SHARED) expect(await no('import_questions', { assessment: 'facilitator-led', preview: id })).toContain('This preview can\'t be used')
   await no('import_questions', { assessment: SG, preview: '00000000-0000-4000-8000-000000000000' })
   const both = await Promise.all([1, 2].map(() => call('import_questions', { assessment: SG, preview: id })))
   expect(both.filter((r) => !r.isError)).toHaveLength(1)
@@ -665,7 +668,10 @@ test('an upload is only for the person who made the link, and only for its asses
   email = BEN
   expect(await no('preview_question_import', args)).toContain('No uploaded file was found')
   email = ADA
-  expect(await no('preview_question_import', { ...args, assessment: 'facilitator-led' })).toContain('No uploaded file was found')
+  expect(await no('preview_question_import', { ...args, assessment: 'aem-sites' })).toContain('No uploaded file was found')
+  // the other audience: its own questions, or the same ones
+  if (SHARED) await ok('preview_question_import', { ...args, assessment: 'facilitator-led' })
+  else expect(await no('preview_question_import', { ...args, assessment: 'facilitator-led' })).toContain('No uploaded file was found')
   await ok('preview_question_import', args)
   // what is stored doesn't name the person
   expect(JSON.stringify(db.list(COLLECTION))).not.toContain(ADA)

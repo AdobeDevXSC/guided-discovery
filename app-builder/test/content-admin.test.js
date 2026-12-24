@@ -8,6 +8,7 @@ const questions = require('../actions/lib/questions')
 const { createStore, COLLECTION } = require('../actions/lib/versions')
 const { environments, hasFeature } = require('../environments')
 const { fakeDb, seedBank, question, copy, SG } = require('./fixtures/versions-db')
+const { storedIn } = require('./fixtures/features')
 
 const EDITOR = 'ann@example.com'
 const A = '00000000-0000-4000-8000-00000000000a'
@@ -43,7 +44,7 @@ const history = async (kind, assessment) => (await get('content-history', { kind
 
 beforeEach(() => {
   feature(true)
-  ;[SG, 'aem-sites'].forEach(questions.forget)
+  ;[SG, 'facilitator-led', 'aem-sites'].forEach(questions.forget)
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -79,7 +80,8 @@ const SAVES = [
 ]
 
 test('saves reply and store the same with and without history; without it, the history is never opened', async () => {
-  const same = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === '_id' ? undefined : x))
+  // where the audiences share their questions, only the name they are stored under differs
+  const same = (v, set) => JSON.parse(JSON.stringify(v, (k, x) => (k === '_id' ? undefined : x && x.questionId && x.assessment === set ? { ...x, assessment: SG } : x))
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'time').replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, (id) => (id === M ? id : 'id')))
   const results = []
   for (const on of [false, true]) {
@@ -93,7 +95,7 @@ test('saves reply and store the same with and without history; without it, the h
     }
     expect(opened.includes(COLLECTION)).toBe(on)
     expect(db.data.has(COLLECTION)).toBe(on)
-    results.push(same({ replies, live: ['assessment_questions', 'app_settings', 'ai_prompts'].map(db.list) }))
+    results.push(same({ replies, live: ['assessment_questions', 'app_settings', 'ai_prompts'].map(db.list) }, storedIn(SG)))
   }
   expect(results[1]).toEqual(results[0])
 })
@@ -382,7 +384,7 @@ test.each([
   for (const on of [false, true]) {
     feature(on)
     const data = seed()
-    data.assessment_questions.filter((q) => q.assessment === SG && bare(q)).forEach((q) => ['sectionTitle', 'sectionOrder', 'order'].forEach((k) => delete q[k]))
+    data.assessment_questions.filter((q) => q.assessment === storedIn(SG) && bare(q)).forEach((q) => ['sectionTitle', 'sectionOrder', 'order'].forEach((k) => delete q[k]))
     use(data)
     questions.forget(SG)
     expect(await post('question-save', add)).toMatchObject({ status: 201, created: true, question: { questionId: 'fresh' } })
@@ -406,7 +408,8 @@ test('second review 6. responses get an index for the answer check only where th
 })
 
 test('retired questions count in a profile’s progress and go to Claude only when they were answered', async () => {
-  const response = (answers) => ({ responseId: A, submissionId: B, assessment: SG, status: 'in_progress', createdAt: at, updatedAt: at, progress: { completed: [] }, sections: { one: { answers } } })
+  // the source is a page that asks every question of the set, so what is left out is left out because it is retired
+  const response = (answers) => ({ responseId: A, submissionId: B, assessment: SG, source: { source: 'app-builder:/self-guided-shared.html' }, status: 'in_progress', createdAt: at, updatedAt: at, progress: { completed: [] }, sections: { one: { answers } } })
   const load = async (answers) => {
     const data = seedBank()
     data.assessment_questions[1].retired = true

@@ -5,8 +5,9 @@
 //
 //   node scripts/compare-question-sets.js --file <workspace>.json
 //
-// Problems are what would refuse an answer from a page that is still open, change a score for the same answers, or leave an
-// open draft behind. Different wording is only something to know: the shared wording wins. Exits with 1 when there is a problem.
+// Problems are what would refuse an answer from a page that is still open, change a score for the same answers, mix up the
+// sections, or leave an open draft behind. Different wording is only something to know: the shared wording wins.
+// Exits with 1 when there is a problem.
 const { fromWorkspaceFile, dbOf, all } = require('./lib/workspace-db')
 const { ASSESSMENTS } = require('../actions/lib/question-sets')
 const RULES = require('../actions/lib/scoring-rules')
@@ -66,6 +67,17 @@ function compareSets (own, shared, rules = {}) {
   return { problems, wording }
 }
 
+/**
+ * Lines about sections whose questions have different section numbers. The questions that were added must have the number their
+ * section already had (seed-questions.js gives them that), or a later import or reorder moves sections nobody touched.
+ */
+function sectionProblems (shared) {
+  const numbers = new Map()
+  for (const q of shared.filter((x) => !x.retired)) numbers.set(q.section, (numbers.get(q.section) || new Set()).add(q.sectionOrder))
+  return [...numbers].filter(([, found]) => found.size > 1)
+    .map(([section, found]) => `the section ${section} has questions with different section numbers (sectionOrder ${[...found].join(', ')}). Give them all the same one`)
+}
+
 /** A line about a draft of these questions that is still open, or nothing. Nobody can publish it after the switch. */
 const draftProblems = (records, key) => records
   .filter((r) => r.assessment === key && r.kind === 'questions' && r.status === 'draft')
@@ -83,7 +95,7 @@ async function main () {
     for (const { name, questions, audiences } of ASSESSMENTS) {
       for (const { id } of audiences.filter((a) => a.id !== questions)) {
         const { problems, wording } = compareSets(set(id), set(questions), RULES[id])
-        problems.push(...draftProblems(records, id))
+        problems.push(...sectionProblems(set(questions)), ...draftProblems(records, id))
         console.log(`${ws.label}, ${name}: ${id} has ${set(id).length} questions, the shared set (${questions}) has ${set(questions).length}`)
         console.log(problems.length ? `  Problems:\n${problems.map((p) => `    ${p}`).join('\n')}` : '  No problems: the same answers are accepted and score the same with the shared set.')
         if (wording.length) console.log(`  Worded differently (the shared wording will show):\n${wording.map((w) => `    ${w}`).join('\n')}`)
@@ -96,4 +108,4 @@ async function main () {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1) })
-module.exports = { compareSets, draftProblems, main }
+module.exports = { compareSets, sectionProblems, draftProblems, main }

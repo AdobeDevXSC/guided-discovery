@@ -3,7 +3,9 @@
  * This page rebuilds its questions and options for each business type, industry and stage: what the question bank
  * changes is applied again after every rebuild, and what it doesn't change keeps the page's own variants. */
 //@@ before:  const banner=el('div','','Draft: these questions
+ /* >>> facilitator only: no saving in a draft (not on the self-guided page) */
  saveAttendees=()=>Promise.resolve();
+ /* <<< facilitator only */
 //@@ before:  const ITEMS={'discovery.focus':DISCOVERY_BUCKETS
  // the page tailors everything to the business type, so it stays required; the team is asked on the contact form, before the sections
  const SEGMENT='discovery.business-segment';

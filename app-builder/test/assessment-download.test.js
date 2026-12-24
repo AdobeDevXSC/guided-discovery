@@ -1,5 +1,6 @@
 // Without a database the live questions are left out (they are tested in assessment-page.test.js).
 jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db'), withDb: jest.fn(async () => { throw new Error('no database') }) }))
+const { SHARED } = require('./fixtures/features')
 const { main } = require('../actions/assessment-download')
 const { environments, hasFeature } = require('../environments')
 
@@ -64,7 +65,7 @@ describe('assessment download action', () => {
       text: async () => `<script>const API_HOST_OUTSIDE_APP_BUILDER = 'https://stage.example';</script>`
     })
     const result = await main({ form: 'self-guided' })
-    expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/self-guided.html`, expect.anything())
+    expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/${SHARED ? 'self-guided-shared' : 'self-guided'}.html`, expect.anything())
     expect(result.body).toContain(`const API_HOST_OUTSIDE_APP_BUILDER='https://${ns}.adobeio-static.net';`)
   })
 

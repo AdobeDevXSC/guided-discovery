@@ -122,7 +122,13 @@ that gets it:
 3. **Switch it on.** Add `"shared-questions"` to the org's `"features"` in `environments.json`, run
    `node scripts/build-pages.js` and `npm test`, and commit the rebuilt pages. The feature is per org: the branch push
    switches it on in Stage and the merge to `main` in Production, so do 1 and 2 in both workspaces first.
-4. **Hand over the self-guided page** (`web-src/self-guided-shared.html`) if the org is the primary one. A page from before the
+4. **Get the content owner's decision on what the page doesn't save.** The page shows 60 answers and 12 questions that no
+   question set has, so what people enter there is not saved. The answers are listed in `ATTENDEES_PAGE_ONLY`
+   (`actions/lib/code-controlled-questions.js`), the questions in the comment above `CJA_STAGE_ANSWERS` in
+   `pages-master/facilitator-attendees.html`. The content owner decides for each whether to add it to the
+   questions or take it off the page. Don't add them without that decision. This must be settled before real people
+   use the page: before the merge to `main` that switches the feature on in Production, and before step 5.
+5. **Hand over the self-guided page** (`web-src/self-guided-shared.html`) if the org is the primary one. A page from before the
    switch keeps working: it sends its 23 answers, and they are saved and scored as before. Its wrap-up guide and
    its progress in the viewer cover only the questions that page asked.
 
@@ -151,7 +157,8 @@ The cutover makes the Marketing org the primary. Both orgs keep deploying until 
    `web-src/aem-facilitator.html` (and `web-src/facilitator-attendees.html` if it is hosted there) to the landing.adobe.com page owner to upload. From then on, people's answers go to
    the Marketing org. If the Marketing org has the `shared-questions` feature, hand over `web-src/self-guided-shared.html`
    as the self-guided page instead of `web-src/self-guided.html`. Don't hand it over before the cutover: it saves to the
-   Marketing org.
+   Marketing org. And not before the content owner has decided about the 60 answers and 12 questions on it that aren't
+   saved (step 4 of "One set of questions for both CJA audiences").
 5. **Copy the delta.** Once the new pages are live, run `copy-data.js` again, dry run first, to bring over what people
    saved in the old org in the meantime.
 6. **Give the old org the shared questions**, so that both orgs work the same way while it still runs. Not before step 4:

@@ -263,6 +263,7 @@ describe('imports in quick succession', () => {
 
 test('an org without the content tools reads its questions as before, without a history', async () => {
   feature(false)
+  db.data.set('assessment_questions', seedBank().assessment_questions)
   lag = 0
   const opened = jest.spyOn(client, 'collection')
   expect(await reword('Second wording')).toMatchObject({ status: 200 })

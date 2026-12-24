@@ -250,6 +250,24 @@ describe.each(FULL)('%s: questions only some people are asked', (assessment, arr
   })
 })
 
+describe.each(FULL)('%s: finishing from the hub', (assessment, arrange) => {
+  test.each(['hubContinue()', 'hubFinishWrapUp()'])('%s: a restored session without a business type is sent back to it, and finishes once it is there', async (finish) => {
+    arrange()
+    for (const q of db.data.get('assessment_questions')) if (q.required && q.questionId !== 'business-segment') change(q.questionId, (x) => { x.required = false })
+    let page = await start(assessment)
+    // as saved by the page that asked 23 questions: every step done, no business type (and an industry that doesn't suggest one)
+    page.run('industryPreselectSegment=()=>{}; delete DISC.answers["business-segment"]; for(const p of workflowPages())COMPLETED.add(p); COMPLETED.delete("modernization-guide")')
+    page = await reload(page, assessment)
+    page.run('for(const p of HUB_PAGES)COMPLETED.add(p); showPage("hub"); window.guides=0; beginFinalization=()=>{window.guides++}')
+    page.run(finish)
+    expect([page.window.guides, page.window.CURRENT_PAGE_ID]).toEqual([0, 'discovery'])
+    expect(page.document.body.textContent).toContain(page.run("pageRequirementMessage('discovery')"))
+    page.run("DISC.answers['business-segment']=new Set(['B2B']); for(const p of workflowPages())if(p!=='modernization-guide')COMPLETED.add(p); showPage('hub')")
+    page.run(finish)
+    expect(page.window.guides).toBe(1)
+  })
+})
+
 describe.each(FULL)('%s: an answer that is retired after it was saved', (assessment, arrange) => {
   beforeEach(arrange)
 

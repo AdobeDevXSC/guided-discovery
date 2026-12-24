@@ -46,7 +46,7 @@ const SHARED = [
   at('identity.identity-target', 'rule', 'the target can\'t be an earlier stage than today. If someone picks an earlier one, the page moves it up.'),
   at('governance.status', 'layout', `people sort the answers into two groups. The names of the groups (Gap for us, Already in place) and the description of each answer are ${FIXED}.`),
   at('governance.status', 'rule', 'answers marked as a gap suggest data transformations in the summary.'),
-  at('roles.owners', 'layout', `each role is a card where people add a name and can ask for a follow-up. The text about what changes for the role, and the heading that says "five roles", are ${FIXED}.`),
+  at('roles.owners', 'layout', `each role is a card where people add a name and can ask for a follow-up. The text about what changes for the role, and the heading above the cards, are ${FIXED}.`),
   at('roles.owners', 'order', 'roles that match the focus come first.'),
   at('strategy-adoption.strategy-blockers', 'order', 'questions that match the focus come first in this section.'),
   at('strategy-adoption.strategy-ai', 'layout', `it is a slider made of the first three options. Their order and the captions are ${FIXED}. Added options appear as buttons below the slider.`),

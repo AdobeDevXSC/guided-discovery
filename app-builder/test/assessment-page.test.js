@@ -1,5 +1,6 @@
 jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db'), withDb: jest.fn() }))
 const vm = require('vm')
+const { storedIn } = require('./fixtures/features')
 const { withDb } = require('../actions/lib/db')
 const { fakeClient } = require('./fixtures/fake-settings-db')
 const { CONFIG, environments, hasFeature } = require('../environments')
@@ -15,7 +16,7 @@ const OTHER_NS = environments().find((e) => !hasFeature(e.org, 'content-mcp')).n
 const HTML = `<!doctype html>\n<script>const API_HOST_OUTSIDE_APP_BUILDER='https://x.example'; const LIVE = /*live-questions-data*/null/*end-live-questions-data*/;</script>`
 
 const row = (questionId, order, over = {}) => ({
-  assessment: 'self-guided', questionId, section: 'discovery', sectionTitle: 'Start', sectionOrder: 1, order, title: `Q ${questionId}`,
+  assessment: storedIn('self-guided'), questionId, section: 'discovery', sectionTitle: 'Start', sectionOrder: 1, order, title: `Q ${questionId}`,
   display: 'chips-single', options: [{ id: 'a', label: 'A' }], updatedBy: 'someone@example.com', ...over
 })
 /** The object a browser would get from the page's script. */
@@ -342,8 +343,8 @@ describe('the facilitator page with attendees', () => {
 describe('where the audiences share one set of questions', () => {
   let config
   beforeEach(() => {
-    config = jest.replaceProperty(CONFIG.orgs.marketing, 'features', [...CONFIG.orgs.marketing.features, 'shared-questions'])
-    rows = [row('focus', 1), row('focus', 1, { assessment: 'facilitator-led', title: 'The shared one' }), row('business-segment', 2, { assessment: 'facilitator-led' })]
+    config = jest.replaceProperty(CONFIG.orgs.marketing, 'features', [...new Set([...CONFIG.orgs.marketing.features, 'shared-questions'])])
+    rows = [row('focus', 1, { assessment: 'self-guided' }), row('focus', 1, { assessment: 'facilitator-led', title: 'The shared one' }), row('business-segment', 2, { assessment: 'facilitator-led' })]
   })
   afterEach(() => config.restore())
   const asked = () => global.fetch.mock.calls.map(([url]) => url.split('/').pop())

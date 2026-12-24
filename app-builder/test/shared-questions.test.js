@@ -10,15 +10,13 @@ const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { createStore } = require('../actions/lib/versions')
 const { updateQuestion } = require('../actions/lib/versions-questions')
 const { main } = require('../actions/mcp')
-const { compareSets, draftProblems } = require('../scripts/compare-question-sets')
+const { compareSets, sectionProblems, draftProblems } = require('../scripts/compare-question-sets')
 const RULES = require('../actions/lib/scoring-rules')
 const settings = require('../actions/lib/settings')
 const guide = require('../actions/lib/guide')
 const { checkSetInUse } = require('../scripts/lib/question-set')
-const { plan } = require('../scripts/seed-questions')
-const FEEDBACK = require('../scripts/facilitator-feedback-questions.json')
 const { fakeDb } = require('./fixtures/versions-db')
-const { contentData } = require('./fixtures/content-db')
+const { contentData, feedbackQuestions } = require('./fixtures/content-db')
 const { environments, hasFeature } = require('../environments')
 
 const ADA = 'ada@example.com'
@@ -28,7 +26,7 @@ let db
 let sharing
 beforeEach(() => {
   const data = contentData(ADA)
-  data.assessment_questions.push(...plan(FEEDBACK, '2026-02-01T10:00:00.000Z'))
+  data.assessment_questions.push(...feedbackQuestions('2026-02-01T10:00:00.000Z'))
   db = fakeDb(data)
   sharing = true
   const { enabled } = features
@@ -501,6 +499,16 @@ test('the comparison covers retired questions, an empty old set and open drafts'
   expect(draftProblems(db.list('content_versions'), FL)).toEqual([])
 })
 
+test('the comparison finds a section whose questions have different section numbers', () => {
+  const shared = JSON.parse(JSON.stringify(set(FL)))
+  expect(sectionProblems(shared)).toEqual([])
+  const moved = shared.find((q) => q.section === 'identity')
+  moved.sectionOrder += 2
+  expect(sectionProblems(shared)).toEqual([expect.stringMatching(/^the section identity has questions with different section numbers \(sectionOrder \d+, \d+\)/)])
+  moved.retired = true
+  expect(sectionProblems(shared)).toEqual([])
+})
+
 test('a second audience for AEM Sites needs only its entry in the catalog to get the same questions', () => {
   jest.isolateModules(() => {
     const catalog = JSON.parse(JSON.stringify(jest.requireActual('../actions/assessments/catalog.json')))
@@ -514,7 +522,15 @@ test('a second audience for AEM Sites needs only its entry in the catalog to get
   jest.dontMock('../actions/lib/features')
 })
 
-test('the feature is only on where environments.json says so, and is off everywhere for now', () => {
+test('the feature is on exactly where environments.json says so, and needs the facilitator page with every question', () => {
   jest.restoreAllMocks()
-  for (const { namespace } of environments()) expect(features.enabled(features.SHARED_QUESTIONS, namespace)).toBe(false)
+  const { orgs } = jest.requireActual('../environments.json')
+  const known = ['content-mcp', 'facilitator-attendees', features.SHARED_QUESTIONS]
+  for (const { features: list = [] } of Object.values(orgs)) {
+    expect(known).toEqual(expect.arrayContaining(list))
+    expect(new Set(list).size).toBe(list.length)
+    // without it the facilitator link opens the page that lacks the added questions
+    if (list.includes(features.SHARED_QUESTIONS)) expect(list).toContain('facilitator-attendees')
+  }
+  for (const { org, namespace } of environments()) expect(features.enabled(features.SHARED_QUESTIONS, namespace)).toBe(hasFeature(org, features.SHARED_QUESTIONS))
 })

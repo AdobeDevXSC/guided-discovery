@@ -787,6 +787,15 @@ table.gd-table tr:hover td{background:var(--c-surface-alt)}
   background:var(--c-accent-600);padding:6px 14px;border-radius:20px;white-space:nowrap;font-weight:600;
 }
 .facilitator-btn:hover{background:var(--c-accent-500);border-color:var(--c-accent-500)}
+/* on a phone the title gives way, so the header is never wider than the screen */
+@media(max-width:700px){
+  .topbar{padding:0 12px}
+  .brand,.brand-text{min-width:0}
+  .brand{gap:8px;overflow:hidden}
+  .brand-text b{overflow:hidden;text-overflow:ellipsis}
+  .brand-logo,.hamburger-btn,.glossary-btn,.facilitator-btn{flex-shrink:0}
+  .glossary-btn,.facilitator-btn{padding:6px 10px}
+}
 .modal-overlay{
   position:fixed;inset:0;background:var(--c-paper);z-index:800;
   display:none;align-items:center;justify-content:center;padding:40px;
@@ -1315,6 +1324,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
 }
 
 
+/* >>> facilitator only: attendee list styles (not on the self-guided page) */
 /* ===== Attendees: "Anyone joining you today?" (overview page) ===== */
 #ja-addbar{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:8px auto 0;font-size:14.5px;color:var(--c-text-soft)}
 #ja-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
@@ -1346,6 +1356,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
 #ja-att .ja-done{background:#fff;border:1.5px solid var(--c-line-strong);border-radius:999px;padding:5px 18px;font-size:14.5px;font-weight:600}
 #ja-att .ja-hint{font-size:13px;color:var(--c-text-soft);margin:4px 0 0}
 @media(max-width:980px){#ja-att .ja-cols{display:none}#ja-att .ja-row{grid-template-columns:1fr 1fr 44px}#ja-att .ja-row input:nth-child(3),#ja-att .ja-row input:nth-child(4){grid-column:1/3}}
+/* <<< facilitator only */
 </style>
 <!-- >>> app-builder availability guard: managed by scripts/build-pages.js from environments.json, do not edit here -->
 <script>
@@ -1378,7 +1389,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
       </div>
 
       <div class="collage">
-        <img src="https://landing.adobe.com/dam/uploads/2026-APS/NA/CJA-migration-assessment-workshop.png" alt="worshop banner">
+        <img src="https://landing.adobe.com/dam/uploads/2026-APS/NA/CJA-migration-assessment-workshop.png" alt="CJA migration assessment banner">
        
       </div>
     </div>
@@ -1591,7 +1602,9 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
     <div class="participant-chip" id="participant-chip" hidden></div>
     <div class="nav-spacer"></div>
     <button class="facilitator-btn" id="facilitator-notes-btn" onclick="openFacilitatorNotes()" style="display:none">Facilitator Notes</button>
+    <!-- >>> facilitator only: attendees button (not on the self-guided page) -->
     <button class="glossary-btn" id="ja-pill" type="button">Attendees <span id="ja-pill-n">1</span></button>
+    <!-- <<< facilitator only -->
     <button class="glossary-btn" onclick="openGlossary()">Glossary</button>
   </div>
 
@@ -1654,6 +1667,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
           <span class="result-count" id="ov-progress-count"></span>
         </div>
 
+        <!-- >>> facilitator only: attendee list (not on the self-guided page) -->
         <div id="ja-addbar">
           <span id="ja-addmsg">Anyone joining you today?</span>
           <div id="ja-chips"></div>
@@ -1672,6 +1686,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
           </div>
           <p class="ja-hint">Email is optional. It is stored with your session and never printed in the guide. Names and roles do appear, so add only people who are comfortable being listed. Up to 12 attendees.</p>
         </div>
+        <!-- <<< facilitator only -->
         <div id="ov-progress-list" class="progress-pill-row" style="margin-top:14px"></div>
         <div class="progress-bar-track" id="ov-progress-bar-track" style="margin-top:16px"><div class="progress-bar-fill" id="ov-progress-fill" style="width:0%"></div></div>
         <div id="ov-progress-cta" style="margin-top:18px; text-align: center;"></div>
@@ -2020,7 +2035,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
           <button class="btn btn-primary btn-sm" onclick="markComplete('roles')">Continue</button>
         </div>
       </div>
-      <h2 class="gd-h1" style="font-size:28px;margin:0">Migration changes daily workflow for five roles.</h2>
+      <h2 class="gd-h1" style="font-size:28px;margin:0">Migration changes the daily work of several roles.</h2>
       <p class="gd-lede">Use this to set expectations with each team before go-live. Note an owner for each role and flag anyone who needs a follow-up conversation.</p>
       <div class="focus-banner" id="focus-banner-roles"></div>
       <div class="callout-skip">Don't know who owns an area? Mark that it needs a follow-up conversation</div>
@@ -2425,7 +2440,14 @@ function hubContinue(){
     showPage('roadmap');
     return;
   }
-  beginFinalization();
+  finishFromHub();
+}
+/* A restored session can lack an answer that is required by now, so an earlier step can be open again. */
+function finishFromHub(){
+  const blocker = navBlocker('modernization-guide');
+  if(!blocker){ beginFinalization(); return; }
+  showPage(blocker);
+  showToast(pageRequirementMessage(blocker));
 }
 /* FEATURE FLAG: when ON, Finish & Wrap Up is always shown on the hub; clicking it before all six
    bubbles are complete asks for confirmation. When OFF it only appears once all six are complete.
@@ -2441,7 +2463,7 @@ function finishEarlyEnabled(){
 }
 let HUB_HIGHLIGHT_INCOMPLETE = false;
 function hubFinishWrapUp(){
-  if(hubDoneCount() >= HUB_PAGES.length){ beginFinalization(); return; }
+  if(hubDoneCount() >= HUB_PAGES.length){ finishFromHub(); return; }
   if(!finishEarlyEnabled()) return; // flag off: only available once all six are complete
   const m = document.getElementById('hub-finish-modal');
   if(!m){ beginFinalization(); return; }
@@ -4326,7 +4348,7 @@ const ROLES = [
     from:"Segments built and used inside Adobe Analytics, manually exported for activation.",
     to:"Segments built in CJA, activated directly into Real-Time CDP / Journey Optimizer without manual export.",
     newSkill:"Understanding that a Person-container segment already reflects every channel: no more stitching audiences by hand across tools.",
-    quickWin:"Show a segment triggering an actual message send in the same workshop; the previously multi-day activation process becomes minutes." },
+    quickWin:"Show a segment triggering an actual message send on the same day; the previously multi-day activation process becomes minutes." },
   { id:"engineer", name:"Data Engineer / Implementation", color:"var(--c-sage-600)", initials:"DE", bucket:"both",
     from:"s.tags / AppMeasurement, Processing Rules, SAINT classifications.",
     to:"Web/Mobile SDK on Edge Network, XDM schema design, Data Prep transformations, identity namespace management.",
@@ -8452,8 +8474,10 @@ window.__gdApi={
  catalog:async()=>{if(!state.catalog)await fetchCatalog();return state.catalog;}
 };
 window.__gdSave=(o)=>save(o);
+/* >>> facilitator only: saving attendees (not on the self-guided page) */
 // the people joining the lead (attendee list on the overview): saved on the response, never blocks the page
 window.__gdSaveAttendees=()=>saveAttendees().catch(e=>{console.error('App Builder attendees',e);});
+/* <<< facilitator only */
 // the seven sections the API knows, as the page's page ids (they are the same keys)
 const SECTIONS=['discovery','data-foundations','segmentation','identity','governance','roles','strategy-adoption'];
 function status(msg,warn){const el=$('ab-status');el.textContent=msg;el.className=warn?'warn':'';}
@@ -8590,14 +8614,18 @@ async function initProfile(){
 window.__gdResume=async function(saved){
  state.submissionId=saved.submissionId||null;state.userId=saved.userId||null;
  state.completed=!!saved.completed;state.progressSent=saved.progressSent||'';
+ /* >>> facilitator only: attendees sent before (not on the self-guided page) */
  if(typeof saved.attendeesSent==='string')state.attendeesSent=saved.attendeesSent;
+ /* <<< facilitator only */
  if(!saved.responseId)return;
  state.responseId=saved.responseId;state.resumed=true;
+ /* >>> facilitator only: attendees of a saved response (not on the self-guided page) */
  if(!window.__gdAttendeesRestored)api('/guided-discovery?responseId='+encodeURIComponent(state.responseId)).then(d=>{
   const list=(d.response&&Array.isArray(d.response.attendees))?d.response.attendees:[];
   state.attendeesSent=JSON.stringify(list);
   if(list.length&&window.__gdSetAttendees&&!(window.ATTENDEES||[]).length)window.__gdSetAttendees(list);
  }).catch(e=>console.error('App Builder attendees',e));
+ /* <<< facilitator only */
  $('ab-save').disabled=false;$('ab-check').disabled=false;
  status('Session restored. Answers save automatically.');
  try{await fetchCatalog();}catch(e){console.error('App Builder catalog',e);status('Restored; will retry loading questions: '+e.message,true);}
@@ -8653,7 +8681,9 @@ async function doSave(opts){
   }
  }
  await saveProgress(keepalive);
+ /* >>> facilitator only: save attendees with the answers (not on the self-guided page) */
  await saveAttendees(keepalive).catch(e=>{console.error('App Builder attendees',e);});
+ /* <<< facilitator only */
  const notes=[...problems,...failed];
  if(notes.length)log('Needs review:\n'+notes.join('\n'));
  if(failed.length){
@@ -8670,6 +8700,7 @@ async function saveProgress(keepalive){
  await api('/guided-discovery','POST',{op:'save',responseId:state.responseId,progress:{completed:done}},keepalive);
  state.progressSent=key;
 }
+/* >>> facilitator only: sending attendees (not on the self-guided page) */
 // attendees: the whole list, when it changed since the last confirmed save (one at a time; a failure
 // is logged and the next change or save tries again)
 let attendeesQueue=Promise.resolve();
@@ -8691,6 +8722,7 @@ function saveAttendees(keepalive){
  attendeesQueue=run.catch(()=>{});
  return run;
 }
+/* <<< facilitator only */
 // background saves (edits within a section) report failures and try again shortly
 function backgroundSave(opts){
  return save(opts).catch(e=>{
@@ -8750,7 +8782,9 @@ function complete(){
 async function completeOnce(){
  if(!state.responseId||state.completed)return;
  await save();
+ /* >>> facilitator only: save attendees before finishing (not on the self-guided page) */
  await window.__gdSaveAttendees();
+ /* <<< facilitator only */
  const res=await api('/guided-discovery','POST',{op:'complete',responseId:state.responseId});
  state.completed=true;
  const r=res.result||{};
@@ -8882,7 +8916,9 @@ function draftPreview(){
  api=refuse;save=refuse;saveProgress=()=>Promise.resolve();backgroundSave=()=>{};complete=()=>Promise.resolve();
  state.responseId=null;CONFIG.submitEndpoint='';
  initProfile=async()=>{status('Draft preview: nothing is saved.');originalGate();};
+ /* >>> facilitator only: no saving in a draft (not on the self-guided page) */
  saveAttendees=()=>Promise.resolve();
+ /* <<< facilitator only */
  const banner=el('div','','Draft: these questions are not published. Nothing you enter is saved.');
  banner.id='live-draft-banner';banner.setAttribute('role','status');
  banner.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:1400;padding:10px 16px;text-align:center;font-weight:600;background:#ffd666;color:#3a2a00;box-shadow:0 -2px 8px rgb(0 0 0 / 18%)';
@@ -9984,10 +10020,12 @@ function applySnapshot(s){
   // pages the person already worked on should not pop their guided card open again
   (s.completed||[]).concat([s.page]).forEach(p=>AUTO_MODAL_SHOWN.add(p));
   DISCOVERY_VISITED = true;
+  /* >>> facilitator only: attendees of a restored session (not on the self-guided page) */
   if(Array.isArray(s.attendees)){
     window.__gdAttendeesRestored = true;
     if(window.__gdSetAttendees) window.__gdSetAttendees(s.attendees); else window.__gdPendingAttendees = s.attendees;
   }
+  /* <<< facilitator only */
 }
 function rerenderAll(){
   applyConfig(); renderOverview(); renderDiscovery(); dfSyncStep(); renderSegmentation();
@@ -10312,6 +10350,7 @@ init();
 /* <<< holding page examples */
 </script>
 
+<!-- >>> facilitator only: expert review (not on the self-guided page) -->
 <!-- ===================== EXPERT REVIEW VIEW (?mode=expert) =====================
      For Adobe experts and partners after a participant finishes. Pick the participant, review their
      answers, add notes and a transcript, and send the review to update their plan.
@@ -10896,8 +10935,10 @@ loadParticipants();
 updateSend();
 })();
 </script>
+<!-- <<< facilitator only -->
 
 
+<!-- >>> facilitator only: attendee list code (not on the self-guided page) -->
 <script>
 /* Attendees: "Anyone joining you today?" on the overview page */
 (function(){
@@ -10975,5 +11016,6 @@ updateSend();
   else sync();
 })();
 </script>
+<!-- <<< facilitator only -->
 </body>
 </html>

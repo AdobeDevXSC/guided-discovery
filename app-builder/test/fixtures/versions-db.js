@@ -1,4 +1,5 @@
 const { Long } = require('bson')
+const { storedIn } = require('./features')
 
 const SG = 'self-guided'
 const UNIQUE = { assessment_questions: ['assessment', 'questionId'], app_settings: ['key'], ai_prompts: ['promptId'] }
@@ -139,7 +140,7 @@ function fakeDb (seed = {}, { noMatch = 'count' } = {}) {
   db.client = { collection }
   db.land = () => waiting.splice(0).forEach((apply) => apply())
   db.list = (name) => copy(docs(name))
-  db.live = (questionId, assessment = SG) => db.list('assessment_questions').find((q) => q.questionId === questionId && q.assessment === assessment)
+  db.live = (questionId, assessment = SG) => db.list('assessment_questions').find((q) => q.questionId === questionId && q.assessment === storedIn(assessment))
   db.setting = (key) => db.list('app_settings').find((d) => d.key === key)
   return db
 }
@@ -180,7 +181,7 @@ function lagging (db, { ms = () => 50, reads = {}, primary = false } = {}) {
 }
 
 const question = (questionId, section, sectionOrder, order, more = {}) => ({
-  assessment: SG,
+  assessment: storedIn(SG),
   questionId,
   section,
   sectionTitle: `Section ${section}`,

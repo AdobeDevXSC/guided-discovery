@@ -787,6 +787,15 @@ table.gd-table tr:hover td{background:var(--c-surface-alt)}
   background:var(--c-accent-600);padding:6px 14px;border-radius:20px;white-space:nowrap;font-weight:600;
 }
 .facilitator-btn:hover{background:var(--c-accent-500);border-color:var(--c-accent-500)}
+/* on a phone the title gives way, so the header is never wider than the screen */
+@media(max-width:700px){
+  .topbar{padding:0 12px}
+  .brand,.brand-text{min-width:0}
+  .brand{gap:8px;overflow:hidden}
+  .brand-text b{overflow:hidden;text-overflow:ellipsis}
+  .brand-logo,.hamburger-btn,.glossary-btn,.facilitator-btn{flex-shrink:0}
+  .glossary-btn,.facilitator-btn{padding:6px 10px}
+}
 .modal-overlay{
   position:fixed;inset:0;background:var(--c-paper);z-index:800;
   display:none;align-items:center;justify-content:center;padding:40px;
@@ -1347,7 +1356,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
       </div>
 
       <div class="collage">
-        <img src="https://landing.adobe.com/dam/uploads/2026-APS/NA/CJA-migration-assessment-workshop.png" alt="worshop banner">
+        <img src="https://landing.adobe.com/dam/uploads/2026-APS/NA/CJA-migration-assessment-workshop.png" alt="CJA migration assessment banner">
        
       </div>
     </div>
@@ -1970,7 +1979,7 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
           <button class="btn btn-primary btn-sm" onclick="markComplete('roles')">Continue</button>
         </div>
       </div>
-      <h2 class="gd-h1" style="font-size:28px;margin:0">Migration changes daily workflow for five roles.</h2>
+      <h2 class="gd-h1" style="font-size:28px;margin:0">Migration changes the daily work of several roles.</h2>
       <p class="gd-lede">Use this to set expectations with each team before go-live. Note an owner for each role and flag anyone who needs a follow-up conversation.</p>
       <div class="focus-banner" id="focus-banner-roles"></div>
       <div class="callout-skip">Don't know who owns an area? Mark that it needs a follow-up conversation</div>
@@ -2375,7 +2384,14 @@ function hubContinue(){
     showPage('roadmap');
     return;
   }
-  beginFinalization();
+  finishFromHub();
+}
+/* A restored session can lack an answer that is required by now, so an earlier step can be open again. */
+function finishFromHub(){
+  const blocker = navBlocker('modernization-guide');
+  if(!blocker){ beginFinalization(); return; }
+  showPage(blocker);
+  showToast(pageRequirementMessage(blocker));
 }
 /* FEATURE FLAG: when ON, Finish & Wrap Up is always shown on the hub; clicking it before all six
    bubbles are complete asks for confirmation. When OFF it only appears once all six are complete.
@@ -2391,7 +2407,7 @@ function finishEarlyEnabled(){
 }
 let HUB_HIGHLIGHT_INCOMPLETE = false;
 function hubFinishWrapUp(){
-  if(hubDoneCount() >= HUB_PAGES.length){ beginFinalization(); return; }
+  if(hubDoneCount() >= HUB_PAGES.length){ finishFromHub(); return; }
   if(!finishEarlyEnabled()) return; // flag off: only available once all six are complete
   const m = document.getElementById('hub-finish-modal');
   if(!m){ beginFinalization(); return; }
@@ -4276,7 +4292,7 @@ const ROLES = [
     from:"Segments built and used inside Adobe Analytics, manually exported for activation.",
     to:"Segments built in CJA, activated directly into Real-Time CDP / Journey Optimizer without manual export.",
     newSkill:"Understanding that a Person-container segment already reflects every channel: no more stitching audiences by hand across tools.",
-    quickWin:"Show a segment triggering an actual message send in the same workshop; the previously multi-day activation process becomes minutes." },
+    quickWin:"Show a segment triggering an actual message send on the same day; the previously multi-day activation process becomes minutes." },
   { id:"engineer", name:"Data Engineer / Implementation", color:"var(--c-sage-600)", initials:"DE", bucket:"both",
     from:"s.tags / AppMeasurement, Processing Rules, SAINT classifications.",
     to:"Web/Mobile SDK on Edge Network, XDM schema design, Data Prep transformations, identity namespace management.",
@@ -10081,7 +10097,7 @@ var DATA={
   },
   plan:{
    type:'dims', title:'Four areas developing, two need attention',
-   lead:'An example of how a team sees where it stands on the path from Adobe Analytics to Customer Journey Analytics, and what to do first. Levels are provisional and based on workshop answers.',
+   lead:'An example of how a team sees where it stands on the path from Adobe Analytics to Customer Journey Analytics, and what to do first. Levels are provisional and based on the answers given.',
    dims:[
     ['Data & architecture',2,'Some items are tracked; a few counts and identity fields still need confirming.'],
     ['Identity & customer understanding',2,'A login stitch is in place; the target is cross-channel, and cross-device behavior is not yet visible.'],
@@ -10224,590 +10240,7 @@ init();
 /* <<< holding page examples */
 </script>
 
-<!-- ===================== EXPERT REVIEW VIEW (?mode=expert) =====================
-     For Adobe experts and partners after a participant finishes. Pick the participant, review their
-     answers, add notes and a transcript, and send the review to update their plan.
-     Front end only. Data comes through window.GD_EXPERT_ADAPTER when the expert-page service exists:
-       listParticipants() -> Promise<[{ id, name, title, org, team, segment, responseId, sections }]>
-       getAssessment(id)  -> Promise<same shape, with sections:[{ title, rows:[{ q, a }] }]>
-       submitReview(payload) -> Promise
-     Until then it can open a session saved on this device, or one saved response by its ID (read-only).
-     The URL parameter is not access control: serve this view only behind Adobe sign-in before release.
-     ============================================================================ -->
-<div id="expert-app" hidden>
-  <header class="xp-top">
-    <img src="https://landing.adobe.com/dam/uploads/2023-APS/Global/adobe-summit-logo-Red.svg" alt="Adobe">
-    <div class="xp-top-title">Expert review</div>
-    <div class="xp-top-spacer"></div>
-    <div class="xp-viewswitch" role="group" aria-label="View">
-      <button type="button" id="xp-view-participant" aria-pressed="true">Participant review</button>
-      <button type="button" id="xp-view-session" aria-pressed="false">Opening discussion</button>
-    </div>
-  </header>
 
-  <div class="xp-body">
-    <aside class="xp-rail" aria-labelledby="xp-rail-title">
-      <h2 id="xp-rail-title">Participants</h2>
-      <input class="input" id="xp-search" type="search" placeholder="Search name, account or team" aria-label="Search participants">
-      <div class="xp-plist" id="xp-plist"></div>
-      <div class="xp-lookup">
-        <label for="xp-lookup-id">Open a saved response by ID</label>
-        <div class="xp-lookup-row">
-          <input class="input" id="xp-lookup-id" placeholder="Response ID" autocomplete="off" spellcheck="false">
-          <button type="button" class="btn btn-ghost btn-sm" id="xp-lookup-btn">Open</button>
-        </div>
-        <div class="xp-note" id="xp-lookup-msg" role="status"></div>
-      </div>
-    </aside>
-
-    <main class="xp-main" id="xp-main">
-      <!-- participant review -->
-      <section id="xp-participant-view">
-        <div class="xp-placeholder" id="xp-placeholder">
-          <h1>Choose a participant to review</h1>
-          <p>Pick someone from the list, or open a saved response by its ID. You’ll see their answers, and can add your notes and the session transcript before sending the review to update their plan.</p>
-        </div>
-        <div id="xp-review" hidden>
-          <div class="xp-head">
-            <h1 id="xp-p-name"></h1>
-            <div class="xp-head-meta" id="xp-p-meta"></div>
-          </div>
-          <ol class="xp-stages" aria-label="Plan progress">
-            <li class="xp-stage" id="xp-stage-1"><div class="xp-stage-name">Original assessment</div><div class="xp-stage-status"></div></li>
-            <li class="xp-stage" id="xp-stage-2"><div class="xp-stage-name">Expert review</div><div class="xp-stage-status"></div></li>
-            <li class="xp-stage" id="xp-stage-3"><div class="xp-stage-name">Updated plan</div><div class="xp-stage-status"></div></li>
-          </ol>
-          <div class="xp-tabs" role="tablist" aria-label="Review sections">
-            <button type="button" class="xp-tab" role="tab" id="xp-tab-answers" aria-controls="xp-panel-answers" aria-selected="true">Their answers</button>
-            <button type="button" class="xp-tab" role="tab" id="xp-tab-notes" aria-controls="xp-panel-notes" aria-selected="false" tabindex="-1">Your notes</button>
-            <button type="button" class="xp-tab" role="tab" id="xp-tab-transcript" aria-controls="xp-panel-transcript" aria-selected="false" tabindex="-1">Transcript</button>
-          </div>
-
-          <div class="xp-panel" id="xp-panel-answers" role="tabpanel" aria-labelledby="xp-tab-answers"></div>
-
-          <div class="xp-panel" id="xp-panel-notes" role="tabpanel" aria-labelledby="xp-tab-notes" hidden>
-            <div class="xp-grid2">
-              <div class="xp-field"><label for="xp-n-expert">Adobe expert</label><input class="input" id="xp-n-expert" maxlength="120" data-note="expertName" placeholder="Your name"></div>
-              <div class="xp-field"><label for="xp-n-role">Your role</label>
-                <select class="select" id="xp-n-role" data-note="expertRole">
-                  <option value="">Choose a role</option>
-                  <option>Product specialist</option><option>Solution consultant</option><option value="Professional services">Support and Services</option>
-                  <option>Product management or marketing</option><option>Partner</option><option>Other</option>
-                </select></div>
-            </div>
-            <div class="xp-field"><label for="xp-n-with">Reviewed with</label><p class="xp-hint">Anyone from the customer who joined this review besides the participant.</p><input class="input" id="xp-n-with" maxlength="300" data-note="reviewedWith"></div>
-            <div class="xp-field"><label for="xp-n-heard">What we heard</label><p class="xp-hint">Goals, context and concerns that came up in the conversation.</p><textarea id="xp-n-heard" maxlength="4000" data-note="heard"></textarea></div>
-            <div class="xp-field"><label for="xp-n-corrections">Corrections to their answers</label><p class="xp-hint">Anything the conversation changed, for example a different identity stage or a missing data source.</p><textarea id="xp-n-corrections" maxlength="4000" data-note="corrections"></textarea></div>
-            <div class="xp-field"><label for="xp-n-priorities">Priorities for the updated plan</label><textarea id="xp-n-priorities" maxlength="4000" data-note="priorities"></textarea></div>
-            <div class="xp-field"><label for="xp-n-followups">Follow-ups and open questions</label><textarea id="xp-n-followups" maxlength="4000" data-note="followups"></textarea></div>
-            <div class="xp-field"><label for="xp-n-next">Recommended next step</label>
-              <select class="select" id="xp-n-next" data-note="nextStep">
-                <option value="">Choose a next step</option>
-                <option>Update the plan with these notes</option>
-                <option>Schedule a follow-up working session</option>
-                <option>Bring in more stakeholders first</option>
-                <option>No changes needed</option>
-              </select></div>
-          </div>
-
-          <div class="xp-panel" id="xp-panel-transcript" role="tabpanel" aria-labelledby="xp-tab-transcript" hidden>
-            <p class="xp-note" style="margin:0 0 14px">Add the transcript of this review so it stays with the assessment. A Teams transcript (.vtt) keeps who said what.</p>
-            <div class="xp-sources">
-              <label class="btn btn-ghost btn-sm" for="xp-t-file" style="cursor:pointer">Upload transcript (.vtt or .txt)</label>
-              <input type="file" id="xp-t-file" accept=".vtt,.txt,text/vtt,text/plain" class="sr-only">
-              <button type="button" class="btn btn-ghost btn-sm" id="xp-t-paste-toggle" aria-expanded="false" aria-controls="xp-t-paste-wrap">Paste transcript</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="xp-t-live" hidden>Start live transcript</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="xp-t-clear">Clear transcript</button>
-            </div>
-            <div class="xp-field" id="xp-t-paste-wrap" hidden>
-              <label for="xp-t-paste">Paste transcript</label>
-              <p class="xp-hint">Lines like “Name: what they said” keep the speaker.</p>
-              <textarea id="xp-t-paste" maxlength="200000" style="min-height:140px"></textarea>
-              <button type="button" class="btn btn-primary btn-sm" id="xp-t-paste-add" style="margin-top:8px">Add to transcript</button>
-            </div>
-            <div class="xp-speakers" id="xp-t-speakers" hidden>
-              <span style="font-size:14px;font-weight:600">Speaking now:</span>
-              <button type="button" class="btn btn-ghost btn-sm" data-speaker="Adobe expert" aria-pressed="true">Adobe expert</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-speaker="Participant" aria-pressed="false">Participant</button>
-            </div>
-            <div class="xp-lines" id="xp-t-lines" aria-live="polite"></div>
-            <p class="xp-note" id="xp-t-note"></p>
-          </div>
-        </div>
-      </section>
-
-      <!-- opening discussion (session level, shared by every participant reviewed in this workshop) -->
-      <section id="xp-session-view" hidden>
-        <div class="xp-head">
-          <h1>Opening discussion</h1>
-          <div class="xp-head-meta">Questions and insights from the thought-leadership part of the workshop, before the assessment. Saved once per workshop and attached to every review you send.</div>
-        </div>
-        <div style="margin-top:24px">
-          <div class="xp-grid2">
-            <div class="xp-field"><label for="xp-s-name">Workshop</label><input class="input" id="xp-s-name" maxlength="200" data-session="workshop" placeholder="For example: NetApp, AA to CJA, December"></div>
-            <div class="xp-field"><label for="xp-s-date">Date</label><input class="input" id="xp-s-date" type="date" data-session="date"></div>
-          </div>
-          <div class="xp-field"><label for="xp-s-presenters">Presenters</label><input class="input" id="xp-s-presenters" maxlength="300" data-session="presenters" placeholder="For example: product management and product marketing"></div>
-          <div class="xp-field"><label for="xp-s-questions">Customer questions raised</label><textarea id="xp-s-questions" maxlength="6000" data-session="questions"></textarea></div>
-          <div class="xp-field"><label for="xp-s-insights">Insights worth sharing with product teams</label><textarea id="xp-s-insights" maxlength="6000" data-session="insights"></textarea></div>
-          <div class="xp-field"><label for="xp-s-transcript">Transcript or notes from the discussion</label><textarea id="xp-s-transcript" maxlength="200000" data-session="transcript" style="min-height:160px"></textarea></div>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <footer class="xp-footer">
-    <div class="xp-footer-status" id="xp-status" role="status" aria-live="polite">Drafts are kept on this device until you send them.</div>
-    <button type="button" class="btn btn-ghost" id="xp-save">Save draft</button>
-    <button type="button" class="btn btn-primary" id="xp-send" disabled>Send review to update plan</button>
-  </footer>
-</div>
-
-<script>
-/* ================================================================
-   EXPERT REVIEW VIEW
-   Built with textContent / escHTML only. Drafts live in this browser's localStorage
-   (an Adobe-managed device), keyed per participant, until the review is sent.
-   ================================================================ */
-(function(){
-'use strict';
-if(!EXPERT_MODE) return;
-const $ = id => document.getElementById(id);
-const app = $('expert-app');
-app.hidden = false;
-document.title = 'Expert review: AA to CJA assessment';
-
-const store = {
-  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
-  set(k,v){ try{ localStorage.setItem(k,v); return true; }catch(e){ return false; } },
-  del(k){ try{ localStorage.removeItem(k); }catch(e){} },
-  keys(){ try{ return Object.keys(localStorage); }catch(e){ return []; } }
-};
-const DRAFT_PREFIX = 'gd.expert.review.v1.';
-const SESSION_KEY = 'gd.expert.session.v1';
-const adapter = window.GD_EXPERT_ADAPTER || null;
-const liveAllowed = !!(CONFIG.expertReview && CONFIG.expertReview.liveTranscription);
-
-const X = { participants:[], current:null, review:null, session:{}, dirty:false, submitted:false, view:'participant' };
-
-/* ---------- participants ---------- */
-const arr = v => Array.isArray(v) ? v : [];
-function labelFor(id, v){ const p = discPromptById(id); return p ? optLabel(p, v) : v; }
-function promptQ(id){ const p = discPromptById(id); return p ? basePromptQ(p) : id; }
-
-/* A session saved on this device by the participant journey, as review sections. */
-function fromDeviceSnapshot(key, s){
-  const lead = s.lead || {}, d = s.disc || {}, answers = d.answers || {}, text = d.text || {};
-  // show each question and answer in the wording this participant saw for their business type
-  const segCopy = SEGMENT_COPY[arr(answers['business-segment'])[0]] || {};
-  const rows = ids => ids.filter(id=>arr(answers[id]).length).map(id=>{
-    const c = segCopy[id] || {};
-    return { q: c.q || promptQ(id), a: arr(answers[id]).map(v=>(c.labels && c.labels[v]) || labelFor(id,v)).join(', ') };
-  });
-  const texts = ids => ids.filter(id=>String(text[id]||'').trim()).map(id=>({ q: TEXT_FIELD_LABELS[id] || id, a: String(text[id]).trim() }));
-  const cst = cjaDerive(arr(answers['cja-experience'])[0], arr(answers['cja-poc'])[0]);
-  // stage-specific answers: only those that apply to the stage this participant ended on
-  const applies = id => CJA_STAGE_ANSWERS.find(q=>q.id===id).stages.includes(cst.stage);
-  const stageTexts = ids => texts(ids.filter(applies));
-  const stageRows = ids => rows(ids.filter(applies));
-  const bucket = DISCOVERY_BUCKETS.find(b=>b.id===d.bucket);
-  const sections = [];
-  const indName = lead.industryName || '';
-  const indFam = INDUSTRY_FAMILIES[INDUSTRY_FAMILY_OF[indName] || lead.industry] || null;
-  sections.push({ title:'Discovery', rows:[
-    { q:'Industry', a: indName ? indName + (indFam ? ' (' + indFam.label + ')' : '') : '' },
-    ...(indFam && indFam.sellerFlag ? [{ q:'Seller flag', a: indFam.sellerFlag }] : []),
-    { q:'Business type', a: arr(answers['business-segment']).map(v=>(v==='B2C' && indFam && indFam.segmentB2CLabel) || optLabel(SEGMENT_PROMPT,v)).join(', ') },
-    ...rows(['cja-experience','cja-poc']), ...stageRows(['cja-estate']),
-    ...(cst.answered ? [{ q:'CJA stage', a: cjaStageText(cst) }] : []),
-    { q:'Personalized as', a: [arr(answers['business-segment'])[0] || 'No business type (B2C wording)', indName ? indName + (indFam ? ' (family ' + indFam.code + ')' : '') : 'Generic industry set', cjaStageText(cst.answered ? cst : cjaDerive('Not sure','Not sure'))].join(' · ') },
-    ...stageTexts(['poc-covered']),
-    { q:'Focus', a: bucket ? bucket.name : '' },
-    { q:'Needs selected', a: DISCOVERY_NEEDS.filter(n=>arr(d.checked).includes(n.id)).map(n=>n.name).join(', ') },
-    ...rows(['metrics-suggested']), ...texts(['metrics-custom']),
-    ...rows([...DISCOVERY_PROMPTS_OPEN, ...DISCOVERY_PROMPTS_POKE].map(p=>p.id))
-  ]});
-  const df = s.df || {};
-  const tracked = DF_ITEMS.filter(i=>arr(df.selected).includes(i.id));
-  const inCja = tracked.filter(i=>cjaItemAnswer((df.cjaStatus||{})[i.id], cst.stage)==='yes');
-  const inventoryAsked = arr(answers['business-segment'])[0]==='B2B' ? ['online','app','video'] : (indFam ? ['online','video'] : []);
-  const dfRows = [
-    ...(tracked.length ? [{ q:'Adobe Analytics items tracked', a: tracked.map(i=>i.name).join(', ') }] : []),
-    ...(inCja.length ? [{ q: cst.stage==='live' ? 'Already in CJA' : 'Already in the proof of concept data', a: inCja.map(i=>i.name).join(', ') }] : []),
-    ...inventoryAsked.filter(k=>inventoryChoices[(df.inventory||{})[k]]).map(k=>({ q: inventoryQuestions[k], a: inventoryChoices[df.inventory[k]] })),
-    ...stageTexts(['poc-dataview'])
-  ];
-  if(dfRows.length) sections.push({ title:'Connected data', rows: dfRows });
-  const seg = s.seg || {};
-  const patterns = v => SEGMENT_PATTERNS.filter(p=>cjaItemAnswer((seg.poc||{})[p.id], cst.stage)===v).map(p=>p.name).join(', ');
-  const segRows = [
-    { q:'Priority patterns to rebuild', a: SEGMENT_PATTERNS.filter(p=>arr(seg.priority).includes(p.id)).map(p=>p.name).join(', ') },
-    { q: cst.stage==='live' ? 'Patterns already rebuilt in CJA' : 'Patterns the proof of concept tested', a: patterns('yes') },
-    { q: cst.stage==='live' ? 'Patterns not rebuilt in CJA yet' : 'Patterns the proof of concept did not test', a: patterns('no') }
-  ].filter(x=>x.a);
-  if(segRows.length) sections.push({ title:'Segmentation', rows: segRows });
-  const idd = s.id || {};
-  const stage = id => { const st = IDENTITY_STAGES.find(x=>x.id===id); return st ? st.name : ''; };
-  sections.push({ title:'Identity and data ecosystem', rows:[
-    { q:'Identity today', a: stage(idd.current) }, { q:'Identity target', a: stage(idd.target) },
-    ...rows(ECOSYSTEM_PROMPTS.map(p=>p.id).filter(id=>id!=='cja-source-count')),
-    ...stageRows(['cja-source-count']).map(x=>({ q: cst.stage==='live' ? 'Data sources already connected to CJA' : 'Data sources in the proof of concept', a: x.a })),
-    ...texts(['tp-tools-other','id-stitch-notes']), ...stageTexts(['poc-identity'])
-  ]});
-  const gov = s.gov || {};
-  const govRows = GOVERNANCE_BUCKETS.filter(b=>gov[b.id]).map(b=>({ q: b.name.replace('&amp;','&'), a: gov[b.id]==='gap' ? 'Gap' : 'In place' }));
-  govRows.push(...texts(['gov-regulation-notes']), ...stageRows(['poc-environment']));
-  if(govRows.length) sections.push({ title:'Governance', rows: govRows });
-  const roles = s.roles || {}, owners = roles.owners || {};
-  sections.push({ title:'Roles and funding', rows:[
-    ...ROLES.filter(r=>!r.industryRole).map(r=>({ q: r.name, a: [owners[r.id]||'', arr(roles.flagged).includes(r.id) ? 'needs a follow-up' : ''].filter(Boolean).join(', ') })),
-    // role cards the participant saw because of their industry
-    ...((indFam && indFam.roles) || []).filter(r=>!r.only || r.only.includes(indName)).map(r=>({ q: r.name, a: [owners[r.id]||'', arr(roles.flagged).includes(r.id) ? 'needs a follow-up' : ''].filter(Boolean).join(', ') })),
-    ...rows(BUDGET_PROMPTS.map(p=>p.id)), ...texts(['budget-owner-name']), ...stageTexts(['poc-owner','sponsor-candidate','decommission-date'])
-  ]});
-  sections.push({ title:'Strategy and adoption', rows: rows(STRATEGY_PROMPTS.map(p=>p.id)) });
-  const name = [lead.firstName, lead.lastName].filter(Boolean).join(' ') || 'Unnamed participant';
-  return { id:'device:'+key, source:'device', name, title:lead.jobTitle||'', org:lead.org||'', team:lead.team||'', industry: indName,
-    segment: arr(answers['business-segment'])[0] || '', responseId: (s.server||{}).responseId || '',
-    view: s.view || '', savedAt: s.savedAt || 0, cjaStage: cst, cjaPoc: arr(answers['cja-poc'])[0] || '', sections };
-}
-function deviceParticipants(){
-  return store.keys().filter(k=>k.indexOf('gd.session.v1.')===0).map(k=>{
-    try{ const s = JSON.parse(store.get(k)); return (s && s.gatePassed) ? fromDeviceSnapshot(k, s) : null; }
-    catch(e){ return null; }
-  }).filter(Boolean);
-}
-
-/* One saved response from the App Builder read endpoint, labelled with the published questions. */
-async function fromResponseId(id){
-  if(!window.__gdApi) throw new Error('The assessment service isn’t available on this page.');
-  const [data, catalog] = await Promise.all([window.__gdApi.readResponse(id), window.__gdApi.catalog().catch(()=>null)]);
-  const r = data.response || {};
-  const secs = r.sections || {};
-  const catSections = (catalog && catalog.sections) || [];
-  const qLabel = (sec, key) => {
-    const cs = catSections.find(x=>x.section===sec); const q = cs && (cs.questions||[]).find(x=>x.question===key);
-    return { label: q ? (q.display || q.label || q.text || key) : key, opts: q ? (q.options||[]) : [] };
-  };
-  const sections = Object.keys(secs).map(sec=>({
-    title: sec.replace(/-/g,' ').replace(/^./, c=>c.toUpperCase()),
-    rows: Object.keys((secs[sec]||{}).answers || {}).map(key=>{
-      const raw = secs[sec].answers[key]; const meta = qLabel(sec, key);
-      const vals = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.value) ? raw.value : (raw==null ? [] : [raw]));
-      return { q: meta.label, a: vals.map(v=>{ const o = meta.opts.find(x=>x.key===v); return o ? (o.label||o.key) : String(v); }).join(', ') };
-    })
-  }));
-  const prof = r.profile || {};
-  const name = [prof.firstName, prof.lastName].filter(Boolean).join(' ') || ('Response ' + String(id).slice(0,8));
-  return { id:'response:'+id, source:'response', name, title:prof.jobTitle||'', org:prof.organization||prof.org||'', team:prof.team||'', industry:prof.industry||'',
-    segment:'', responseId:id, status:r.status||'', sections };
-}
-
-async function loadParticipants(){
-  let list = [];
-  if(adapter && typeof adapter.listParticipants==='function'){
-    try{ list = arr(await adapter.listParticipants()).map(p=>Object.assign({ source:'adapter' }, p)); }
-    catch(e){ console.error('Expert participants', e); setStatus('Couldn’t load the participant list. Showing sessions on this device only.'); }
-  }
-  X.participants = [...list, ...deviceParticipants()];
-  cjaFlagOrgDisagreement(X.participants);
-  renderList();
-}
-
-/* ---------- rendering ---------- */
-function setStatus(msg){ $('xp-status').textContent = msg; }
-function renderList(){
-  const q = $('xp-search').value.trim().toLowerCase();
-  const host = $('xp-plist');
-  host.textContent = '';
-  const shown = X.participants.filter(p=>!q || [p.name,p.org,p.team].join(' ').toLowerCase().includes(q));
-  if(!shown.length){
-    const e = document.createElement('div'); e.className = 'xp-empty';
-    e.textContent = X.participants.length ? 'No participants match that search.' : 'No participants yet. When the participant list is connected they’ll appear here; for now, open a saved response by its ID below.';
-    host.appendChild(e); return;
-  }
-  shown.forEach(p=>{
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'xp-pitem';
-    b.setAttribute('aria-current', X.current && X.current.id===p.id ? 'true' : 'false');
-    const n = document.createElement('div'); n.className = 'xp-pitem-name'; n.textContent = p.name;
-    const m = document.createElement('div'); m.className = 'xp-pitem-meta';
-    m.textContent = [p.org, p.team, p.cjaStage && p.cjaStage.answered ? cjaStageText(p.cjaStage) : '', p.cjaDiffers ? 'testing answers differ' : '', p.source==='device' ? 'saved on this device' : ''].filter(Boolean).join(', ');
-    b.append(n, m);
-    b.addEventListener('click', ()=>openParticipant(p));
-    host.appendChild(b);
-  });
-}
-function renderAnswers(p){
-  const host = $('xp-panel-answers'); host.textContent = '';
-  arr(p.sections).forEach(sec=>{
-    const rowsWithData = arr(sec.rows);
-    if(!rowsWithData.length) return;
-    const wrap = document.createElement('div'); wrap.className = 'xp-section';
-    const h = document.createElement('h3'); h.textContent = sec.title; wrap.appendChild(h);
-    rowsWithData.forEach(r=>{
-      const row = document.createElement('div'); row.className = 'xp-row';
-      const q = document.createElement('div'); q.className = 'xp-row-q'; q.textContent = String(r.q||'').replace(/&amp;/g,'&');
-      const a = document.createElement('div'); a.className = 'xp-row-a' + (r.a ? '' : ' is-blank'); a.textContent = r.a || 'Not answered';
-      row.append(q, a); wrap.appendChild(row);
-    });
-    host.appendChild(wrap);
-  });
-  if(!host.childNodes.length){ const e = document.createElement('p'); e.className = 'xp-empty'; e.textContent = 'No answers saved yet.'; host.appendChild(e); }
-}
-function renderStages(){
-  const set = (n, state, text) => { const el = $('xp-stage-'+n); el.dataset.state = state; el.querySelector('.xp-stage-status').textContent = text; };
-  set(1, 'done', X.current && X.current.status ? 'Status: ' + X.current.status : 'Submitted by the participant');
-  const r = X.review || {};
-  const started = !!(r.heard || r.corrections || r.priorities || r.followups || arr((r.transcript||{}).lines).length);
-  if(X.submitted){ set(2, 'done', 'Sent'); set(3, 'active', 'Requested'); }
-  else { set(2, started ? 'active' : '', started ? 'In progress' : 'Not started'); set(3, '', 'Waiting for review'); }
-}
-
-/* ---------- drafts ---------- */
-function draftKey(p){ return DRAFT_PREFIX + String(p.id).replace(/[^A-Za-z0-9:._-]/g,'_'); }
-function emptyReview(){ return { expertName:'', expertRole:'', reviewedWith:'', heard:'', corrections:'', priorities:'', followups:'', nextStep:'', transcript:{ lines:[], sources:[] }, submittedAt:'' }; }
-function loadDraft(p){
-  try{ const raw = store.get(draftKey(p)); if(raw){ const d = JSON.parse(raw); return Object.assign(emptyReview(), d, { transcript: Object.assign({ lines:[], sources:[] }, d.transcript||{}) }); } }catch(e){}
-  return emptyReview();
-}
-function saveDraft(quiet){
-  if(X.current && X.review){
-    X.review.updatedAt = new Date().toISOString();
-    if(!store.set(draftKey(X.current), JSON.stringify(X.review))){ setStatus('This device couldn’t save the draft. Keep this tab open until you send the review.'); return; }
-  }
-  store.set(SESSION_KEY, JSON.stringify(X.session));
-  X.dirty = false;
-  if(!quiet) setStatus('Draft saved on this device at ' + new Date().toLocaleTimeString([], { hour:'numeric', minute:'2-digit' }) + '.');
-  renderStages(); updateSend();
-}
-let saveTimer = null;
-function queueSave(){ X.dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(()=>saveDraft(false), 900); updateSend(); renderStages(); }
-
-function fillNotes(){
-  document.querySelectorAll('[data-note]').forEach(el=>{ el.value = X.review[el.dataset.note] || ''; });
-}
-function openParticipant(p){
-  if(X.dirty) saveDraft(true);
-  stopLive();
-  X.current = p; X.review = loadDraft(p); X.submitted = !!X.review.submittedAt;
-  $('xp-placeholder').hidden = true; $('xp-review').hidden = false;
-  $('xp-p-name').textContent = p.name;
-  $('xp-p-meta').textContent = [p.title, p.org, p.team, p.industry || '', p.segment ? optLabel(SEGMENT_PROMPT, p.segment) : ''].filter(Boolean).join(', ');
-  renderAnswers(p); fillNotes(); renderTranscript(); renderStages(); renderList(); updateSend();
-  selectTab('answers');
-  setStatus(X.submitted ? 'This review was sent on ' + new Date(X.review.submittedAt).toLocaleString() + '. Changes you make now are kept as a draft.' : 'Drafts are kept on this device until you send them.');
-}
-
-/* ---------- tabs ---------- */
-const TABS = ['answers','notes','transcript'];
-function selectTab(name){
-  TABS.forEach(t=>{
-    const tab = $('xp-tab-'+t), panel = $('xp-panel-'+t), on = t===name;
-    tab.setAttribute('aria-selected', on ? 'true' : 'false'); tab.tabIndex = on ? 0 : -1; panel.hidden = !on;
-  });
-}
-TABS.forEach((t,i)=>{
-  $('xp-tab-'+t).addEventListener('click', ()=>selectTab(t));
-  $('xp-tab-'+t).addEventListener('keydown', e=>{
-    if(e.key!=='ArrowRight' && e.key!=='ArrowLeft') return;
-    const next = TABS[(i + (e.key==='ArrowRight' ? 1 : TABS.length-1)) % TABS.length];
-    selectTab(next); $('xp-tab-'+next).focus();
-  });
-});
-
-/* ---------- transcript ---------- */
-function parseTranscript(raw){
-  const lines = []; let speaker = '';
-  const clean = t => t.replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim();
-  String(raw||'').replace(/\r/g,'').split('\n').forEach(line=>{
-    const l = line.trim();
-    if(!l || /^WEBVTT/i.test(l) || /^NOTE\b/.test(l) || /-->/.test(l) || /^\d+$/.test(l) || /^[0-9a-f-]{8,}(\/\d+-\d+)?$/i.test(l)) return;
-    const v = l.match(/^<v\s+([^>]+)>(.*?)(<\/v>)?$/i);               // Teams / WebVTT voice tag
-    if(v){ speaker = clean(v[1]); const t = clean(v[2]); if(t) lines.push({ speaker, text:t }); return; }
-    const named = l.match(/^([^:]{1,60}):\s+(.+)$/);                  // "Name: text"
-    if(named && !/^https?$/i.test(named[1])){ speaker = clean(named[1]); lines.push({ speaker, text:clean(named[2]) }); return; }
-    const t = clean(l); if(!t) return;
-    if(lines.length && lines[lines.length-1].speaker===speaker) lines[lines.length-1].text += ' ' + t;
-    else lines.push({ speaker, text:t });
-  });
-  return lines.slice(0, 5000);
-}
-function addTranscript(lines, source){
-  if(!X.review) return;
-  X.review.transcript.lines = X.review.transcript.lines.concat(lines).slice(0, 5000);
-  X.review.transcript.sources = arr(X.review.transcript.sources).concat([{ source, at:new Date().toISOString(), lines:lines.length }]);
-  renderTranscript(); queueSave();
-}
-let interim = '';
-function renderTranscript(){
-  const host = $('xp-t-lines'); host.textContent = '';
-  const lines = X.review ? arr(X.review.transcript.lines) : [];
-  if(!lines.length && !interim){ const e = document.createElement('div'); e.className = 'xp-empty'; e.style.padding = '10px 0'; e.textContent = 'No transcript yet.'; host.appendChild(e); }
-  lines.forEach(l=>{
-    const d = document.createElement('div'); d.className = 'xp-line';
-    const b = document.createElement('b'); b.textContent = l.speaker || 'Unknown speaker';
-    d.appendChild(b); d.appendChild(document.createTextNode(l.text)); host.appendChild(d);
-  });
-  if(interim){ const d = document.createElement('div'); d.className = 'xp-line is-interim'; d.textContent = interim; host.appendChild(d); }
-  host.scrollTop = host.scrollHeight;
-  $('xp-t-note').textContent = lines.length ? lines.length + ' line' + (lines.length===1?'':'s') + ' of transcript. Only the text is kept, never audio.' : '';
-}
-$('xp-t-file').addEventListener('change', e=>{
-  const f = e.target.files && e.target.files[0]; e.target.value = '';
-  if(!f) return;
-  if(f.size > 2*1024*1024){ setStatus('That file is over 2 MB. Upload a smaller transcript, or paste the part you need.'); return; }
-  if(!/\.(vtt|txt)$/i.test(f.name)){ setStatus('Upload a .vtt or .txt transcript.'); return; }
-  const r = new FileReader();
-  r.onload = () => { const lines = parseTranscript(r.result); if(!lines.length){ setStatus('No transcript lines were found in ' + f.name + '.'); return; } addTranscript(lines, 'file'); setStatus('Added ' + lines.length + ' lines from ' + f.name + '.'); };
-  r.onerror = () => setStatus('Couldn’t read ' + f.name + '. Try again, or paste the transcript instead.');
-  r.readAsText(f);
-});
-$('xp-t-paste-toggle').addEventListener('click', ()=>{
-  const w = $('xp-t-paste-wrap'); w.hidden = !w.hidden;
-  $('xp-t-paste-toggle').setAttribute('aria-expanded', w.hidden ? 'false' : 'true');
-  if(!w.hidden) $('xp-t-paste').focus();
-});
-$('xp-t-paste-add').addEventListener('click', ()=>{
-  const lines = parseTranscript($('xp-t-paste').value);
-  if(!lines.length){ setStatus('Paste some transcript text first.'); return; }
-  addTranscript(lines, 'paste'); $('xp-t-paste').value = ''; setStatus('Added ' + lines.length + ' lines to the transcript.');
-});
-$('xp-t-clear').addEventListener('click', ()=>{
-  if(!X.review || !X.review.transcript.lines.length) return;
-  X.review.transcript = { lines:[], sources:[] }; interim = ''; renderTranscript(); queueSave(); setStatus('Transcript cleared.');
-});
-
-/* Live transcript: off unless CONFIG.expertReview.liveTranscription is true and the browser supports it.
-   Speaker is whoever is selected under "Speaking now"; no audio is stored. */
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, liveOn = false, currentSpeaker = 'Adobe expert';
-if(liveAllowed && SR){ $('xp-t-live').hidden = false; }
-document.querySelectorAll('#xp-t-speakers [data-speaker]').forEach(b=>b.addEventListener('click', ()=>{
-  currentSpeaker = b.dataset.speaker;
-  document.querySelectorAll('#xp-t-speakers [data-speaker]').forEach(x=>x.setAttribute('aria-pressed', x===b ? 'true' : 'false'));
-}));
-function stopLive(){
-  liveOn = false; interim = '';
-  if(rec){ try{ rec.stop(); }catch(e){} rec = null; }
-  $('xp-t-live').textContent = 'Start live transcript'; $('xp-t-speakers').hidden = true;
-}
-$('xp-t-live').addEventListener('click', ()=>{
-  if(liveOn){ stopLive(); renderTranscript(); setStatus('Live transcript stopped.'); return; }
-  if(!X.review) return;
-  rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = document.documentElement.lang || 'en-US';
-  rec.onresult = ev => {
-    interim = '';
-    for(let i = ev.resultIndex; i < ev.results.length; i++){
-      const t = ev.results[i][0].transcript.trim();
-      if(ev.results[i].isFinal){ if(t){ X.review.transcript.lines.push({ speaker:currentSpeaker, text:t }); queueSave(); } }
-      else interim += t + ' ';
-    }
-    renderTranscript();
-  };
-  rec.onerror = ev => {
-    const msg = (ev.error==='not-allowed' || ev.error==='service-not-allowed') ? 'The microphone isn’t available on this device. Paste or upload the transcript instead.'
-      : ev.error==='audio-capture' ? 'No microphone was found. Paste or upload the transcript instead.' : 'Live transcript stopped (' + ev.error + ').';
-    stopLive(); renderTranscript(); setStatus(msg);
-  };
-  rec.onend = () => { if(liveOn && rec){ try{ rec.start(); }catch(e){ stopLive(); } } };
-  try{ rec.start(); liveOn = true; $('xp-t-live').textContent = 'Stop live transcript'; $('xp-t-speakers').hidden = false; X.review.transcript.sources.push({ source:'live', at:new Date().toISOString() }); setStatus('Live transcript running. Switch the speaker as people take turns.'); }
-  catch(e){ stopLive(); setStatus('Live transcript couldn’t start on this device. Paste or upload the transcript instead.'); }
-});
-
-/* ---------- notes and session fields ---------- */
-document.querySelectorAll('[data-note]').forEach(el=>el.addEventListener('input', ()=>{ if(X.review){ X.review[el.dataset.note] = el.value.slice(0, parseInt(el.getAttribute('maxlength'),10) || 4000); queueSave(); } }));
-try{ X.session = JSON.parse(store.get(SESSION_KEY) || '{}') || {}; }catch(e){ X.session = {}; }
-document.querySelectorAll('[data-session]').forEach(el=>{
-  el.value = X.session[el.dataset.session] || '';
-  el.addEventListener('input', ()=>{ X.session[el.dataset.session] = el.value.slice(0, parseInt(el.getAttribute('maxlength'),10) || 6000); queueSave(); });
-});
-
-/* ---------- view switch ---------- */
-function setView(v){
-  X.view = v;
-  $('xp-view-participant').setAttribute('aria-pressed', v==='participant' ? 'true' : 'false');
-  $('xp-view-session').setAttribute('aria-pressed', v==='session' ? 'true' : 'false');
-  $('xp-participant-view').hidden = v!=='participant'; $('xp-session-view').hidden = v!=='session';
-  updateSend();
-}
-$('xp-view-participant').addEventListener('click', ()=>setView('participant'));
-$('xp-view-session').addEventListener('click', ()=>setView('session'));
-
-/* ---------- send ---------- */
-function reviewHasContent(){
-  const r = X.review || {};
-  return !!(r.heard || r.corrections || r.priorities || r.followups || arr((r.transcript||{}).lines).length);
-}
-function updateSend(){
-  const ready = X.view==='participant' && X.current && reviewHasContent() && String((X.review||{}).expertName||'').trim();
-  $('xp-send').disabled = !ready;
-  $('xp-send').title = ready ? '' : (X.current ? 'Add your name and at least one note or transcript to send.' : 'Choose a participant first.');
-}
-function buildPayload(){
-  const p = X.current, r = X.review;
-  return {
-    type:'expert-review', version:1, submittedAt:new Date().toISOString(),
-    participant:{ id:p.id, source:p.source, responseId:p.responseId||'', name:p.name, title:p.title, org:p.org, team:p.team, segment:p.segment },
-    originalAssessment: p.sections,                       // kept with the review so original and final plans can be compared later
-    review:{ expertName:r.expertName.trim(), expertRole:r.expertRole, reviewedWith:r.reviewedWith, heard:r.heard, corrections:r.corrections,
-      priorities:r.priorities, followups:r.followups, nextStep:r.nextStep, transcript:r.transcript },
-    openingDiscussion: X.session
-  };
-}
-function downloadJSON(obj, name){
-  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type:'application/json' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url), 2000);
-}
-$('xp-save').addEventListener('click', ()=>saveDraft(false));
-$('xp-send').addEventListener('click', async ()=>{
-  if($('xp-send').disabled) return;
-  stopLive(); saveDraft(true);
-  const payload = buildPayload();
-  const btn = $('xp-send'); btn.disabled = true; btn.setAttribute('aria-busy','true');
-  try{
-    if(adapter && typeof adapter.submitReview==='function'){
-      setStatus('Sending the review…');
-      await adapter.submitReview(payload);
-      setStatus('Review sent. The participant’s plan will be updated with your notes.');
-    } else {
-      const safe = s => String(s||'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40) || 'participant';
-      downloadJSON(payload, 'expert-review-' + safe(p_name()) + '-' + new Date().toISOString().slice(0,10) + '.json');
-      setStatus('The review service isn’t connected yet, so the review was downloaded as a file. Attach it to the participant’s record.');
-    }
-    X.review.submittedAt = payload.submittedAt; X.submitted = true; saveDraft(true);
-  }catch(e){
-    console.error('Expert review send', e);
-    setStatus('The review wasn’t sent: ' + (e && e.message ? e.message : 'try again') + '. Your draft is still saved on this device.');
-  }finally{ btn.removeAttribute('aria-busy'); updateSend(); renderStages(); }
-});
-function p_name(){ return X.current ? X.current.name : ''; }
-
-/* ---------- lookup by response ID ---------- */
-async function lookup(){
-  const id = $('xp-lookup-id').value.trim();
-  const msg = $('xp-lookup-msg');
-  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)){ msg.textContent = 'Enter the full response ID, for example 1a2b3c4d-1234-5678-9abc-1234567890ab.'; return; }
-  msg.textContent = 'Opening…'; $('xp-lookup-btn').disabled = true;
-  try{
-    const p = (adapter && typeof adapter.getAssessment==='function') ? Object.assign({ source:'adapter' }, await adapter.getAssessment(id)) : await fromResponseId(id);
-    if(!X.participants.some(x=>x.id===p.id)) X.participants.unshift(p);
-    cjaFlagOrgDisagreement(X.participants);
-    msg.textContent = ''; openParticipant(p);
-  }catch(e){
-    console.error('Expert lookup', e);
-    msg.textContent = e && e.status===404 ? 'No saved response has that ID.' : 'Couldn’t open that response. Check the ID and try again.';
-  }finally{ $('xp-lookup-btn').disabled = false; }
-}
-$('xp-lookup-btn').addEventListener('click', lookup);
-$('xp-lookup-id').addEventListener('keydown', e=>{ if(e.key==='Enter') lookup(); });
-$('xp-search').addEventListener('input', renderList);
-window.addEventListener('beforeunload', ()=>{ if(X.dirty) saveDraft(true); stopLive(); });
-
-loadParticipants();
-updateSend();
-})();
-</script>
 
 </body>
 </html>

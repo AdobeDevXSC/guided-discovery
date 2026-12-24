@@ -48,6 +48,7 @@ const vm = require('vm')
 const envs = require('../environments')
 const { ATTENDEES_PAGE_ONLY } = require('../actions/lib/code-controlled-questions')
 const { SLOT, liveData, scriptJson } = require('../actions/lib/live-questions')
+const { shownText } = require('./page-text')
 
 const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
@@ -576,27 +577,16 @@ function facilitatorAttendees (master, snippet, config = envs.CONFIG, seed = att
 }
 
 // One set of questions per assessment, asked by one question page, for two audiences: with a facilitator, or alone. The
-// page is written for a facilitator, and an audience here is what differs: `cuts` are parts it doesn't have (from the
-// first text up to the second), `edits` its settings and wording, `gone` what must not be left. Questions, options and
-// the rules about them are never edited here, so the audiences can't drift apart. Every cut and edit must match once.
+// page is written for a facilitator, and an audience here is what differs. The parts it doesn't have are marked in the
+// master, from a line ">>> facilitator only: ..." to a line "<<< facilitator only"; everything outside them is kept.
+// `edits` are its settings and wording (each must match once), `gone` is code that must not be left. Text about a
+// facilitator, workshop or session stops the build too, unless it is in `fine`, or in `unseen`: code that never shows
+// anything to someone alone. Questions, options and the rules about them are never edited here, so the audiences can't
+// drift apart.
 const SHARED_FEATURE = 'shared-questions'
 const SHARED_SELF_FILE = 'self-guided-shared.html'
 const SELF_GUIDED = {
   file: SHARED_SELF_FILE,
-  cuts: [
-    ['\n/* ===== Attendees: "Anyone joining you today?" (overview page) ===== */', '\n</style>'],
-    ['    <button class="glossary-btn" id="ja-pill"', '    <button class="glossary-btn" onclick="openGlossary()">'],
-    ['        <div id="ja-addbar">', '        <div id="ov-progress-list"'],
-    ['// the people joining the lead (attendee list on the overview)', '// the seven sections the API knows'],
-    [" if(typeof saved.attendeesSent==='string')", ' if(!saved.responseId)return;'],
-    [' if(!window.__gdAttendeesRestored)api(', " $('ab-save').disabled=false;$('ab-check').disabled=false;\n status('Session restored."],
-    [' await saveAttendees(keepalive)', ' const notes=[...problems,...failed];'],
-    ['// attendees: the whole list, when it changed', '// background saves (edits within a section)'],
-    [' await window.__gdSaveAttendees();\n', " const res=await api('/guided-discovery','POST',{op:'complete'"],
-    [' saveAttendees=()=>Promise.resolve();\n', " const banner=el('div','','Draft:"],
-    ['  if(Array.isArray(s.attendees)){', '}\nfunction rerenderAll(){'],
-    ['\n\n<script>\n/* Attendees: "Anyone joining you today?" on the overview page */', '\n</body>']
-  ],
   edits: [
     // settings
     [/\/\* FACILITATOR-LED PAGE [\s\S]*?\*\//, `/* SELF-GUIDED PAGE (web-src/${SHARED_SELF_FILE}), built by scripts/build-pages.js from the facilitator page with\n   attendees; edit pages-master/${ATTENDEES_FILE} and rebuild instead of editing this one. It asks the same\n   questions and saves as assessment "self-guided". */`],
@@ -618,22 +608,52 @@ const SELF_GUIDED = {
     ['the responses provided during this session and', 'the responses provided in this assessment and'],
     ['Check items off as they\'re scoped or completed. This view is designed to be screen-shared and edited live in the workshop.', 'Check items off as they\'re scoped or completed.'],
     ['You are not involved, so find out who is. Your facilitator will follow this up.', 'You are not involved, so find out who is and add them here.'],
-    ['Ask the facilitator what it showed before the proposal runs.', 'Find out what it showed before the proposal runs.']
+    ['Ask the facilitator what it showed before the proposal runs.', 'Find out what it showed before the proposal runs.'],
+    ['and what to do first. Levels are provisional and based on workshop answers.', 'and what to do first. Levels are provisional and based on the answers given.']
   ],
-  gone: /\bja-|ATTENDEES\b|attendeesSent|saveAttendees|__gd\w*Attendees|attendees:|ASSESSMENT='facilitator-led'|view:VIEW_PROFILE|[Yy]our facilitator|Ask the facilitator/
+  gone: /\bja-|ATTENDEES\b|attendeesSent|saveAttendees|__gd\w*Attendees|attendees:|ASSESSMENT='facilitator-led'|view:VIEW_PROFILE/,
+  unseen: ['FACILITATOR_NOTES', 'facilitatorNotesHTML', 'openFacilitatorNotes', 'facilitatorCjaNotes', 'cjaSellerSignals', 'cjaFlagOrgDisagreement'],
+  fine: new RegExp([
+    // Analytics terms
+    'session[- ](?:replay|length|container)', 'Event (?:/|vs\\.) Session containers?', 'in-session', 'per session', 'within the session\\.', 'just one session', 'just the session or browser',
+    // the saved work on this device
+    'Session restored', 'session was restored', 'found a saved session', 'restore your last session', 'started a fresh session', 'Saved sessions are kept', 'Your (?:previous )?session (?:has )?expired',
+    // meetings that may follow
+    'Schema design workshop', 'short working session', 'inventory session', 'a review session', 'the right people in the room early', 'help facilitate that conversation',
+    // in the page, never shown
+    '^Facilitator Notes$'
+  ].join('|'), 'gi')
 }
 
-function forAudience (html, { cuts, edits, gone }) {
-  for (const [from, to] of cuts) {
-    const a = html.indexOf(from)
-    const b = html.indexOf(to, a + 1)
-    if (a < 0 || html.indexOf(from, a + 1) >= 0) throw new Error(`expected exactly one match: ${from.trim().slice(0, 80)}`)
-    if (b < 0) throw new Error(`nothing marks the end of: ${from.trim().slice(0, 80)}`)
-    html = html.slice(0, a) + html.slice(b)
+const FACILITATOR_ONLY = /^[ \t]*(?:<!--|\/\*) (>>>|<<<) facilitator only\b.*\n?/gm
+function cutFacilitatorOnly (html) {
+  let kept = ''
+  let from = 0
+  let open = null
+  for (const mark of html.matchAll(FACILITATOR_ONLY)) {
+    const start = mark[1] === '>>>'
+    if (start === Boolean(open)) throw new Error(`facilitator only: ${start ? `"${open}" has no end` : 'an end without a start'} before line ${html.slice(0, mark.index).split('\n').length}`)
+    if (start) kept += html.slice(from, mark.index)
+    open = start ? mark[0].trim() : null
+    from = mark.index + mark[0].length
   }
+  if (open) throw new Error(`facilitator only: "${open}" has no end`)
+  return kept + html.slice(from)
+}
+
+const FACILITATED = /\b(?:facilitat\w*|workshops?|sessions?|attendees?|in the room)\b/i
+function checkWording (html, { fine, unseen }) {
+  const found = shownText(html, unseen).filter((text) => FACILITATED.test(text.replace(fine, ' ')))
+  if (found.length) throw new Error(`wording for a facilitated session on the page for one person: reword it in the master, or add an edit or an exception to SELF_GUIDED:\n${found.map((t) => `  "${t.trim().slice(0, 200)}"`).join('\n')}`)
+}
+
+function forAudience (html, audience) {
+  const { edits, gone } = audience
+  html = cutFacilitatorOnly(html)
   for (const [from, to] of edits) html = replaceOnce(html, from instanceof RegExp ? (html.match(from) || [String(from)])[0] : from, to)
   const left = html.match(gone)
   if (left) throw new Error(`left over from the facilitator page: ${html.slice(Math.max(0, left.index - 40), left.index + 60)}`)
+  checkWording(html, audience)
   return html
 }
 

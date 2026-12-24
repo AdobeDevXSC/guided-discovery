@@ -21,6 +21,7 @@ const { main } = require('../actions/mcp')
 const { guideLink } = require('../actions/mcp/previews')
 const { fakeDb, lagging } = require('./fixtures/versions-db')
 const { SECRET, contentData } = require('./fixtures/content-db')
+const { SHARED, storedIn } = require('./fixtures/features')
 const { environments, hasFeature } = require('../environments')
 const { formsOf } = require('../actions/mcp/page-preview')
 const { PREVIEW_OFFER } = require('../actions/mcp/drafts')
@@ -318,7 +319,7 @@ describe('page preview', () => {
   test('hostile text in a draft stays text', async () => {
     await edit(SG, HOSTILE)
     const { body } = await open((await show())[0])
-    const clean = pages('self-guided.html')
+    const clean = pages(SHARED ? 'self-guided-shared.html' : 'self-guided.html')
     const count = (html, what) => html.split(what).length - 1
     expect(count(body, '<script>window.HACK')).toBe(0)
     expect(count(body, '\u2028')).toBe(count(clean, '\u2028'))
@@ -416,7 +417,7 @@ describe('page preview', () => {
   test('says when the draft was made from an older version than what is live now', async () => {
     await edit()
     expect(await call('show_page_preview', { assessment: SG })).not.toContain('older version')
-    await db.client.collection('assessment_questions').updateOne({ assessment: SG, questionId: 'focus' }, { $set: { title: 'Changed by someone else' } })
+    await db.client.collection('assessment_questions').updateOne({ assessment: storedIn(SG), questionId: 'focus' }, { $set: { title: 'Changed by someone else' } })
     expect(await call('show_page_preview', { assessment: SG })).toMatch(/Careful: [^]*older version/)
   })
 

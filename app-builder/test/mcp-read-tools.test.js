@@ -1,6 +1,7 @@
 jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db'), withDb: jest.fn() }))
 const fs = require('fs')
 const path = require('path')
+require('./fixtures/features') // separate sets; test/shared-questions.test.js has the shared ones
 const { withDb } = require('../actions/lib/db')
 const { main } = require('../actions/mcp')
 const tools = require('../actions/mcp/tools')
