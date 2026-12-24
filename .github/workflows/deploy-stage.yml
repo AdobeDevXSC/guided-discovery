@@ -1,3 +1,4 @@
+# TEMPORARY BRANCH, never merge: deploys the Marketing Stage only.
 # Deploys app-builder to both orgs' STAGE workspaces on every push to a branch other than main: the Marketing org
 # (GitHub Environment "marketing-stage") first, then the old org ("stage"). A failed Marketing deploy stops the old
 # org's. main is deployed to production by deploy-prod.yml.
@@ -33,13 +34,3 @@ jobs:
       environment: marketing-stage
     secrets: inherit
 
-  old:
-    name: Old org
-    needs: marketing
-    if: ${{ always() && (needs.marketing.result == 'success' || (inputs.skip_marketing && needs.marketing.result == 'skipped')) }}
-    uses: ./.github/workflows/deploy.yml
-    with:
-      environment: stage
-      # the Marketing job already ran the tests on this commit
-      run-tests: ${{ needs.marketing.result != 'success' }}
-    secrets: inherit

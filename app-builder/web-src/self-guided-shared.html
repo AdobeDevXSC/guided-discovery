@@ -1328,8 +1328,8 @@ body.is-expert #app, body.is-expert #gate-screen{display:none!important}
 <!-- >>> app-builder availability guard: managed by scripts/build-pages.js from environments.json, do not edit here -->
 <script>
 (function(){
-  var h=location.hostname,ok=[];
-  if(h==='localhost'||h==='127.0.0.1')return; // no org has this page
+  var h=location.hostname,ok=["4441287-575darkurial-stage.adobeio-static.net","4441287-575darkurial.adobeio-static.net"];
+  if(!/\.adobeio-static\.net$/.test(h)||ok.indexOf(h)!==-1)return;
   window.__gdUnavailable=true;
   function show(){document.body.innerHTML='<main role="alert" style="max-width:640px;margin:15vh auto;padding:0 24px;font:18px/1.5 system-ui,sans-serif;text-align:center"><h1 style="font-size:28px">This assessment isn&rsquo;t available in this environment.</h1><p>Ask your Adobe contact for the right link.</p></main>';}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show);else show();
