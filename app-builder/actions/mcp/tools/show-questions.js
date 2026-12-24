@@ -1,7 +1,7 @@
 const { TYPE_LABELS } = require('../../lib/question-csv')
 const { NEW_TYPES } = require('../../lib/questions')
 const { errorResult } = require('../messages')
-const { nameOf, assessmentArgument, pageArgument, showQuestions, sectionsOf } = require('../content')
+const { bankName, enabled, assessmentArgument, pageArgument, showQuestions, sectionsOf } = require('../content')
 const { PAGE_CHARS, block, inline, paragraphs, pick, plural, splitText } = require('../text')
 
 const PLAIN = Object.values(NEW_TYPES).map((display) => TYPE_LABELS[display])
@@ -42,12 +42,15 @@ function unshownInOption (o) {
   ]
 }
 
+// not wording, and nobody can change them here: the end of the reply says that they exist
+const SETTINGS = ['bucket', 'capabilities', 'differentFrom', 'filterByQuestion', 'firstForFocus', 'gauge', 'sourceId', 'upgradeCapabilities', 'upgradeFrom']
+
 // So that nothing is left out silently, for example wording a later layout adds.
 function unshownLine (q) {
-  const own = unshown(q, QUESTION_SHOWN, QUESTION_EXTRA)
-  const inOptions = [...new Set([...(q.options || []), ...(q.choices || [])].flatMap(unshownInOption))]
+  const [own, inOptions] = [unshown(q, QUESTION_SHOWN, QUESTION_EXTRA), [...new Set([...(q.options || []), ...(q.choices || [])].flatMap(unshownInOption))]]
+    .map((names) => names.filter((name) => !SETTINGS.includes(name)))
   const parts = [own.join(', '), inOptions.length && `${inOptions.join(', ')} (on options)`].filter(Boolean)
-  return parts.length ? [`   Other saved fields, not shown here: ${parts.join('; ')}`] : []
+  return parts.length ? [`   Also has text that isn't shown here, saved as: ${parts.join('; ')}`] : []
 }
 
 function optionLines (options) {
@@ -127,20 +130,21 @@ module.exports = {
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
     const docs = await showQuestions(client, args.assessment)
-    if (!docs.length) return `${nameOf(args.assessment)} has no questions yet.`
+    if (!docs.length) return `The ${bankName(args.assessment)} has no questions yet.`
     const all = numbered(docs)
+    const here = enabled() ? `the ${bankName(args.assessment)}` : args.assessment
 
     let sections = all
     if (args.section) {
       sections = all.filter((s) => s.key === args.section)
-      if (!sections.length) return errorResult(`There is no section "${inline(args.section)}" in ${args.assessment}. The sections are:\n${block('sections', known(all))}`)
+      if (!sections.length) return errorResult(`There is no section "${inline(args.section)}" in ${here}. The sections are:\n${block('sections', known(all))}`)
     }
     if (args.question) {
       const from = sections
       sections = from.map((s) => ({ ...s, questions: s.questions.filter((q) => q.questionId === args.question) })).filter((s) => s.questions.length)
       if (!sections.length) {
         const keys = from.flatMap((s) => s.questions.map((q) => q.questionId))
-        return errorResult(`There is no question "${inline(args.question)}" in ${args.section ? `section ${args.section} of ` : ''}${args.assessment}. The question keys are:\n${block('keys', keys.join(', '))}`)
+        return errorResult(`There is no question "${inline(args.question)}" in ${args.section ? `section ${args.section} of ` : ''}${here}. The question keys are:\n${block('keys', keys.join(', '))}`)
       }
     }
 
@@ -148,10 +152,10 @@ module.exports = {
     if (page.problem) return errorResult(page.problem)
     const retired = docs.filter((q) => q.retired === true).length
     return paragraphs(
-      `Questions of ${nameOf(args.assessment)}: ${docs.length - retired} in use${retired ? ` and ${retired} retired` : ''}, in ${plural(all.length, 'section')}. ${page.label}`.trim(),
+      `Questions of the ${bankName(args.assessment)}: ${docs.length - retired} in use${retired ? ` and ${retired} retired` : ''}, in ${plural(all.length, 'section')}. ${page.label}`.trim(),
       block('questions', page.text),
       page.more,
-      'The contact form (name, email and so on) is separate and isn\'t listed here.'
+      'The contact form (name, email and so on) is separate and isn\'t listed here. Settings for the scoring and the page aren\'t listed either: they can\'t be changed here.'
     )
   }
 }

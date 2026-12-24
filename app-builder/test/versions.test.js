@@ -139,7 +139,7 @@ describe('drafts', () => {
     await store.discardDraft(SG, 'questions', { revision: 2, editor: 'ann' })
     expect((await store.getState(SG, 'questions')).draft).toBeNull()
     expect(publishedBank(db)).toEqual(before)
-    expect((await store.getVersion(SG, 'questions', draft.versionId))).toMatchObject({ status: 'discarded', content: draft.content })
+    expect((await store.getVersion(SG, 'questions', draft.versionId))).toMatchObject({ status: 'discarded', content: draft.content, summary: '1 question added, 2 questions changed' })
     expect((await fails(store.publish(SG, 'questions', { revision: 2 }))).code).toBe('not_found')
   })
 })

@@ -12,23 +12,32 @@ const ATTENDEES_ONLY = new Set([
   ...ownerRoles.options.map((o) => `roles.${ownerRoles.questionId}.${o.id}`)
 ])
 
-// assessment: the page's question set in the bank. live: the page can show the bank's questions.
+// assessment: the page's question set in the bank.
 // views: the page opens as ?view=executive or practitioner. skip: keys of that set that belong to another page.
+// asIs: deployed exactly as build-pages.js wrote it (scripts/check-built-pages.js), because the size the deploy's
+// reformatting adds would leave no room for added questions in the 1 MB a web action can return.
 // feature: the environments.json feature an org needs for the page (404 elsewhere).
+// replacedBy: the page that is served instead in orgs that have it, for the page, the download and drafts. The plain
+// facilitator page doesn't know all the questions those orgs have, so an old link to it opens the page that does.
+// shared: what is different in orgs where the audiences of an assessment share one set of questions: the page that asks
+// all of them, for this audience.
 const PAGES = {
-  'self-guided': { file: 'self-guided.html', name: 'aa-to-cja-self-guided.html', assessment: 'self-guided', live: true },
-  facilitator: { file: 'facilitator.html', name: 'aa-to-cja-facilitator.html', assessment: 'facilitator-led', live: true, views: true, skip: ATTENDEES_ONLY },
-  'aem-facilitator': { file: 'aem-facilitator.html', name: 'aem-sites-facilitator.html', assessment: 'aem-sites', live: true, views: true },
+  'self-guided': { file: 'self-guided.html', name: 'aa-to-cja-self-guided.html', assessment: 'self-guided', shared: { file: 'self-guided-shared.html', asIs: true } },
+  facilitator: { file: 'facilitator.html', name: 'aa-to-cja-facilitator.html', assessment: 'facilitator-led', views: true, skip: ATTENDEES_ONLY, replacedBy: 'facilitator-attendees' },
+  'aem-facilitator': { file: 'aem-facilitator.html', name: 'aem-sites-facilitator.html', assessment: 'aem-sites', views: true },
   'facilitator-attendees': {
     file: 'facilitator-attendees.html',
     name: 'aa-to-cja-facilitator-attendees.html',
     assessment: 'facilitator-led',
+   
+    views: true,
+    asIs: true,
     feature: features.ATTENDEES
   }
 }
 
 // The parameters the pages read from their address, with the values they know. Anything else is dropped, so nothing a
-// visitor typed is ever put into a redirect or a page. wrapupTest (an internal test link) takes a response id.
+// visitor typed is ever put into a page. wrapupTest (an internal test link) takes a response id.
 const PAGE_PARAMS = {
   view: ['executive', 'practitioner'],
   mode: ['expert'],
@@ -53,7 +62,16 @@ function executiveByDefault (html) {
   return html.replace(VIEW_FROM_LINK, "(new URLSearchParams(location.search).get('view') || 'executive') === 'executive'")
 }
 
-const pageOf = (form) => (Object.hasOwn(PAGES, form) ? PAGES[form] : null)
+/** The page of a form in this environment, or null. `form` in it is another one where the page is replaced. */
+function pageOf (form) {
+  if (!Object.hasOwn(PAGES, form)) return null
+  const { shared, replacedBy, ...page } = PAGES[form]
+  if (replacedBy && features.enabled(PAGES[replacedBy].feature)) return pageOf(replacedBy)
+  return { form, ...page, ...(shared && features.enabled(features.SHARED_QUESTIONS) ? shared : {}) }
+}
+
+/** Every built page file, whichever environment uses it. */
+const builtPages = () => Object.values(PAGES).flatMap(({ shared, ...page }) => (shared ? [page, { ...page, ...shared }] : [page]))
 
 /** This app's own host, or '' when the runtime namespace is missing or malformed. */
 function ownHost (namespace = process.env.__OW_NAMESPACE) {
@@ -77,4 +95,4 @@ function withApiHost (html, host, file) {
   return html.replace(/const\s+API_HOST_OUTSIDE_APP_BUILDER\s*=\s*(['"])[^'"]+\1\s*;/, `const API_HOST_OUTSIDE_APP_BUILDER='${host}';`)
 }
 
-module.exports = { PAGES, ATTENDEES_ONLY, PAGE_PARAMS, pageOf, pageParams, executiveByDefault, ownHost, loadPage, withApiHost }
+module.exports = { PAGES, ATTENDEES_ONLY, PAGE_PARAMS, pageOf, builtPages, pageParams, executiveByDefault, ownHost, loadPage, withApiHost }

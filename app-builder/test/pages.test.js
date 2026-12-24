@@ -5,7 +5,7 @@ const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
 const vm = require('vm')
-const { build, aemFacilitator, facilitatorAttendees, landing: buildLanding, baseLine, MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, ENV_START, ENV_END, GUARD_START, GUARD_STOP } = require('../scripts/build-pages')
+const { build, aemFacilitator, facilitatorAttendees, sharedSelfGuided, landing: buildLanding, baseLine, MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, ENV_START, ENV_END, GUARD_START, GUARD_STOP } = require('../scripts/build-pages')
 const { CONFIG, environments, shellOrgFor, hostOf, hasFeature } = require('../environments')
 
 const master = fs.readFileSync(MASTER, 'utf8')
@@ -19,11 +19,13 @@ built['aem-facilitator.html'] = AEM
 const attendeesMaster = fs.readFileSync(ATTENDEES_MASTER, 'utf8')
 const ATT = facilitatorAttendees(attendeesMaster, snippet).html
 built['facilitator-attendees.html'] = ATT
+const SHARED = sharedSelfGuided(ATT).html
+built['self-guided-shared.html'] = SHARED
 const ATT_ORG = Object.keys(CONFIG.orgs).find((org) => hasFeature(org, 'facilitator-attendees'))
 const ATT_LINE = baseLine(CONFIG, ATT_ORG)
 
 test('web-src has exactly the pages the master builds, and they are up to date', () => {
-  assert.deepStrictEqual(Object.keys(built).sort(), ['aem-facilitator.html', 'facilitator-attendees.html', 'facilitator.html', 'self-guided.html'])
+  assert.deepStrictEqual(Object.keys(built).sort(), ['aem-facilitator.html', 'facilitator-attendees.html', 'facilitator.html', 'self-guided-shared.html', 'self-guided.html'])
   for (const [file, html] of Object.entries(built)) {
     const onDisk = fs.readFileSync(path.join(__dirname, '..', 'web-src', file), 'utf8')
     assert.ok(onDisk === html, `web-src/${file} is out of date: run node scripts/build-pages.js`)
@@ -33,8 +35,8 @@ test('web-src has exactly the pages the master builds, and they are up to date',
 })
 
 test('every page follows the environment serving it and carries the wrap-up code once', () => {
-  for (const html of [SELF, FAC, AEM, ATT]) {
-    assert.strictEqual(html.split(html === ATT ? ATT_LINE : BASE_LINE).length - 1, 1)
+  for (const html of [SELF, FAC, AEM, ATT, SHARED]) {
+    assert.strictEqual(html.split([ATT, SHARED].includes(html) ? ATT_LINE : BASE_LINE).length - 1, 1)
     assert.ok(!html.includes("const BASE='https://"))
     assert.strictEqual(html.split('window.WRAPUP_GUIDE = ').length - 1, 2) // initial value + the finished guide
     assert.ok(html.indexOf('window.generateModernizationGuide = ') < html.lastIndexOf(SYNC_END.trim().split('\n')[0]))
@@ -63,7 +65,9 @@ test('the public landing page links to each environment and routes admin links t
   for (const { namespace: host, org } of envs) {
     // the facilitator-led entry: the page with attendees where the org has the feature, else today's page
     const [fac, notFac] = hasFeature(org, 'facilitator-attendees') ? ['facilitator-attendees', 'facilitator'] : ['facilitator', 'facilitator-attendees']
-    assert.ok(landing.includes(`https://${host}.adobeio-static.net/self-guided.html`))
+    const [self, notSelf] = hasFeature(org, 'shared-questions') ? ['self-guided-shared', 'self-guided'] : ['self-guided', 'self-guided-shared']
+    assert.ok(landing.includes(`https://${host}.adobeio-static.net/${self}.html`))
+    assert.ok(!landing.includes(`https://${host}.adobeio-static.net/${notSelf}.html`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/${fac}.html?view=practitioner`))
     assert.ok(landing.includes(`https://${host}.adobeio-static.net/${fac}.html?view=executive`))
     assert.ok(!landing.includes(`https://${host}.adobeio-static.net/${notFac}.html`))
@@ -105,7 +109,7 @@ test('the public landing page links to each environment and routes admin links t
 })
 
 test('every inline script parses', () => {
-  for (const html of [SELF, FAC, AEM, ATT]) {
+  for (const html of [SELF, FAC, AEM, ATT, SHARED]) {
     for (const m of html.matchAll(/<script(?![^>]*\bsrc\b)[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(m[1])
   }
 })
@@ -233,6 +237,58 @@ test('the feature flag decides the attendees page\'s org and the landing links',
   assert.ok(landing.includes(`${hostOf(CONFIG.orgs.old.targets.stage)}/facilitator-attendees.html?view=executive`))
   assert.ok(landing.includes(`${hostOf(CONFIG.orgs.marketing.targets.stage)}/facilitator.html?view=executive`))
   assert.ok(!landing.includes(`${hostOf(CONFIG.orgs.marketing.targets.stage)}/facilitator-attendees.html`))
+})
+
+describe('the self-guided page that shares its questions with the facilitator page', () => {
+  const sharing = (org) => ({
+    ...CONFIG,
+    orgs: Object.fromEntries(Object.entries(CONFIG.orgs).map(([id, o]) => [id, { ...o, features: [...(o.features || []).filter((f) => f !== 'shared-questions'), ...(id === org ? ['shared-questions'] : [])] }]))
+  })
+  const hostsOf = (org) => Object.values(CONFIG.orgs[org].targets).map((t) => new URL(hostOf(t)).hostname)
+
+  test('asks the same questions: only settings, wording for one person and the attendee list differ', () => {
+    // every line of the page is a line of the facilitator page, except the ones listed here
+    const lines = new Set(ATT.split('\n').map((l) => l.trim()))
+    const own = SHARED.slice(0, SHARED.indexOf(GUARD_START)) + SHARED.slice(SHARED.indexOf(GUARD_STOP))
+    const added = own.split('\n').map((l) => l.trim()).filter((l) => !lines.has(l))
+    const about = [/<title>/, /This assessment walks through/, /Your progress/, /scoped or completed/, /provided in this assessment/, /SELF-GUIDED PAGE/,
+      /attendees; edit pages-master/, /questions and saves as/, /const VIEW_PROFILE = "selfguided";/, /const EXPERT_MODE = false;/, /find out who is and add them here/,
+      /Find out what it showed/, /assessment:'self-guided'/, /self-guided assessment$/, /const ASSESSMENT='self-guided';/, /^const SOURCE=/, /^const state=/, /op:'start'/, /progressSent: /]
+    assert.deepStrictEqual(added.filter((l) => !about.some((a) => a.test(l))), [])
+    // and what is missing is about attendees or the lines above
+    assert.ok(ATT.split('\n').length - SHARED.split('\n').length < 200)
+  })
+
+  test('has no attendee list, sends none and starts without a view', () => {
+    assert.ok(!/ATTENDEES\b|\bja-|attendees:|saveAttendees|attendeesSent/.test(SHARED))
+    assert.ok(!SHARED.includes('view:VIEW_PROFILE'))
+    assert.ok(!SHARED.includes("ASSESSMENT='facilitator-led'"))
+  })
+
+  test('the build stops when a part to change is gone, there twice, or attendee code is left', () => {
+    assert.throws(() => sharedSelfGuided(ATT.replace("const ASSESSMENT='facilitator-led';", '')), /expected exactly one match/)
+    assert.throws(() => sharedSelfGuided(ATT.replace('<div id="ja-addbar">', '<div id="ja-bar">')), /expected exactly one match/)
+    assert.throws(() => sharedSelfGuided(ATT.replace('async function api(', 'saveAttendees();\nasync function api(')), /left over from the facilitator page/)
+  })
+
+  test('runs nowhere but on localhost until an org has the feature', () => {
+    const html = sharedSelfGuided(ATT, sharing(null)).html
+    for (const host of [...hostsOf('old'), ...hostsOf('marketing'), 'landing.adobe.com']) assert.strictEqual(guardRuns(html, host).unavailable, true, host)
+    assert.strictEqual(guardRuns(html, 'localhost').unavailable, false)
+    assert.ok(html.indexOf(GUARD_STOP) < html.indexOf('async function api('))
+  })
+
+  test('then runs for that org and outside App Builder, talks to that org, and the landing page links to it', () => {
+    const config = sharing('marketing')
+    const html = sharedSelfGuided(ATT, config).html
+    for (const host of hostsOf('old')) assert.strictEqual(guardRuns(html, host).unavailable, true, host)
+    for (const host of [...hostsOf('marketing'), 'landing.adobe.com', 'localhost']) assert.strictEqual(guardRuns(html, host).unavailable, false, host)
+    assert.ok(html.includes(baseLine(config, 'marketing')))
+    const page = buildLanding(fs.readFileSync(LANDING, 'utf8'), config)
+    assert.ok(page.includes(`https://${hostsOf('marketing')[0]}/self-guided-shared.html"`))
+    assert.ok(page.includes(`https://${hostsOf('old')[0]}/self-guided.html"`))
+    assert.ok(!page.includes(`https://${hostsOf('old')[0]}/self-guided-shared.html"`))
+  })
 })
 
 // the cutover switch: with `primary` set to marketing, a rebuild points the pages and the landing page at that org

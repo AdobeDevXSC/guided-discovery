@@ -22,7 +22,6 @@ const { guideLink } = require('../actions/mcp/previews')
 const { fakeDb, lagging } = require('./fixtures/versions-db')
 const { SECRET, contentData } = require('./fixtures/content-db')
 const { environments, hasFeature } = require('../environments')
-const { PAGES } = require('../actions/lib/assessment-pages')
 const { formsOf } = require('../actions/mcp/page-preview')
 const { PREVIEW_OFFER } = require('../actions/mcp/drafts')
 
@@ -228,15 +227,12 @@ describe('page preview', () => {
     expect(text).not.toContain('/previews/')
   })
 
-  test.each(ADMIN_ASSESSMENT_IDS)('every page of an assessment that can shows the draft: %s', async (assessment) => {
+  test.each(ADMIN_ASSESSMENT_IDS)('every page of an assessment shows the draft: %s', async (assessment) => {
     await edit(assessment, 'A drafted title')
     const text = await call('show_page_preview', { assessment })
     expect(text).toContain('the draft by you')
-    const [ready, rest] = [formsOf(assessment).filter((f) => f.live), formsOf(assessment).filter((f) => !f.live)]
-    expect(text.includes('can\'t show draft questions yet')).toBe(rest.length > 0)
-    for (const { form } of rest) expect(text).not.toContain(`/page/${form}.`)
     const links = linksIn(text)
-    expect(links).toHaveLength(ready.reduce((n, f) => n + (f.views.length || 1), 0))
+    expect(links).toHaveLength(formsOf(assessment).reduce((n, f) => n + (f.views.length || 1), 0))
     for (const link of links) {
       const page = await open(link)
       expect(page.statusCode).toBe(200)
@@ -247,12 +243,11 @@ describe('page preview', () => {
     }
   })
 
-  test('lists the pages that this environment has', () => {
-    const forms = (feature) => Object.keys(PAGES).filter((form) => PAGES[form].assessment === 'facilitator-led' && (feature || !PAGES[form].feature))
-    expect(formsOf('facilitator-led').map((f) => f.form)).toEqual(forms(true))
+  test('lists the pages that this environment has, without the one that another page replaces', async () => {
+    expect(formsOf('facilitator-led').map((f) => f.form)).toEqual(['facilitator-attendees'])
+    expect(linksIn(await call('show_page_preview', { assessment: 'facilitator-led' }))).toHaveLength(2)
     process.env.__OW_NAMESPACE = without
-    expect(formsOf('facilitator-led').map((f) => f.form)).toEqual(forms(false))
-    expect(forms(true)).not.toEqual(forms(false))
+    expect(formsOf('facilitator-led').map((f) => f.form)).toEqual(['facilitator'])
   })
 
   test('one view when asked, and no connection, form or origin for the page', async () => {
@@ -342,10 +337,67 @@ describe('page preview', () => {
     expect(await open(link)).toMatchObject({ statusCode: 502, body: 'The preview could not be shown. Try again in a few minutes.' })
   })
 
+  test('the size limit counts the whole reply, not only what the page may weigh with its questions', async () => {
+    await edit()
+    const [link] = await show()
+    const real = pages
+    const size = (page) => Buffer.byteLength(JSON.stringify(page))
+    const now = size(await open(link))
+    const padded = (total) => { pages = (file) => real(file).replace(/<\/body>(?![^]*<\/body>)/, () => `<!--${'x'.repeat(total - now - 7)}--></body>`) }
+    padded(949999)
+    const page = await open(link)
+    expect([page.statusCode, size(page)]).toEqual([200, 949999])
+    padded(950001)
+    expect(await open(link)).toMatchObject({ statusCode: 400, body: expect.stringContaining('too large') })
+  })
+
+  const ownScript = (body) => body.slice(body.lastIndexOf('<script>') + 8, body.lastIndexOf('</script>'))
+
+  test('the Draft banner can\'t be hidden by the page', async () => {
+    await edit()
+    const { body } = await open((await show())[0])
+    const [, rule] = /#live-draft-banner \{([^}]*)\}/.exec(body.slice(body.lastIndexOf('<style>')))
+    for (const what of ['display: block', 'visibility: visible', 'opacity: 1', 'z-index: 2147483647']) expect(rule).toContain(`${what} !important`)
+  })
+
+  test('its script goes at the real end of the page, not where a script mentions one', async () => {
+    const ends = (html) => html.split('</body>').length - 1
+    expect(ends(pages('aem-facilitator.html'))).toBeGreaterThan(1)
+    await edit('aem-sites')
+    const { body } = await open((await show({ assessment: 'aem-sites' }))[0])
+    expect(ends(body.slice(body.indexOf('This is a preview of draft questions. No guide is made')))).toBe(1)
+  })
+
+  test('no guide is made, shown or downloaded', async () => {
+    await edit('aem-sites')
+    const { body } = await open((await show({ assessment: 'aem-sites' }))[0])
+    const elements = {}
+    const element = (id) => (elements[id] = elements[id] || { prepend: jest.fn() })
+    const button = { remove: jest.fn() }
+    const [make, download, draw, showToast] = [jest.fn(), jest.fn(), jest.fn(() => { element('mg-status-title').textContent = 'Your guide is ready' }), jest.fn()]
+    const window = { generateModernizationGuide: make, downloadModernizationGuide: download, renderModernizationGuidePage: draw, showToast }
+    const MODERNIZATION_GUIDE = { status: 'idle', downloadUrl: 'https://example.com/guide' }
+    vm.runInNewContext(ownScript(body), {
+      window,
+      MODERNIZATION_GUIDE,
+      document: { getElementById: element, createElement: () => ({ setAttribute () {} }), querySelectorAll: () => [button] }
+    })
+    await window.generateModernizationGuide()
+    expect(make).not.toHaveBeenCalled()
+    expect(MODERNIZATION_GUIDE).toEqual({ status: 'ready', downloadUrl: '' })
+    expect(draw).toHaveBeenCalledTimes(1)
+    expect(elements['mg-status-title'].textContent).toBe('This is a preview')
+    expect(elements['mg-status-copy'].textContent).toContain('No guide is made')
+    expect(button.remove).toHaveBeenCalled()
+    window.downloadModernizationGuide()
+    expect(download).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('No guide is made'))
+  })
+
   test('without the Draft banner the page isn\'t shown', async () => {
     await edit()
     const { body } = await open((await show())[0])
-    const script = body.slice(body.lastIndexOf('<script>') + 8, body.lastIndexOf('</script>'))
+    const script = ownScript(body)
     const document = { body: { textContent: 'the page' }, getElementById: () => null }
     vm.runInNewContext(script, { document, window: {} })
     expect(document.body.textContent).toMatch(/could not be shown/)
@@ -636,10 +688,10 @@ describe('test guide', () => {
     })
     expect(removed).toHaveBeenCalled()
     // What the browser would open: a new window, which the frame may not, or the link's own target, which blanks the guide.
-    const clicked = (href, { own, prevented = false, type = 'click' } = {}) => {
-      const attributes = { href, ...(own && { target: own }) }
-      const link = { getAttribute: (n) => attributes[n] ?? null, setAttribute: (n, v) => { attributes[n] = v }, removeAttribute: (n) => { delete attributes[n] } }
-      const event = { defaultPrevented: false, preventDefault: () => { event.defaultPrevented = true }, target: { closest: () => (href === null ? null : link) } }
+    const clicked = (href, { own, prevented = false, type = 'click', name = 'href', ...keys } = {}) => {
+      const attributes = { [name]: href, ...(own && { target: own }) }
+      const link = { hasAttribute: (n) => n in attributes, getAttribute: (n) => attributes[n] ?? null, setAttribute: (n, v) => { attributes[n] = v }, removeAttribute: (n) => { delete attributes[n] } }
+      const event = { ...keys, defaultPrevented: false, preventDefault: () => { event.defaultPrevented = true }, target: { closest: () => (href === null ? null : link) } }
       on[type](event)
       const during = event.defaultPrevented ? 'nothing' : attributes.target
       if (prevented) event.preventDefault() // the template's own handler, which runs later
@@ -651,6 +703,8 @@ describe('test guide', () => {
     expect(scrolled).toEqual(['far away', 'top'])
     expect([clicked('#far%20away', { own: '_self', prevented: true }), clicked(null)]).toEqual(['_blank', undefined])
     expect(clicked('https://example.com/', { type: 'auxclick' })).toBe('nothing')
+    expect([clicked(''), clicked('', { name: 'xlink:href' }), clicked('', { name: 'id' })]).toEqual(['_blank', '_blank', undefined])
+    for (const key of ['ctrlKey', 'metaKey', 'shiftKey']) expect(clicked('https://example.com/', { [key]: true })).toBe('nothing')
     expect(scrolled).toHaveLength(2)
   })
 

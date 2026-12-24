@@ -8,10 +8,10 @@ const crypto = require('crypto')
 const { createStore, ContentError, hashOf } = require('../lib/versions')
 const { normalizeEmail } = require('../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../lib/settings')
-const { ADMIN_ASSESSMENT_IDS, nameOf, changed } = require('./content')
+const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, nameOf, questionSetOf } = require('./content')
 const { errorResult } = require('./messages')
 const { PAGE_CHARS, block, inline, paragraphs, splitText } = require('./text')
-const { diffOf, changesText, pageNotes, warningLines, problemLines } = require('./describe')
+const { diffOf, withMoves, changesText, pageNotes, warningLines, problemLines } = require('./describe')
 const { questionsMessage } = require('./rebuild')
 
 /** Thrown for something the person can solve; its message is the reply. */
@@ -42,11 +42,21 @@ function readCode (type, code, problem) {
   return Buffer.from(body.slice(type.length + 1), 'base64url').toString('utf8').split('|')
 }
 
+// The key the content is stored under. Questions shared by several audiences have one draft, whichever audience was named.
+const storedKey = (kind, assessment) => (kind === 'questions' ? questionSetOf(assessment) : assessment)
+
+// A code from before the audiences got one list of questions, for something in the list that isn't used any more.
+function codeKey (kind, assessment) {
+  const key = storedKey(kind, assessment)
+  if (key === assessment) return key
+  throw new Refusal(`This code belongs to the older, separate list of questions of the ${nameOf(assessment)}. That list isn't used any more: both audiences now have the questions of the ${bankName(key)}. A draft of the older list is still saved unless someone discarded it, but it can't be shown, changed or published here. Nothing was changed. To make the change after all, start it again on the questions of the ${bankName(key)}.`)
+}
+
 const draftCode = (kind, assessment, draft) => makeCode('draft', [kind, assessment, draft.versionId, draft.revision])
 
 function readDraftCode (code) {
   const [kind, assessment, versionId, revision] = readCode('draft', code, 'This draft code isn\'t complete or isn\'t a draft code. Nothing was changed. Copy the code exactly from the last reply about this draft, or call show_draft for a new one.')
-  return { kind, assessment, versionId, revision: Number(revision) }
+  return { kind, assessment: codeKey(kind, assessment), versionId, revision: Number(revision) }
 }
 
 /** A code that says: the person has seen this live content (and, for a restore, this version). */
@@ -54,7 +64,7 @@ const seenCode = (type, kind, assessment, about, hash) => makeCode(type, [kind, 
 
 function readSeenCode (type, code, problem) {
   const [kind, assessment, about, hash] = readCode(type, code, problem)
-  return { kind, assessment, about, hash }
+  return { kind, assessment: codeKey(kind, assessment), about, hash }
 }
 
 const codeLine = (kind, assessment, draft) => `Draft code, for the next tool call on this draft (don't show it to the person): ${draftCode(kind, assessment, draft)}`
@@ -73,20 +83,20 @@ const appliesToArgument = (what) => ({
 })
 
 /** Whose content a tool is about, as the engine names it: '' for what is shared. */
-const targetOf = (kind, args) => (kind === 'prompt' || (kind !== 'questions' && args.applies_to === SHARED) ? '' : args.assessment)
+const targetOf = (kind, args) => (kind === 'prompt' || (kind !== 'questions' && args.applies_to === SHARED) ? '' : storedKey(kind, args.assessment))
 
 /* ---- words ---- */
 
-/** "questions of Self-guided assessment (self-guided)", "shared skill". */
+/** "questions of the CJA self-guided assessment (self-guided)", "shared skill". */
 function contentName (kind, assessment) {
-  if (kind === 'questions') return `questions of ${nameOf(assessment)}`
-  return assessment ? `${kind} of ${nameOf(assessment)}` : `shared ${kind}`
+  if (kind === 'questions') return `questions of the ${bankName(assessment)}`
+  return assessment ? `${kind} of the ${nameOf(assessment)}` : `shared ${kind}`
 }
 
 const by = (email, user) => {
-  if (!email) return 'someone whose name wasn\'t recorded'
-  if (!email.includes('@')) return 'the first setup, not a person'
-  return user && email === normalizeEmail(user.email) ? `you (${email})` : inline(email)
+  const who = editorOf(email)
+  if (!who) return 'someone whose name wasn\'t recorded'
+  return user && who === normalizeEmail(user.email) ? `you (${who})` : who
 }
 const when = (at) => changed({ updatedAt: at }) || 'at a time that wasn\'t recorded'
 const verb = (kind) => (kind === 'questions' ? 'have' : 'has')
@@ -99,16 +109,19 @@ async function reachOf (store, kind, assessment) {
   return { using: states.filter((s) => !s.own).map((s) => s.id), own: states.filter((s) => s.own).map((s) => s.id) }
 }
 
-/** Says who is affected by a change to a skill, prompt or template. '' for questions. */
+/** Says who is affected by a change. '' for questions that one audience uses. */
 async function sharedLine (store, kind, assessment) {
-  if (kind === 'questions') return ''
+  if (kind === 'questions') {
+    const both = bothAudiences(assessment)
+    return both ? `This changes the ${assessmentOf(assessment).name} questions for both audiences: ${both}.` : ''
+  }
   if (kind === 'prompt') return 'There is one prompt for all assessments: a change to it affects the wrap-up guide of every assessment.'
-  if (assessment) return `This ${kind} belongs to ${nameOf(assessment)} only. Other assessments aren't affected.`
+  if (assessment) return `This ${kind} belongs to the ${nameOf(assessment)} only. ${enabled() ? 'Nothing else is' : 'Other assessments aren\'t'} affected.`
   const { using, own } = await reachOf(store, kind, assessment)
   return [
     `This is the shared ${kind}.`,
-    using.length ? `A change to it affects ${using.map(nameOf).join(' and ')}.` : 'No assessment uses it at the moment.',
-    own.length ? `${own.map(nameOf).join(' and ')} ${own.length > 1 ? 'have' : 'has'} a ${kind} of its own and isn't affected.` : ''
+    using.length ? `A change to it affects ${using.map((id) => `the ${nameOf(id)}`).join(' and ')}.` : 'No assessment uses it at the moment.',
+    own.length ? `The ${own.map(nameOf).join(' and the ')} ${own.length > 1 ? 'have' : 'has'} a ${kind} of its own and isn't affected.` : ''
   ].filter(Boolean).join(' ')
 }
 
@@ -200,10 +213,11 @@ const sameDraft = (draft, code) => Boolean(draft) && draft.versionId === code.ve
  *   kind        'questions', 'skill', 'prompt' or 'template'
  *   assessment  its key, or '' for what is shared (see targetOf)
  *   code        the draft code the caller passed, if any
- *   change      (content, { live }) => { content, problems?, warnings?, notes? }, or a promise of it. Gets the draft's
+ *   change      (content, { live }) => { content, problems?, warnings?, notes?, moved? }, or a promise of it. Gets the draft's
  *               content, or the live content when there is no draft yet (null when there is none), and returns the whole new
  *               content. problems: sentences; any problem means that nothing is saved. warnings: what to tell the
- *               person about the content. notes: sentences for the reply itself.
+ *               person about the content. notes: sentences for the reply itself. moved: what the person asked to move, as
+ *               [{ question } | { section }]; the content alone only shows which ones ended up in another place.
  */
 async function edit ({ client, user }, { kind, assessment, code, change }) {
   const store = createStore(client)
@@ -219,9 +233,9 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 
   const start = live.none && live.fallback ? live.fallback.content : live.content
   const before = draft ? draft.content : start
-  const { content, problems = [], warnings = [], notes = [] } = await change(before, { live })
+  const { content, problems = [], warnings = [], notes = [], moved } = await change(before, { live })
   if (problems.length) throw refused(problems)
-  const diff = diffOf(kind, before, content)
+  const diff = kind === 'questions' ? withMoves(diffOf(kind, before, content), before, content, moved) : diffOf(kind, before, content)
   if (diff.same) {
     return paragraphs(
       `This changes nothing: the ${contentName(kind, assessment)} already ${kind === 'questions' ? 'are' : 'is'} like that${draft ? ' in the draft' : ''}. Nothing was saved.`,
@@ -249,7 +263,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
   }
 
   const engine = saved.warnings.filter((w) => w.code === 'new-key' || w.code === 'kept-from-live')
-  const goodToKnow = [...new Set([...warnings, ...warningLines(engine), ...(kind === 'questions' ? pageNotes(assessment, diff) : [])])]
+  const goodToKnow = [...new Set([...warnings, ...warningLines(engine), ...(kind === 'questions' ? pageNotes(assessment, diff, before, content) : [])])]
   const changes = firstPage(changesText(kind, diff, before, content))
   return paragraphs(
     `Saved in ${draft ? 'the' : 'a new'} draft of the ${contentName(kind, assessment)}. Nothing is live yet.`,

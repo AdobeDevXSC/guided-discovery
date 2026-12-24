@@ -4,6 +4,7 @@ import {
 } from './api';
 import ContentHistory from './ContentHistory';
 import { toCsv, download } from './csv';
+import { TITLES } from './datasets';
 import { TYPE_LABELS, questionTable, templateTable } from '../../actions/lib/question-csv';
 
 // The question bank for one assessment: full question text and keys, editable, plus "Add question".
@@ -283,6 +284,8 @@ export default function QuestionsPage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [section, setSection] = useState('');
+  // the audiences that share these questions, where an assessment has one list for all of them
+  const [audiences, setAudiences] = useState([]);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -299,6 +302,7 @@ export default function QuestionsPage({
         fetchQuestions({ token, org, assessment }),
         fetchProfileQuestions({ token, org }),
       ]);
+      setAudiences(assessmentQuestions.audiences || []);
       setItems([...(assessmentQuestions.items || []), ...(profileQuestions.items || [])]);
     } catch (e) {
       setError(e);
@@ -377,6 +381,9 @@ export default function QuestionsPage({
           <p className="muted">
             {assessmentLabel} · {items.length} questions in {sections.length} sections
           </p>
+          {audiences.length > 1 && (
+            <p className="muted small">These questions are shared. A change here shows in {audiences.map((id) => TITLES[id] || id).join(' and ')}.</p>
+          )}
         </div>
         <div className="actions">
           <button type="button" className="ghost" onClick={() => { load(); setSaves((n) => n + 1); }} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>

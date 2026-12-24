@@ -35,6 +35,7 @@ const crypto = require('crypto')
 const questionBank = require('./questions')
 const kinds = require('./versions-kinds')
 const { ADMIN_ASSESSMENT_IDS } = require('../assessments/schema')
+const { questionSetOf } = require('./question-sets')
 const { ensureIndexes } = require('./db')
 const { ContentError, SHARED, same, clone, hashOf, isNotFound, readOr, readOne } = require('./versions-util')
 
@@ -124,7 +125,8 @@ const withContent = (r, shared) => ({ ...summaryOf(r, shared), content: r.none ?
 
 /**
  * The content tools' store on an open database client. Options, mostly for tests: now() (a Date), uuid(), sleep(ms),
- * lockMs (how long a dead process can hold an item), waitMs (how long to wait for someone else's change).
+ * lockMs (how long a dead process can hold an item), waitMs (how long to wait for someone else's change). asStored: true is for
+ * reading the history of a set of questions that the assessment no longer uses.
  *
  * Content by kind ("null" means nothing is saved; questions are never null):
  *   questions { questions: [{ questionId, section, sectionTitle, sectionOrder, order, title, help, display, required, options, retired?, ... }] }
@@ -143,7 +145,8 @@ function createStore (client, options = {}) {
     uuid = () => crypto.randomUUID(),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     lockMs = LOCK_MS,
-    waitMs = WAIT_MS
+    waitMs = WAIT_MS,
+    asStored = false
   } = options
   const col = client.collection(COLLECTION)
   const iso = () => new Date(now()).toISOString()
@@ -151,7 +154,9 @@ function createStore (client, options = {}) {
 
   /* ---- arguments ---- */
 
-  function itemOf (assessment, kind) {
+  // The questions of an assessment are one item whichever of its audiences is named. `stored` takes the name as it is saved,
+  // to repair or look at questions that were kept separately before.
+  function itemOf (assessment, kind, { stored = asStored } = {}) {
     if (typeof kind !== 'string' || !has(kinds, kind)) throw new ContentError('invalid', `There is no content of this kind. Use one of: ${KINDS.join(', ')}.`, { errors: { kind: 'unknown' } })
     const adapter = kinds[kind]
     const given = assessment === undefined || assessment === null || assessment === '' || assessment === SHARED
@@ -159,7 +164,7 @@ function createStore (client, options = {}) {
       throw new ContentError('invalid', `There is no assessment with this name. Use one of: ${ADMIN_ASSESSMENT_IDS.join(', ')}.`, { errors: { assessment: 'unknown' } })
     }
     const shared = adapter.shared || given
-    const key = shared ? SHARED : assessment
+    const key = shared ? SHARED : kind === 'questions' && !stored ? questionSetOf(assessment) : assessment
     return { adapter, kind, assessment: key, shared, where: { assessment: key, kind }, id: `${key}:${kind}` }
   }
 
@@ -968,6 +973,16 @@ function createStore (client, options = {}) {
     })
   }
 
+  // A draft that can't be described can still be discarded.
+  async function summaryOfDraft (item, live, draft) {
+    try {
+      const used = live.content === null ? await item.adapter.fallback(client, item.assessment) : null
+      return item.adapter.diff(used ? used.content : live.content, contentOf(draft)).summary
+    } catch (e) {
+      return ''
+    }
+  }
+
   /**
    * Removes the draft with this `versionId` and `revision`, and keeps a copy of it in the history. Live content isn't
    * touched. Returns { discarded }.
@@ -979,8 +994,10 @@ function createStore (client, options = {}) {
       checkRevision(item, draft, { versionId, revision })
       const at = iso()
       const { saveId, ...kept } = draft
+      // what was in it, for the history: discarded drafts can't be told apart without
+      const summary = await summaryOfDraft(item, live, draft)
       const stored = await insertOnce(col, {
-        ...kept, _id: `d:${draft.versionId}:${draft.revision}`, record: 'history', ...newKeysOf(item, contentOf(draft), live.content), status: 'discarded', source: 'draft', discardedBy: editorOf(editor), recordedAt: at, updatedAt: at
+        ...kept, _id: `d:${draft.versionId}:${draft.revision}`, record: 'history', ...newKeysOf(item, contentOf(draft), live.content), status: 'discarded', source: 'draft', discardedBy: editorOf(editor), summary, recordedAt: at, updatedAt: at
       })
       await removeDraft(draft)
       return { discarded: summaryOf(stored, item.shared) }
@@ -1233,7 +1250,7 @@ function createStore (client, options = {}) {
       seen.push(r.versionId)
       const shared = r.assessment === SHARED
       try {
-        out.push(...await one(itemOf(r.assessment, r.kind), false))
+        out.push(...await one(itemOf(r.assessment, r.kind, { stored: true }), false))
       } catch (e) {
         if (!(e instanceof ContentError)) throw e
         out.push({ assessment: shared ? null : r.assessment, kind: r.kind, shared, version: r.version, outcome: e.code === 'busy' ? 'busy' : 'failed', message: e.message })

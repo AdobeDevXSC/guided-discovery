@@ -16,6 +16,12 @@ const copy = (v) => JSON.parse(JSON.stringify(v))
 // fails everything.
 const LATE = Symbol('late')
 const at = (doc, path) => path.split('.').reduce((o, k) => (o === undefined || o === null ? undefined : o[k]), doc)
+// "sections.discovery" sets a field inside a field, as the database does
+const setAt = (doc, path, value) => {
+  const keys = path.split('.')
+  const last = keys.pop()
+  keys.reduce((o, k) => (o[k] = o[k] || {}), doc)[last] = value
+}
 const long = (v) => {
   if (Number.isInteger(v) && Math.abs(v) > 0x7fffffff) return Long.fromNumber(v)
   if (Array.isArray(v)) return v.map(long)
@@ -35,6 +41,7 @@ function fakeDb (seed = {}, { noMatch = 'count' } = {}) {
     if (want && typeof want === 'object' && Object.keys(want).some((k) => k.startsWith('$'))) {
       return Object.entries(want).every(([op, x]) => {
         if (op === '$exists') return (value !== undefined) === x
+        if (op === '$ne') return !holds(value, x)
         if (op === '$gte') return typeof value === typeof x && value >= x
         if (op === '$gt') return typeof value === typeof x && value > x
         if (op === '$lte') return typeof value === typeof x && value <= x
@@ -118,7 +125,7 @@ function fakeDb (seed = {}, { noMatch = 'count' } = {}) {
     updateOne: (filter, update) => write('update', name, [filter, update], () => {
       const doc = docs(name).find((d) => matches(d, filter))
       if (!doc) return missing({ matchedCount: 0, modifiedCount: 0 })
-      Object.assign(doc, copy(update.$set || {}))
+      Object.entries(copy(update.$set || {})).forEach(([path, v]) => setAt(doc, path, v))
       Object.keys(update.$unset || {}).forEach((k) => { delete doc[k] })
       return { matchedCount: 1, modifiedCount: 1 }
     }),

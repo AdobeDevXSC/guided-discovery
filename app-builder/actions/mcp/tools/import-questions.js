@@ -1,5 +1,5 @@
 // Importing a spreadsheet of questions: an upload link, a preview, and saving exactly that preview to a draft.
-const { assessmentArgument, nameOf, pageArgument } = require('../content')
+const { assessmentArgument, bankName, pageArgument } = require('../content')
 const { Refusal, codeLine, draftArgument, edit, guarded, readDraftCode } = require('../drafts')
 const { changesText, diffOf, pageNotes, quote } = require('../describe')
 const { block, paragraphs, pick, plural, splitText } = require('../text')
@@ -52,7 +52,7 @@ function problemReply (assessment, { problems, warnings }) {
   const shown = problems.slice(0, MAX_PROBLEMS)
   const more = problems.length - shown.length
   return new Refusal(paragraphs(
-    `This file can't be imported into ${nameOf(assessment)} yet: ${plural(problems.length, 'problem')}. Nothing was saved, also not the rows without problems.`,
+    `This file can't be imported into the ${bankName(assessment)} yet: ${plural(problems.length, 'problem')}. Nothing was saved, also not the rows without problems.`,
     block('problems', paragraphs(
       bullets(shown) + (more > 0 ? `\n- and ${plural(more, 'more problem')}, shown after these are solved` : ''),
       warnings.length > 0 && `GOOD TO KNOW\n${bullets(warnings)}`
@@ -72,7 +72,7 @@ function previewText (assessment, { before, plan }) {
     count(diff.added.length, 'new'), count(diff.changed.length, 'changed'), count(diff.retired.length, 'retired'), count(diff.unretired.length, 'brought back'),
     count(diff.moved.length, 'moved'), count(unchanged.length, 'unchanged')
   ].filter(Boolean).join(', ')
-  const good = [...new Set([...warnings, ...notes, ...pageNotes(assessment, diff)])]
+  const good = [...new Set([...warnings, ...notes, ...pageNotes(assessment, diff, before, plan.content)])]
   return {
     same: diff.same,
     summary: `Questions in the file: ${summary}.${renamed ? ` ${plural(renamed, 'section')} renamed.` : ''}${missing.length ? ` ${plural(missing.length, 'question')} of the assessment ${missing.length > 1 ? 'aren\'t' : 'isn\'t'} in the file and will stay as ${missing.length > 1 ? 'they are' : 'it is'}.` : ''}`,
@@ -92,7 +92,7 @@ function previewReply (assessment, id, { summary, text, missing }, page) {
   const { text: shown, label, more, problem } = pick(splitText(text), page)
   if (problem) throw new Refusal(problem)
   return paragraphs(
-    `Preview of the file for ${nameOf(assessment)}. Nothing is saved yet.`,
+    `Preview of the file for the ${bankName(assessment)}. Nothing is saved yet.`,
     summary,
     label,
     block('preview', shown),
@@ -127,7 +127,7 @@ const uploadLink = {
     await store.sweep(client)
     const { id, link } = newLink(params, assessment, store.ownerOf(user))
     return paragraphs(
-      `Upload link for questions of ${nameOf(assessment)}:\n${link}`,
+      `Upload link for questions of the ${bankName(assessment)}:\n${link}`,
       'Give the person the whole link, unchanged, and these steps:\n1. Open the link in a browser.\n2. Choose the CSV or Excel (.xlsx) file and select Upload.\n3. Come back here and say that the file is uploaded.',
       'The link works for one file, for 15 minutes. It is only for this person: they shouldn\'t share it. Uploading changes nothing yet.',
       'If you can read the file and send web requests yourself, you can do it for them: POST the bytes of the file, unchanged, to the link with the header Content-Type: application/octet-stream.',
@@ -172,7 +172,7 @@ const preview = {
     if (same) {
       const { text: shown, more } = pick(splitText(text), 1)
       return paragraphs(
-        `This file changes nothing: the questions of ${nameOf(assessment)} already are like that${args.draft ? ' in the draft' : ''}. There is nothing to import.`,
+        `This file changes nothing: the questions of the ${bankName(assessment)} already are like that${args.draft ? ' in the draft' : ''}. There is nothing to import.`,
         summary,
         block('preview', shown),
         more && 'The rest is left out.',

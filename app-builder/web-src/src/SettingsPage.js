@@ -6,6 +6,7 @@ import {
 import { unzipSync } from 'fflate';
 import { fmt } from './Detail';
 import ContentHistory from './ContentHistory';
+import { TITLES } from './datasets';
 
 // Files in a skill zip that are read as resources; anything else (images, binaries) is skipped.
 const TEXT_FILE = /\.(md|markdown|txt|json|ya?ml|csv|tsv|html?|xml|css|js|ts|py|sql)$/i;
@@ -157,8 +158,8 @@ const STARTER_TEMPLATE = `<!doctype html>
 // Whose wrap-up skill and template are shown. '' is the shared documents the CJA assessments use; every
 // other assessment has its own and never falls back to the CJA ones (see actions/lib/settings.js).
 const WRAPUP_SCOPES = [
-  { value: '', label: 'CJA assessments (shared)' },
-  { value: 'aem-sites', label: 'AEM Sites assessment' },
+  { value: '', label: 'Both CJA assessments (shared)' },
+  { value: 'aem-sites', label: TITLES['aem-sites'] },
 ];
 const SHARED_FALLBACK = ['self-guided', 'facilitator-led'];
 

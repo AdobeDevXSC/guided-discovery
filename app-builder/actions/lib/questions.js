@@ -10,6 +10,7 @@
 // (publicSections) but stays in the bank, so saved answers keep their labels and scores, and answers
 // from pages that still show it are accepted.
 const crypto = require('crypto')
+const { questionSetOf } = require('./question-sets')
 
 const COLLECTION = 'assessment_questions'
 const INDEXES = [
@@ -45,7 +46,7 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '')
 // Sections per assessment, rebuilt from the bank at most every 30 seconds per warm container.
 const TTL_MS = 30 * 1000
 const cache = new Map()
-function forget (assessment) { cache.delete(assessment) }
+function forget (assessment) { cache.delete(assessment); cache.delete(questionSetOf(assessment)) }
 
 /** Map sectionId -> { data: { sectionId, eyebrow, questions:[{ id, ... }] } } in page order, from stored questions. */
 function sectionsFrom (docs) {
@@ -57,8 +58,11 @@ function sectionsFrom (docs) {
   return sections
 }
 
-/** The same for the live questions of an assessment, with a `hash` of each section. */
-async function sectionsOf (client, assessment) {
+/** The same for the live questions an assessment uses (see question-sets.js), with a `hash` of each section. */
+const sectionsOf = (client, key) => storedSectionsOf(client, questionSetOf(key))
+
+/** The same for the set stored under exactly this key, even when no assessment uses it any more. */
+async function storedSectionsOf (client, assessment) {
   const hit = cache.get(assessment)
   if (hit && Date.now() - hit.at < TTL_MS) return hit.sections
   const docs = await client.collection(COLLECTION).find({ assessment }).limit(1000).toArray()
@@ -163,9 +167,15 @@ function validateEdit (input, existing, now, user) {
   return { doc, errors }
 }
 
+/** A key as words, for an answer whose option is no longer in the bank: "data-is-siloed" is "Data is siloed". */
+const wordsOf = (key) => {
+  const words = String(key).replace(/-/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 // One stored value with its labels: option keys, "item:choice", "option=owner" and free text.
 function labelValue (q, value, questionsOfSection) {
-  const label = (list, id) => ((list || []).find((o) => o.id === id) || {}).label || id
+  const label = (list, id) => ((list || []).find((o) => o.id === id) || {}).label || wordsOf(id)
   if (!q) return { value }
   if (q.display === 'text') return { value, label: value }
   const owner = /^([a-z0-9][a-z0-9-]*)=(.*)$/.exec(value)
@@ -242,6 +252,6 @@ function valueText (v) {
 }
 
 module.exports = {
-  COLLECTION, INDEXES, ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY, sectionsFrom, sectionsOf, publicSections, validateEdit, forget, asQuestion,
+  COLLECTION, INDEXES, ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY, sectionsFrom, sectionsOf, storedSectionsOf, publicSections, validateEdit, forget, asQuestion,
   labelValue, notSelected, answerSheet, valueText
 }

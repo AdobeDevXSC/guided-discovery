@@ -30,7 +30,7 @@ async function main (params) {
   try {
     let html = await loadPage(host, download.file)
     let name = download.name
-    if (download.live && features.enabled(features.CONTENT_MCP)) {
+    if (features.enabled(features.CONTENT_MCP)) {
       html = (await withLiveQuestions(html, params, download.assessment, { skip: download.skip })).html
       if (download.views && pageParams(params).view === 'executive') {
         html = executiveByDefault(html)

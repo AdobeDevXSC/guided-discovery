@@ -9,6 +9,7 @@ const assessments = require('../assessments/schema')
 const { withCors } = require('../lib/cors')
 const { withDb, findOneOrNull, ensureIndexes } = require('../lib/db')
 const questions = require('../lib/questions')
+const { askedSectionsOf } = require('../lib/asked-questions')
 const { labelResult } = require('../lib/result')
 const settings = require('../lib/settings')
 const ai = require('../lib/ai')
@@ -292,7 +293,7 @@ async function save (client, col, responseId, params) {
   if (hasSection) {
     const content = await sectionContent(client, doc.assessment, sectionId)
     if (content.missing) return reply(400, { ok: false, errors: { section: 'unknown section' } })
-    const v = validateStructured(sectionId, params.data, content.data)
+    const v = validateStructured(sectionId, params.data, content.data, ((doc.sections || {})[sectionId] || {}).answers)
     Object.assign(errors, v.errors)
     entry = { answers: v.data.answers, rev, contentHash: content.hash }
   }
@@ -387,7 +388,7 @@ async function answer (client, col, responseId, params) {
       if (values.length) merged[qid] = values
       else delete merged[qid]
     })
-    const v = validateStructured(sectionId, { answers: merged }, content.data)
+    const v = validateStructured(sectionId, { answers: merged }, content.data, current)
     if (hasErrors(v.errors)) { Object.assign(errors, v.errors); continue }
     const rev = ((sections[sectionId] || {}).rev || 0) + 1
     const entry = { answers: v.data.answers, rev, savedAt: now, contentHash: content.hash }
@@ -453,7 +454,7 @@ async function wrapupSend (client, col, responseId, params) {
   const profile = response.submissionId
     ? await findOneOrNull(client.collection(assessments.COLLECTION), { submissionId: response.submissionId })
     : null
-  const sections = await questions.sectionsOf(client, response.assessment)
+  const sections = await askedSectionsOf(client, response)
   const request = guide.prepare({
     assessment: response.assessment,
     response,

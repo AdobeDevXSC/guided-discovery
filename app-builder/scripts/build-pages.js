@@ -24,6 +24,14 @@
 //                                 "facilitator-attendees" feature (environments.json): its API host outside App Builder
 //                                 is the first such org's, and served from another org's App Builder host it shows
 //                                 "This assessment isn't available in this environment." and calls no API.
+//                                 It gets the live questions code with parts of its own
+//                                 (web-src/live-questions-attendees.snippet.js), checked against the shared questions
+//                                 plus scripts/facilitator-feedback-questions.json and scripts/owner-role-options.json.
+//                                 It keeps its own wording until the bank's is edited.
+//   web-src/self-guided-shared.html  the same page for someone doing it alone (SELF_GUIDED below): the same questions,
+//                                 no attendee list, saves as "self-guided". Only for orgs with the "shared-questions"
+//                                 feature, where it takes the place of web-src/self-guided.html. Switching the feature
+//                                 on or off changes this file and the landing page, so run this script again.
 //
 // The guided discovery master also gets the live questions code (web-src/live-questions.snippet.js), which shows the
 // question bank's wording when the assessment-page action or the download adds it. Both pages carry the wording they
@@ -38,12 +46,16 @@ const fs = require('fs')
 const path = require('path')
 const vm = require('vm')
 const envs = require('../environments')
+const { ATTENDEES_PAGE_ONLY } = require('../actions/lib/code-controlled-questions')
 const { SLOT, liveData, scriptJson } = require('../actions/lib/live-questions')
 
 const ROOT = path.join(__dirname, '..')
 const MASTER = path.join(ROOT, 'pages-master', 'guided-discovery.html')
 const SNIPPET = path.join(ROOT, 'web-src', 'wrapup-guide.snippet.js')
 const LIVE_SNIPPET = path.join(ROOT, 'web-src', 'live-questions.snippet.js')
+const LIVE_ATTENDEES_SNIPPET = path.join(ROOT, 'web-src', 'live-questions-attendees.snippet.js')
+const FEEDBACK_SEED = path.join(ROOT, 'scripts', 'facilitator-feedback-questions.json')
+const ROLE_SEED = path.join(ROOT, 'scripts', 'owner-role-options.json')
 const LIVE_AEM_SNIPPET = path.join(ROOT, 'web-src', 'live-questions-aem.snippet.js')
 const AEM_SEED = path.join(ROOT, 'scripts', 'aem-sites-questions.json')
 const LIVE_SEED = path.join(ROOT, 'test', 'fixtures', 'self-guided-questions.json')
@@ -82,6 +94,7 @@ const WRAP_END = '/* <<< app-builder wrap-up */'
 
 // a master saved on Windows
 const unixLines = (text) => text.replace(/\r\n/g, '\n')
+const readText = (file) => unixLines(fs.readFileSync(file, 'utf8'))
 
 function applyWrapUp (html, snippet) {
   const block = `${WRAP_START}\n${snippet.trim()}\n${WRAP_END}`
@@ -99,7 +112,7 @@ const BASELINE_SLOT = '/*live-questions-baseline*/null/*end-live-questions-basel
 
 // Goes just before the wrap-up code, or replaces the block a master already carries. `seed`: the questions the page
 // was written with, or null for a page that isn't converted.
-function applyLiveQuestions (html, seed, snippet = fs.readFileSync(LIVE_SNIPPET, 'utf8')) {
+function applyLiveQuestions (html, seed, snippet = readText(LIVE_SNIPPET)) {
   let baseline = 'null'
   if (seed) {
     html = unixLines(html)
@@ -156,7 +169,7 @@ const plainText = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/
 // Wording may differ: the bank's is shown then. Returns those differences: Map 'section.question[.option]' (or
 // '... help') -> the page's wording, '' where it isn't known. Section titles aren't compared: the page has some of its
 // own ("Connected Data" for Data Foundations) and keeps them until the bank's title is edited.
-function checkPageQuestions (html, seed, snippet) {
+function checkPageQuestions (html, seed, snippet, keepsOwn = false) {
   const lists = pageLists(html)
   const missing = []
   const pageOnly = []
@@ -200,7 +213,7 @@ function checkPageQuestions (html, seed, snippet) {
   const ids = [...snippet.matchAll(/(?:inSection|sectionWith)\('([\w-]+)'|\$\$\('#([\w-]+)/g)].map((m) => m[1] || m[2])
   for (const id of new Set(ids)) if (!html.includes(`id="${id}"`) && !/-$/.test(id)) missing.push(`element #${id}`)
   const titles = snippet.match(/for\(const \[title,k\] of (\[\[.*?\]\])\)/)
-  for (const [title] of vm.runInNewContext(titles[1])) if (!html.includes(`Mode("${title}"`) && !html.includes(`Mode('${title}'`)) missing.push(`guided title "${title}"`)
+  for (const [title] of vm.runInNewContext(titles[1])) if (!html.includes(`Mode("${title}"`) && !html.includes(`Mode('${title}'`) && !html.includes(`:"${title}",`)) missing.push(`guided title "${title}"`)
   const constant = (name) => vm.runInNewContext(`(${snippet.match(new RegExp(`const ${name}=(\\{.*\\});`))[1]})`)
   const inHtml = (label) => label.replace(/&(?!amp;)/g, '&amp;')
   for (const title of ['What we heard', ...Object.values(constant('SUMMARY_BLOCKS'))]) if (!html.includes(`<div class="sum-block-title">${inHtml(title)}</div>`)) missing.push(`summary block "${title}"`)
@@ -209,7 +222,7 @@ function checkPageQuestions (html, seed, snippet) {
 
   stopOnProblems({ pageOnly, missing, tooMany, seedFile: LIVE_SEED })
   if (differs.size) {
-    console.warn(`Note: the page's wording differs from the question bank for ${[...differs.keys()].join(', ')}. With live questions the page shows the bank's wording; to change it, edit the question bank.`)
+    console.warn(`Note: the page's wording differs from the question bank for ${[...differs.keys()].join(', ')}. ${keepsOwn ? "The page with attendees keeps its own until the question bank is edited." : "With live questions the page shows the bank's wording; to change it, edit the question bank."}`)
   }
   return differs
 }
@@ -248,27 +261,108 @@ function withPageText (sections, differs) {
 }
 
 /* ---- the AEM Sites page: its questions are in its own SECTIONS, by number ---- */
+const LIVE_ATTENDEES_START = LIVE_START.replace('live-questions.snippet.js', 'live-questions-attendees.snippet.js')
 const LIVE_AEM_START = LIVE_START.replace('live-questions.snippet.js', 'live-questions-aem.snippet.js')
 const SHARED_SLOT = '/*live-questions-shared*/'
 
 // The AEM code starts with the same helpers and draft preview as the other pages', taken from their code.
 function aemLiveSnippet () {
-  const other = fs.readFileSync(LIVE_SNIPPET, 'utf8')
+  const other = readText(LIVE_SNIPPET)
   const from = other.indexOf('const esc=')
   const to = other.indexOf('function applyLiveQuestions(')
   if (from < 0 || to < from) throw new Error('live questions: the shared part of web-src/live-questions.snippet.js was not found')
-  return replaceOnce(fs.readFileSync(LIVE_AEM_SNIPPET, 'utf8'), SHARED_SLOT, other.slice(from, to).trim())
+  return replaceOnce(readText(LIVE_AEM_SNIPPET), SHARED_SLOT, other.slice(from, to).trim())
+}
+
+/* ---- the facilitator page with attendees: the shared code with parts of its own ---- */
+// web-src/live-questions-attendees.snippet.js: "//@@ before: <text>" puts the part after it before that text of the
+// shared code, "//@@ instead: <text>" replaces the text.
+function attendeesLiveSnippet () {
+  const parts = readText(LIVE_ATTENDEES_SNIPPET).split(/^\/\/@@ (before|instead): (.*)$/m)
+  let code = readText(LIVE_SNIPPET)
+  for (let i = 1; i < parts.length; i += 3) {
+    const [how, anchor, body] = parts.slice(i, i + 3)
+    const part = body.slice(1).trimEnd()
+    code = replaceOnce(code, anchor, how === 'before' ? `${part}\n${anchor}` : part)
+  }
+  return code
+}
+
+/** What the page asks: the shared seed, its own questions (FEEDBACK_SEED) and its own role options (ROLE_SEED). */
+function attendeesSeed () {
+  const seed = {}
+  for (const [id, value] of Object.entries(liveSeed())) {
+    const data = value.data || value
+    seed[id] = { data: { ...data, questions: data.questions.map((q) => ({ ...q, options: [...(q.options || [])] })) } }
+  }
+  for (const q of JSON.parse(fs.readFileSync(FEEDBACK_SEED, 'utf8')).questions) seed[q.section].data.questions.push(seedQuestion(q))
+  const roles = JSON.parse(fs.readFileSync(ROLE_SEED, 'utf8'))
+  seed.roles.data.questions.find((q) => q.id === roles.questionId).options.push(...roles.options.map((o) => ({ id: o.id, label: o.label })))
+  return seed
+}
+
+// where the page keeps its own questions, and the answers it adds for some industries, business types and stages
+const FEEDBACK_LISTS = ['START_PROMPTS', 'METRICS_BY_SEGMENT', 'METRICS_PROMPT', 'ECOSYSTEM_TOOLS', 'ECOSYSTEM_PROMPTS', 'BUDGET_PROMPTS', 'CJA_ESTATE_PROMPT', 'CJA_SOURCE_PROMPT', 'REGULATION_PROMPT', 'SEGMENT_PROMPT', 'SEGMENT_COPY']
+const VARIANT_LISTS = ['INDUSTRY_FAMILIES', 'BUSINESS_TYPE_RULES', 'CJA_ADDS']
+const FAMILY_QUESTIONS = { success: 'success', pain: 'pain', stakeholders: 'stakeholders', urgency: 'urgency', idStitch: 'id-stitch-method', tpActivation: 'tp-activation', budgetSource: 'budget-source', budgetTiming: 'budget-timing', strategyChange: 'strategy-change', metrics: 'metrics-suggested', tpTools: 'tp-tools' }
+
+// The shared questions are checked like the other pages' (checkPageQuestions). Then this page's own ones: each has to be
+// on the page, and each answer the page offers has to be in the bank, or in ATTENDEES_PAGE_ONLY: those have never been
+// saved, and editors are told so. Where the wording differs the page keeps its own until the bank's is edited.
+function checkAttendeesQuestions (html, seed, snippet) {
+  const shared = Object.fromEntries(Object.entries(liveSeed()).map(([id, value]) => [id, value.data || value]))
+  checkPageQuestions(html, shared, snippet, true)
+  const missing = []
+  const pageOnly = []
+  const code = [...FEEDBACK_LISTS, ...VARIANT_LISTS].map((name) => {
+    const found = html.match(new RegExp(`^(?:const|var) ${name} = (?:\\[|\\{)[\\s\\S]*?[\\]}];\n(?! )`, 'm'))
+    if (!found) throw new Error(`live questions: the page has no list ${name}`)
+    return [found.index, found[0]]
+  }).sort((a, b) => a[0] - b[0]).map((x) => x[1])
+  const from = html.indexOf('/* Personalization-1 completion')
+  const to = html.indexOf('const btOriginalCombine=')
+  if (from < 0 || to < from) throw new Error('live questions: the page has no part "Personalization-1 completion"')
+  const page = vm.runInNewContext(`const EDU=[],NONPROFIT=[],GOV_ORDER_REGULATED=[],DISC={answers:{}},currentSegment=()=>null,insertBeforeTail=(a,b)=>[...a,...b];
+${code.join('\n')}
+${html.slice(from, to)}
+({${[...FEEDBACK_LISTS, ...VARIANT_LISTS].join(',')}})`, {})
+  const questions = new Map(Object.values(seed).flatMap(({ data }) => data.questions.map((q) => [q.id, { ...q, at: `${data.sectionId}.${q.id}` }])))
+  const own = new Set(Object.values(seed).flatMap(({ data }) => data.questions).filter((q) => !shared[[...questions.get(q.id).at.split('.')][0]].questions.some((x) => x.id === q.id)).map((q) => q.id))
+  const prompts = [...page.START_PROMPTS, page.METRICS_PROMPT, ...page.ECOSYSTEM_PROMPTS, ...page.BUDGET_PROMPTS, page.CJA_ESTATE_PROMPT, page.CJA_SOURCE_PROMPT]
+  const fields = [...prompts, page.REGULATION_PROMPT].filter((p) => p.text).map((p) => ({ id: p.text.id, q: p === page.REGULATION_PROMPT ? p.q : p.text.label }))
+  if (html.includes('id="gate-team"')) fields.push({ id: 'participant-team', q: 'participant-team' })
+  const offered = new Map() // question -> every answer the page can offer
+  const offer = (id, values) => offered.set(id, [...(offered.get(id) || []), ...values.map((v) => (typeof v === 'string' ? v : v.v))])
+  for (const p of prompts) offer(p.id, [...(p.options || [])])
+  offer('metrics-suggested', Object.values(page.METRICS_BY_SEGMENT).flat())
+  offer('tp-tools', page.ECOSYSTEM_TOOLS)
+  for (const family of Object.values(page.INDUSTRY_FAMILIES)) for (const [field, id] of Object.entries(FAMILY_QUESTIONS)) offer(id, [family[field] || []].flat())
+  for (const rules of Object.values(page.BUSINESS_TYPE_RULES)) for (const [id, values] of Object.entries(rules.options || {})) offer(id, values)
+  for (const [id, stages] of Object.entries(page.CJA_ADDS)) offer(id, Object.values(stages).flat())
+  for (const id of own) if (!prompts.some((p) => p.id === id) && !fields.some((p) => p.id === id)) missing.push(questions.get(id).at)
+  for (const p of [...prompts, ...fields]) if (!questions.has(p.id)) pageOnly.push(`question ${p.id} ("${plainText(p.q)}")`)
+  const is = (o, v) => norm(v) === norm(o.label) || norm(v) === norm(o.id)
+  for (const [id, values] of offered) {
+    const q = questions.get(id)
+    if (!q) continue
+    if (own.has(id)) for (const o of q.options) if (!values.some((v) => is(o, v))) missing.push(`${q.at}.${o.id} ("${o.label}")`)
+    for (const v of new Set(values)) if (!q.options.some((o) => is(o, v)) && !(ATTENDEES_PAGE_ONLY[q.at] || []).includes(v)) pageOnly.push(`option "${v}" of ${q.at}`)
+  }
+  const roles = questions.get('owners')
+  for (const o of roles.options) if (!html.includes(o.id)) missing.push(`${roles.at}.${o.id}`)
+  stopOnProblems({ pageOnly, missing, tooMany: prompts.filter((p) => !p.single && questions.has(p.id) && questions.get(p.id).display === 'chips-single').map((p) => questions.get(p.id).at), seedFile: FEEDBACK_SEED })
 }
 
 const DISPLAYS = { single: 'chips-single', multiple: 'chips-multi', text: 'text' }
+const seedQuestion = (q) => ({
+  id: q.questionId, title: q.title, help: q.help || '', display: DISPLAYS[q.type], required: q.required === true, options: (q.options || []).map((o) => ({ id: o.key, label: o.label }))
+})
 /** scripts/aem-sites-questions.json in the shape of the other seed: section -> { data }. */
 function aemSeed () {
   const seed = {}
   for (const q of JSON.parse(fs.readFileSync(AEM_SEED, 'utf8')).questions) {
     const section = seed[q.section] || (seed[q.section] = { data: { sectionId: q.section, eyebrow: q.sectionTitle, questions: [] } })
-    section.data.questions.push({
-      id: q.questionId, title: q.title, help: q.help || '', display: DISPLAYS[q.type], required: q.required === true, options: (q.options || []).map((o) => ({ id: o.key, label: o.label }))
-    })
+    section.data.questions.push(seedQuestion(q))
   }
   return seed
 }
@@ -439,12 +533,14 @@ function featureHosts (feature, config = envs.CONFIG) {
   return envs.environments(config).filter((e) => envs.hasFeature(e.org, feature, config)).map((e) => new URL(e.host).hostname)
 }
 
+// On App Builder only the hosts listed run the page, and outside it (landing.adobe.com, ...) it always runs. When no org
+// has the feature it runs on localhost only.
 function availabilityGuard (hosts) {
   return `${GUARD_START}
 <script>
 (function(){
   var h=location.hostname,ok=${JSON.stringify(hosts)};
-  if(!/\\.adobeio-static\\.net$/.test(h)||ok.indexOf(h)!==-1)return;
+  ${hosts.length ? "if(!/\\.adobeio-static\\.net$/.test(h)||ok.indexOf(h)!==-1)return;" : "if(h==='localhost'||h==='127.0.0.1')return; // no org has this page"}
   window.__gdUnavailable=true;
   function show(){document.body.innerHTML='<main role="alert" style="max-width:640px;margin:15vh auto;padding:0 24px;font:18px/1.5 system-ui,sans-serif;text-align:center"><h1 style="font-size:28px">${UNAVAILABLE}</h1><p>Ask your Adobe contact for the right link.</p></main>';}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show);else show();
@@ -453,7 +549,8 @@ function availabilityGuard (hosts) {
 ${GUARD_END}`
 }
 
-function facilitatorAttendees (master, snippet, config = envs.CONFIG) {
+function facilitatorAttendees (master, snippet, config = envs.CONFIG, seed = attendeesSeed()) {
+  master = unixLines(master)
   const where = `pages-master/${ATTENDEES_FILE}`
   const found = master.match(BASE_ANCHOR) || []
   if (found.length !== 1 || found[0].startsWith("const BASE='")) throw new Error(`${where} must contain exactly once: the API base line (API_HOST_OUTSIDE_APP_BUILDER)`)
@@ -472,7 +569,84 @@ function facilitatorAttendees (master, snippet, config = envs.CONFIG) {
   } else {
     html = replaceOnce(html, '\n</head>\n', `\n${guard}\n</head>\n`)
   }
-  return { file: ATTENDEES_FILE, html: applyWrapUp(html, snippet) }
+  const live = attendeesLiveSnippet()
+  checkAttendeesQuestions(html, seed, live)
+  html = insertLiveBlock(applyWrapUp(html, snippet), LIVE_ATTENDEES_START, live, scriptJson({ sections: seedSections(seed) }))
+  return { file: ATTENDEES_FILE, html }
+}
+
+// One set of questions per assessment, asked by one question page, for two audiences: with a facilitator, or alone. The
+// page is written for a facilitator, and an audience here is what differs: `cuts` are parts it doesn't have (from the
+// first text up to the second), `edits` its settings and wording, `gone` what must not be left. Questions, options and
+// the rules about them are never edited here, so the audiences can't drift apart. Every cut and edit must match once.
+const SHARED_FEATURE = 'shared-questions'
+const SHARED_SELF_FILE = 'self-guided-shared.html'
+const SELF_GUIDED = {
+  file: SHARED_SELF_FILE,
+  cuts: [
+    ['\n/* ===== Attendees: "Anyone joining you today?" (overview page) ===== */', '\n</style>'],
+    ['    <button class="glossary-btn" id="ja-pill"', '    <button class="glossary-btn" onclick="openGlossary()">'],
+    ['        <div id="ja-addbar">', '        <div id="ov-progress-list"'],
+    ['// the people joining the lead (attendee list on the overview)', '// the seven sections the API knows'],
+    [" if(typeof saved.attendeesSent==='string')", ' if(!saved.responseId)return;'],
+    [' if(!window.__gdAttendeesRestored)api(', " $('ab-save').disabled=false;$('ab-check').disabled=false;\n status('Session restored."],
+    [' await saveAttendees(keepalive)', ' const notes=[...problems,...failed];'],
+    ['// attendees: the whole list, when it changed', '// background saves (edits within a section)'],
+    [' await window.__gdSaveAttendees();\n', " const res=await api('/guided-discovery','POST',{op:'complete'"],
+    [' saveAttendees=()=>Promise.resolve();\n', " const banner=el('div','','Draft:"],
+    ['  if(Array.isArray(s.attendees)){', '}\nfunction rerenderAll(){'],
+    ['\n\n<script>\n/* Attendees: "Anyone joining you today?" on the overview page */', '\n</body>']
+  ],
+  edits: [
+    // settings
+    [/\/\* FACILITATOR-LED PAGE [\s\S]*?\*\//, `/* SELF-GUIDED PAGE (web-src/${SHARED_SELF_FILE}), built by scripts/build-pages.js from the facilitator page with\n   attendees; edit pages-master/${ATTENDEES_FILE} and rebuild instead of editing this one. It asks the same\n   questions and saves as assessment "self-guided". */`],
+    ["const VIEW_PROFILE = new URLSearchParams(location.search).get('view') === 'executive' ? 'executive' : 'practitioner';", 'const VIEW_PROFILE = "selfguided";'],
+    ["const EXPERT_MODE = new URLSearchParams(location.search).get('mode') === 'expert';", 'const EXPERT_MODE = false; // facilitator page only'],
+    ["{op:create, assessment:'facilitator-led'}", "{op:create, assessment:'self-guided'}"],
+    ["{op:start, assessment:'facilitator-led', view, leadRef}", "{op:start, assessment:'self-guided', leadRef}"],
+    ["is stored as the facilitator-led assessment,\n// with this page's view (executive or practitioner, from the link) on the response", 'is stored as the self-guided assessment'],
+    ["const ASSESSMENT='facilitator-led';", "const ASSESSMENT='self-guided';"],
+    [`const SOURCE='app-builder:/${ATTENDEES_FILE}';`, `const SOURCE='app-builder:/${SHARED_SELF_FILE}';`],
+    ["{op:'start',assessment:ASSESSMENT,view:VIEW_PROFILE,", "{op:'start',assessment:ASSESSMENT,"],
+    [",completed:false,attendeesSent:'[]'};", ',completed:false};'],
+    [", attendeesSent: typeof st.attendeesSent==='string' ? st.attendeesSent : '[]' },\n    attendees: Array.isArray(window.ATTENDEES) ? window.ATTENDEES.slice(0, 11) : []\n", ' }\n'],
+    // wording for someone doing it alone
+    [' · Facilitator session</title>', '</title>'],
+    ['>This session walks through how <', '>This assessment walks through how <'],
+    ['id="ov-progress-heading" style="width: 100%; text-align: center;">Your progress in this session<', 'id="ov-progress-heading" style="width: 100%; text-align: center;">Your progress<'],
+    ["heading.textContent = 'Your progress in this session';", "heading.textContent = 'Your progress';"],
+    ['the responses provided during this session and', 'the responses provided in this assessment and'],
+    ['Check items off as they\'re scoped or completed. This view is designed to be screen-shared and edited live in the workshop.', 'Check items off as they\'re scoped or completed.'],
+    ['You are not involved, so find out who is. Your facilitator will follow this up.', 'You are not involved, so find out who is and add them here.'],
+    ['Ask the facilitator what it showed before the proposal runs.', 'Find out what it showed before the proposal runs.']
+  ],
+  gone: /\bja-|ATTENDEES\b|attendeesSent|saveAttendees|__gd\w*Attendees|attendees:|ASSESSMENT='facilitator-led'|view:VIEW_PROFILE|[Yy]our facilitator|Ask the facilitator/
+}
+
+function forAudience (html, { cuts, edits, gone }) {
+  for (const [from, to] of cuts) {
+    const a = html.indexOf(from)
+    const b = html.indexOf(to, a + 1)
+    if (a < 0 || html.indexOf(from, a + 1) >= 0) throw new Error(`expected exactly one match: ${from.trim().slice(0, 80)}`)
+    if (b < 0) throw new Error(`nothing marks the end of: ${from.trim().slice(0, 80)}`)
+    html = html.slice(0, a) + html.slice(b)
+  }
+  for (const [from, to] of edits) html = replaceOnce(html, from instanceof RegExp ? (html.match(from) || [String(from)])[0] : from, to)
+  const left = html.match(gone)
+  if (left) throw new Error(`left over from the facilitator page: ${html.slice(Math.max(0, left.index - 40), left.index + 60)}`)
+  return html
+}
+
+// The self-guided page that asks everything the facilitator page with attendees asks, made from that page as built. Only
+// orgs with the shared-questions feature serve it (lib/assessment-pages.js); it has its own guard, and its API host
+// outside App Builder is never that of an org without the feature while another org has the attendees page.
+function sharedSelfGuided (attendees, config = envs.CONFIG) {
+  const hosts = featureHosts(SHARED_FEATURE, config)
+  const org = envs.featureOrgs(SHARED_FEATURE, config)[0] || envs.featureOrgs(ATTENDEES_FEATURE, config)[0] || config.primary
+  let html = forAudience(attendees, SELF_GUIDED)
+  html = replaceOnce(html, baseAnchor(html), baseLine(config, org))
+  html = html.slice(0, html.indexOf(GUARD_START)) + availabilityGuard(hosts) + html.slice(html.indexOf(GUARD_END) + GUARD_END.length)
+  return { file: SHARED_SELF_FILE, html }
 }
 
 // The public landing page (web-src/index.html): one group of Stage and Production panels per org, between these
@@ -490,6 +664,8 @@ function environmentPanel (env, pad, config = envs.CONFIG) {
   // orgs with the attendees feature get the facilitator page with attendees instead of today's
   const withAttendees = envs.hasFeature(env.org, ATTENDEES_FEATURE, config)
   const fac = withAttendees ? 'facilitator-attendees' : 'facilitator'
+  // orgs that share the questions get the self-guided page that asks them all
+  const self = envs.hasFeature(env.org, SHARED_FEATURE, config) ? SHARED_SELF_FILE : 'self-guided.html'
   const api = host + API_PATH
   const id = `${env.primary ? '' : `${env.org}-`}${env.target}-heading`
   const shell = `https://experience.adobe.com/?devMode=true&amp;orgId=${env.shellOrg}#/@${env.shellOrg}/custom-apps/?localDevUrl=${encodeURIComponent(`${host}/admin.html`)}`
@@ -502,7 +678,7 @@ function environmentPanel (env, pad, config = envs.CONFIG) {
     <h3 class="product-heading">AA-to-CJA</h3>
     <h4 class="assessment-label">Assessments</h4>
     <ul class="link-list">
-      <li class="assessment-row"><a class="resource-link" href="${host}/self-guided.html" ${EXT}>
+      <li class="assessment-row"><a class="resource-link" href="${host}/${self}" ${EXT}>
         <span class="resource-copy"><span class="resource-title">Self-guided assessment</span><span class="resource-description">Complete an assessment independently</span></span>
         <span class="resource-arrow" aria-hidden="true">›</span>
       </a><a class="download-link" href="${api}/assessment-download?form=self-guided" ${EXT} aria-label="Download the ${name} self-guided assessment HTML" title="Download HTML for hosting">
@@ -642,11 +818,11 @@ function write (file, html) {
 function main () {
   const masterPath = path.resolve(process.argv[2] || MASTER)
   const master = fs.readFileSync(masterPath, 'utf8')
-  const snippet = fs.readFileSync(SNIPPET, 'utf8')
+  const snippet = readText(SNIPPET)
   const pages = build(master, snippet)
   const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
   const attendees = facilitatorAttendees(unixLines(fs.readFileSync(ATTENDEES_MASTER, 'utf8')), snippet)
-  for (const { file, html } of [...pages, aem, attendees]) write(path.join(ROOT, 'web-src', file), html)
+  for (const { file, html } of [...pages, aem, attendees, sharedSelfGuided(attendees.html)]) write(path.join(ROOT, 'web-src', file), html)
   // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
   if (masterPath === MASTER) write(MASTER, pages[0].html)
   write(AEM_MASTER, aem.html)
@@ -656,6 +832,6 @@ function main () {
 
 if (require.main === module) main()
 module.exports = {
-  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, liveSeed, aemSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, landing, baseLine,
+  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, checkAttendeesQuestions, attendeesLiveSnippet, liveSeed, aemSeed, attendeesSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, sharedSelfGuided, landing, baseLine,
   MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
 }

@@ -1,4 +1,4 @@
-const { ADMIN_ASSESSMENT_IDS, nameOf, showQuestions } = require('../content')
+const { bankName, questionSets, showQuestions } = require('../content')
 const { TEMPLATE, linkTo } = require('../downloads')
 const { paragraphs, plural } = require('../text')
 
@@ -10,11 +10,11 @@ module.exports = {
   annotations: { readOnlyHint: true },
   async handler ({ client, params }) {
     const lines = []
-    for (const id of ADMIN_ASSESSMENT_IDS) {
+    for (const id of questionSets()) {
       const docs = await showQuestions(client, id)
       const retired = docs.filter((q) => q.retired === true).length
       const counts = `${plural(docs.length - retired, 'question')}${retired ? ` in use, plus ${retired} retired` : ''}`
-      lines.push(docs.length ? `- [${nameOf(id)}, ${counts}](${linkTo(id, params)})` : `- ${nameOf(id)}: no questions yet`)
+      lines.push(docs.length ? `- [${bankName(id)}, ${counts}](${linkTo(id, params)})` : `- ${bankName(id)}: no questions yet`)
     }
     return paragraphs(
       'Question spreadsheets (CSV, open in Excel). Give the person the full links exactly as they are:',

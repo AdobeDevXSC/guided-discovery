@@ -2,7 +2,7 @@ jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db
 const vm = require('vm')
 const { withDb } = require('../actions/lib/db')
 const { fakeClient } = require('./fixtures/fake-settings-db')
-const { environments, hasFeature } = require('../environments')
+const { CONFIG, environments, hasFeature } = require('../environments')
 const questions = require('../actions/lib/questions')
 const fs = require('fs')
 const path = require('path')
@@ -107,10 +107,13 @@ describe('pages as the deploy builds them', () => {
     .replace(/const API_HOST_OUTSIDE_APP_BUILDER=/, 'const API_HOST_OUTSIDE_APP_BUILDER = ')
   const built = (file) => reformat(fs.readFileSync(path.join(__dirname, '..', 'web-src', file), 'utf8'))
 
-  test('they get the questions, the version note, the API host and the view', async () => {
-    global.fetch = jest.fn(async () => ({ ok: true, text: async () => built('facilitator.html') }))
+  test.each([['facilitator.html', ['content-mcp']], ['facilitator-attendees.html', ['content-mcp', 'facilitator-attendees']]])('they get the questions, the version note, the API host and the view: %s', async (file, features) => {
+    const config = jest.replaceProperty(CONFIG.orgs.marketing, 'features', features)
+    global.fetch = jest.fn(async () => ({ ok: true, text: async () => built(file) }))
     rows = [row('focus', 1, { assessment: 'facilitator-led' })]
     const res = await download({ form: 'facilitator', view: 'executive' })
+    config.restore()
+    expect(global.fetch.mock.calls[0][0]).toMatch(new RegExp(`/${file}$`))
     expect(error).not.toHaveBeenCalled()
     expect(res.body).toMatch(/^<!DOCTYPE html>\n<!-- assessment content: facilitator-led, version [0-9a-f]{16}/)
     expect(res.body).toMatch(/const LIVE=\{"v":1/)
@@ -119,27 +122,49 @@ describe('pages as the deploy builds them', () => {
 
   test('the deploy stops when a page lost a place the actions need', () => {
     const { problems } = require('../scripts/check-built-pages')
-    const { PAGES } = require('../actions/lib/assessment-pages')
-    const files = Object.fromEntries(Object.values(PAGES).map((p) => [p.file, built(p.file)]))
+    const { builtPages } = require('../actions/lib/assessment-pages')
+    const files = Object.fromEntries(builtPages().map((p) => [p.file, built(p.file)]))
     const exists = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
     const read = jest.spyOn(fs, 'readFileSync').mockImplementation((file) => files[path.basename(file)])
     const fine = problems('dist')
-    files['self-guided.html'] = files['self-guided.html'].replace(/\/\*(end-)?live-questions-data\*\//g, '')
+    const good = files['self-guided.html']
+    files['self-guided.html'] = good.replace(/\/\*(end-)?live-questions-data\*\//g, '')
     const broken = problems('dist')
+    files['self-guided.html'] = good + `<!--${'x'.repeat(600000)}-->`
+    const full = problems('dist')
+    // the largest page still needs 100 KB for questions people add
+    const { MAX_BYTES } = require('../actions/lib/live-questions')
+    const bytes = (html) => Buffer.byteLength(JSON.stringify(html))
+    files['self-guided.html'] = good + 'x'.repeat(MAX_BYTES - bytes(good) - 90 * 1000)
+    const tight = problems('dist')
+    files['self-guided.html'] = good + 'x'.repeat(MAX_BYTES - bytes(good) - 110 * 1000)
+    const roomy = problems('dist')
     exists.mockRestore()
     read.mockRestore()
+    expect(tight).toEqual(full)
+    expect(roomy).toEqual([])
     expect(fine).toEqual([])
     expect(broken).toEqual(['self-guided.html: the page has no place for live questions'])
+    expect(full).toEqual(['self-guided.html: the page with its questions is larger than a web action can return'])
+  })
+
+  test('the pages with every question are deployed as we built them, so that added questions fit', () => {
+    const exists = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
+    const copy = jest.spyOn(fs, 'copyFileSync').mockImplementation(() => {})
+    require('../scripts/check-built-pages').keepAsIs('dist')
+    const copied = copy.mock.calls
+    exists.mockRestore()
+    copy.mockRestore()
+    expect(copied).toEqual(['self-guided-shared.html', 'facilitator-attendees.html'].map((file) => [path.join(__dirname, '..', 'web-src', file), path.join('dist', file)]))
   })
 })
 
-test('refusals and redirects', async () => {
+test('refusals, and only known values of the pages\' own parameters', async () => {
   expect((await page({ assessment: 'nope' })).statusCode).toBe(400)
   expect((await page({ assessment: '__proto__' })).statusCode).toBe(400)
   expect((await page({})).statusCode).toBe(400)
-  const moved = await page({ assessment: 'facilitator-attendees', view: 'executive', version: '"><b>', mode: ['expert'], wrapupTest: 'x', clientSecret: 'hidden' })
-  expect(moved.statusCode).toBe(302)
-  expect(moved.headers.Location).toBe(`https://${LIVE_NS}.adobeio-static.net/facilitator-attendees.html?view=executive`)
+  const { pageParams } = require('../actions/lib/assessment-pages')
+  expect(pageParams({ view: 'executive', version: '"><b>', mode: ['expert'], wrapupTest: 'x', clientSecret: 'hidden' })).toEqual({ view: 'executive' })
   process.env.__OW_NAMESPACE = OTHER_NS
   expect((await page({ assessment: 'self-guided' })).statusCode).toBe(404)
   expect(withDb).not.toHaveBeenCalled()
@@ -156,7 +181,9 @@ test('a download is a snapshot with its content version, and unchanged for an or
   expect(other.body).toBe(HTML.replace('https://x.example', `https://${OTHER_NS}.adobeio-static.net`))
 })
 
+// in an org that doesn't have the page with attendees; elsewhere that one takes its place
 describe('the facilitator page', () => {
+  let config
   const feedback = require('../scripts/facilitator-feedback-questions.json').questions
   const ownerRoles = require('../scripts/owner-role-options.json').options
   const VIEW_LINE = "const VIEW_PROFILE = new URLSearchParams(location.search).get('view') === 'executive' ? 'executive' : 'practitioner';"
@@ -167,9 +194,11 @@ describe('the facilitator page', () => {
   const versionOf = async (params = {}) => injected((await page({ assessment: 'facilitator', ...params })).body)
 
   beforeEach(() => {
+    config = jest.replaceProperty(CONFIG.orgs.marketing, 'features', ['content-mcp'])
     global.fetch = jest.fn(async () => ({ ok: true, text: async () => `${HTML}<script>${VIEW_LINE}</script>` }))
     rows = bank([analyst])
   })
+  afterEach(() => config.restore())
 
   test('leaves out what belongs to the attendees page, and shows what people added', async () => {
     const plain = await versionOf()
@@ -253,6 +282,104 @@ describe('the AEM Sites page', () => {
   })
 })
 
+describe('the facilitator page with attendees', () => {
+  const VIEW_LINE = "const VIEW_PROFILE = new URLSearchParams(location.search).get('view') === 'executive' ? 'executive' : 'practitioner';"
+  const role = require('../scripts/owner-role-options.json')
+  const ROLE = role.options[0]
+  beforeEach(() => {
+    global.fetch = jest.fn(async () => ({ ok: true, text: async () => `${HTML}<script>${VIEW_LINE}</script>` }))
+    const led = (...args) => row(args[0], args[1], { assessment: 'facilitator-led', ...args[2] })
+    rows = [
+      led('focus', 1, { title: 'Reworded </script>' }), led('business-segment', 2),
+      led(role.questionId, 1, { section: 'roles', sectionOrder: 2, options: [{ id: ROLE.id, label: ROLE.label }] })
+    ]
+  })
+
+  test('has its own questions and role options', async () => {
+    const res = await page({ assessment: 'facilitator-attendees', view: 'executive' })
+    const [discovery, roles] = injected(res.body).sections
+    expect(discovery.questions.map((q) => q.question)).toEqual(['focus', 'business-segment'])
+    expect(discovery.questions[0].text).toBe('Reworded </script>')
+    expect(roles.questions[0].options.map((o) => o.key)).toEqual([ROLE.id])
+    expect(global.fetch.mock.calls[0][0]).toBe(`https://${LIVE_NS}.adobeio-static.net/facilitator-attendees.html`)
+  })
+
+  test('takes the place of the plain facilitator page, which doesn\'t know all these questions, in both views and as a download', async () => {
+    for (const view of ['executive', 'practitioner', undefined]) {
+      const [plain, own] = [await page({ assessment: 'facilitator', view }), await page({ assessment: 'facilitator-attendees', view })]
+      expect(injected(plain.body).sections).toEqual(injected(own.body).sections)
+      expect(injected(plain.body).sections[0].questions.map((q) => q.question)).toContain('business-segment')
+    }
+    const file = await download({ form: 'facilitator', view: 'executive' })
+    expect(file.headers['Content-Disposition']).toBe('attachment; filename="aa-to-cja-facilitator-attendees-executive.html"')
+    for (const [url] of global.fetch.mock.calls) expect(url).toMatch(/\/facilitator-attendees\.html$/)
+  })
+
+  test('a download has them too, in the view asked for', async () => {
+    const res = await download({ form: 'facilitator-attendees', view: 'executive' })
+    expect(res.headers['Content-Disposition']).toBe('attachment; filename="aa-to-cja-facilitator-attendees-executive.html"')
+    expect(injected(res.body).sections[0].questions).toHaveLength(2)
+    expect(res.body).toContain("|| 'executive') === 'executive'")
+  })
+
+  test('without the database it keeps its built-in questions and is not cached', async () => {
+    withDb.mockRejectedValue(new Error('down'))
+    const res = await page({ assessment: 'facilitator-attendees' })
+    expect(res.statusCode).toBe(200)
+    expect(injected(res.body)).toBeNull()
+    expect(res.headers['Cache-Control']).toBe('no-store')
+  })
+
+  test('the old org has neither the page nor the download', async () => {
+    process.env.__OW_NAMESPACE = OTHER_NS
+    expect((await page({ assessment: 'facilitator-attendees' })).statusCode).toBe(404)
+    expect((await download({ form: 'facilitator-attendees' })).statusCode).toBe(404)
+    expect(withDb).not.toHaveBeenCalled()
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('where the audiences share one set of questions', () => {
+  let config
+  beforeEach(() => {
+    config = jest.replaceProperty(CONFIG.orgs.marketing, 'features', [...CONFIG.orgs.marketing.features, 'shared-questions'])
+    rows = [row('focus', 1), row('focus', 1, { assessment: 'facilitator-led', title: 'The shared one' }), row('business-segment', 2, { assessment: 'facilitator-led' })]
+  })
+  afterEach(() => config.restore())
+  const asked = () => global.fetch.mock.calls.map(([url]) => url.split('/').pop())
+
+  test('self-guided is the page with every question, on the page and in the download, and still self-guided', async () => {
+    const res = await page({ assessment: 'self-guided' })
+    const file = await download({ form: 'self-guided' })
+    expect(asked()).toEqual(['self-guided-shared.html', 'self-guided-shared.html'])
+    for (const { body } of [res, file]) {
+      expect(injected(body)).toMatchObject({ assessment: 'self-guided' })
+      expect(injected(body).sections[0].questions.map((q) => q.text)).toEqual(['The shared one', 'Q business-segment'])
+    }
+    expect(file.headers['Content-Disposition']).toBe('attachment; filename="aa-to-cja-self-guided.html"')
+  })
+
+  test('a link to the plain facilitator page opens the one with every question', async () => {
+    const res = await page({ assessment: 'facilitator' })
+    expect(asked()).toEqual(['facilitator-attendees.html'])
+    expect(injected(res.body).sections[0].questions.map((q) => q.question)).toEqual(['focus', 'business-segment'])
+  })
+
+  test('the other org keeps its own self-guided page', async () => {
+    process.env.__OW_NAMESPACE = OTHER_NS
+    await download({ form: 'self-guided' })
+    expect(asked()).toEqual(['self-guided.html'])
+    expect(withDb).not.toHaveBeenCalled()
+  })
+})
+
+test('without shared questions self-guided is the page it was', async () => {
+  const config = jest.replaceProperty(CONFIG.orgs.marketing, 'features', CONFIG.orgs.marketing.features.filter((f) => f !== 'shared-questions'))
+  await page({ assessment: 'self-guided' })
+  config.restore()
+  expect(global.fetch.mock.calls[0][0]).toMatch(/\/self-guided\.html$/)
+})
+
 test('a draft carries the preview flag and another version', async () => {
   const sections = await questions.sectionsOf(fakeClient({ assessment_questions: rows }), 'self-guided')
   const published = liveData('self-guided', sections)
@@ -265,7 +392,7 @@ test('a draft carries the preview flag and another version', async () => {
 })
 
 describe('the page and the question bank', () => {
-  const { applyLiveQuestions, liveSeed, aemSeed, selfGuided, facilitator, aemFacilitator, MASTER, AEM_MASTER, SNIPPET } = require('../scripts/build-pages')
+  const { applyLiveQuestions, liveSeed, aemSeed, attendeesSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET } = require('../scripts/build-pages')
   const { CODE_CONTROLLED } = require('../actions/lib/code-controlled-questions')
   const master = fs.readFileSync(MASTER, 'utf8')
   const seed = liveSeed()
@@ -360,6 +487,32 @@ describe('the page and the question bank', () => {
     })
   })
 
+  describe('of the facilitator page with attendees', () => {
+    const attendeesMaster = fs.readFileSync(ATTENDEES_MASTER, 'utf8')
+    const wrapUp = fs.readFileSync(SNIPPET, 'utf8')
+    const build = (change = () => {}, html = attendeesMaster) => { const bank = attendeesSeed(); change(bank); return () => facilitatorAttendees(html, wrapUp, undefined, bank) }
+    const ask = (bank, section, id) => sectionIn(bank, section).questions.find((q) => q.id === id)
+    const swap = (from, to) => { expect(attendeesMaster).toContain(from); return attendeesMaster.replace(from, to) }
+    beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => {}) })
+    afterEach(() => console.warn.mockRestore())
+
+    test('they match, and building the result again changes nothing', () => {
+      const { html } = build()()
+      expect(build(undefined, html)().html).toBe(html)
+      expect(build(undefined, attendeesMaster.replace(/\n/g, '\r\n'))().html).toBe(html)
+    })
+
+    test.each([
+      ['a feedback question only the bank has', (b) => { sectionIn(b, 'roles').questions.push({ id: 'budget-new', display: 'chips-single', title: 'New', options: [] }) }, undefined, /roles\.budget-new/],
+      ['a feedback question only the page has', (b) => { const s = sectionIn(b, 'roles'); s.questions = s.questions.filter((q) => q.id !== 'budget-timing') }, undefined, /would not be saved:[^]*question budget-timing/],
+      ['an option only the bank has', (b) => { ask(b, 'identity', 'tp-activation').options.push({ id: 'x', label: 'Carrier pigeon' }) }, undefined, /identity\.tp-activation\.x/],
+      ['an option only the page has', undefined, () => swap('"Paid media or DSPs",', '"Paid media or DSPs","Carrier pigeon",'), /Carrier pigeon/],
+      ['a new answer for one industry or type only', undefined, () => swap('"A leadership mandate"', '"A leader who insists"'), /A leader who insists/]
+    ])('the build stops for %s', (name, change, html, message) => {
+      expect(build(change, html && html())).toThrow(message)
+    })
+  })
+
   test('a master with Windows line endings gives the same pages', () => {
     const wrapUp = fs.readFileSync(SNIPPET, 'utf8')
     const windows = master.replace(/\n/g, '\r\n')
@@ -375,9 +528,9 @@ describe('the page and the question bank', () => {
   })
 
   test('the code-controlled list only names keys the bank has', () => {
-    const aem = aemSeed()
+    const banks = { 'self-guided': seed, 'facilitator-led': attendeesSeed(), 'aem-sites': aemSeed() }
     for (const { assessment, section, question, option, reason } of CODE_CONTROLLED) {
-      const q = sectionIn(assessment === 'aem-sites' ? aem : seed, section).questions.find((x) => x.id === question)
+      const q = sectionIn(banks[assessment], section).questions.find((x) => x.id === question)
       expect(q).toBeDefined()
       if (option) expect(q.options.map((o) => o.id)).toContain(option)
       expect(reason).toBeTruthy()

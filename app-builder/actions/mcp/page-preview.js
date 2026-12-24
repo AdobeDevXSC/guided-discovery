@@ -19,10 +19,19 @@ const SANDBOX = 'sandbox allow-scripts allow-modals allow-downloads'
 
 const available = (page) => Boolean(page) && (!page.feature || features.enabled(page.feature))
 
-/** The pages of an assessment that this environment has: [{ form, live, views }]. */
-const formsOf = (assessment) => Object.entries(PAGES)
-  .filter(([, page]) => page.assessment === assessment && available(page))
-  .map(([form, page]) => ({ form, live: Boolean(page.live), views: page.views ? VIEWS : [] }))
+/** The pages of an assessment that this environment has: [{ form, views }]. A page that another one replaces isn't listed. */
+const formsOf = (assessment) => Object.keys(PAGES)
+  .map((form) => ({ form, page: pageOf(form) }))
+  .filter(({ form, page }) => page.form === form && page.assessment === assessment && available(page))
+  .map(({ form, page }) => ({ form, views: page.views ? VIEWS : [] }))
+
+const FORM_NAMES = {
+  'self-guided': 'Page',
+  facilitator: 'Facilitator page',
+  'aem-facilitator': 'Facilitator page',
+  'facilitator-attendees': 'Facilitator page with an attendee list'
+}
+const formName = (form, view) => `${FORM_NAMES[form] || form}${view ? `, ${view} view` : ''}`
 
 /** The link to the page with the published questions. */
 const publishedLink = (form, view) => `${hostOf(process.env.__OW_NAMESPACE)}${ENDPOINT.replace(/[^/]+$/, '')}assessment-page?assessment=${form}${view ? `&view=${view}` : ''}`
@@ -87,7 +96,7 @@ function withScript (html) {
 async function draftPage (client, ref) {
   const [form, versionId, revision] = ref.split('.')
   const page = pageOf(form)
-  if (!available(page) || !page.live) return { problem: 'This assessment page can\'t show a draft here.' }
+  if (!available(page)) return { problem: 'This assessment page can\'t show a draft here.' }
   const { draft } = await createStore(client).getState(page.assessment, 'questions')
   if (!draft || draft.versionId !== versionId) return { problem: 'This draft was published or discarded after the link was made, so there is nothing to preview any more.' }
   if (String(draft.revision) !== revision) return { problem: 'This draft was changed after the link was made. Ask Copilot for a new preview.' }
@@ -106,4 +115,4 @@ async function draftPage (client, ref) {
   }
 }
 
-module.exports = { SANDBOX, VIEWS, formsOf, publishedLink, draftData, draftPage }
+module.exports = { SANDBOX, VIEWS, formsOf, formName, publishedLink, draftData, draftPage }

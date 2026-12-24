@@ -3,7 +3,7 @@ const { createStore, MAX_NOTE } = require('../../lib/versions')
 const bank = require('../../lib/versions-questions')
 const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
-const { assessmentArgument, nameOf, pageArgument } = require('../content')
+const { assessmentArgument, audiencesOf, bothAudiences, nameOf, pageArgument, questionSetOf, titleOf } = require('../content')
 const {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, contentName, guarded, isLiveChange, readSeenCode, seenCode, sharedLine, verb, when
 } = require('../drafts')
@@ -21,26 +21,49 @@ const needsAssessment = { ...assessmentArgument, description: `${assessmentArgum
 async function resolve (store, { what, assessment, applies_to: scope }) {
   if (what === 'prompt' || (scope === SHARED && what !== 'questions')) return { assessment: '' }
   if (!assessment) throw new Refusal(`Say for which assessment. ${what === 'questions' ? '' : `For the shared ${what}, use applies_to: ${SHARED}.`}`.trim())
-  if (what === 'questions' || scope === OWN || !SHARED_SETTING_ASSESSMENTS.includes(assessment)) return { assessment }
+  if (what === 'questions') return { assessment: questionSetOf(assessment) }
+  if (scope === OWN || !SHARED_SETTING_ASSESSMENTS.includes(assessment)) return { assessment }
   const { live } = await store.getState(assessment, what)
   return live.none
-    ? { assessment: '', note: `${nameOf(assessment)} uses the shared ${what}, so this is about the shared one. If it had its own before, applies_to: ${OWN} shows that.` }
-    : { assessment, note: `${nameOf(assessment)} has a ${what} of its own, so this is about that one. applies_to: ${SHARED} shows the shared one.` }
+    ? { assessment: '', note: `The ${nameOf(assessment)} uses the shared ${what}, so this is about the shared one. If it had its own before, applies_to: ${OWN} shows that.` }
+    : { assessment, note: `The ${nameOf(assessment)} has a ${what} of its own, so this is about that one. applies_to: ${SHARED} shows the shared one.` }
 }
 
 // the notes the engine writes itself say no more than the line above them
 const ownNote = (v) => v.note && !['first', 'outside'].includes(v.source) && v.note !== `Restored version ${v.restoredFrom}`
 
+// Drafts that were discarded before the engine wrote down what was in them.
+const withSummaries = (store, assessment, kind, items) => Promise.all(items.map(async (v) => {
+  if (v.status !== 'discarded' || v.summary) return v
+  try {
+    const { changes, diff } = await store.explain(assessment, kind, v.versionId)
+    return { ...v, summary: (changes || diff).summary }
+  } catch (error) {
+    console.error('mcp describing a discarded draft failed:', error.name, error.httpStatusCode || error.code || '')
+    return v
+  }
+}))
+
+/** Says that an audience had its own list of questions before the audiences shared one, if it has a history of its own. */
+async function beforeSharing (client, set) {
+  const stored = createStore(client, { asStored: true })
+  const had = await Promise.all(audiencesOf(set).filter((key) => key !== set).map(async (key) => {
+    const { items } = await stored.history(key, 'questions', { limit: 1 })
+    return items.length ? key : null
+  }))
+  return had.filter(Boolean).map((key) => `The ${titleOf(key)} had a separate list of questions until both audiences got this one. That older list and its history are kept, but aren't used any more and can't be shown or restored here.`).join('\n')
+}
+
 function entry (v, live, user) {
-  const what = [v.summary && inline(v.summary), ownNote(v) && `Reason given: ${inline(v.note)}`].filter(Boolean).map((l) => `\n  ${l}`).join('')
+  const what = [v.summary && `${v.status === 'discarded' ? 'What was in it: ' : ''}${inline(v.summary)}`, ownNote(v) && `Reason given: ${inline(v.note)}`].filter(Boolean).map((l) => `\n  ${l}`).join('')
   const who = (at) => `by ${by(v.editor, user)}, ${when(at)}`
   if (v.status === 'discarded') return `- Discarded draft, never live (discarded_draft: ${v.versionId}), ${who(v.updatedAt)}${what}`
   const head = `- Version ${v.version}${v.version === live.version ? ' (LIVE NOW)' : ''}`
   if (v.status === 'failed') return `${head}: publishing failed and was undone, ${who(v.createdAt)}${what}`
   if (v.status === 'publishing') return `${head}: publishing hasn't finished, ${who(v.createdAt)}${what}`
-  if (v.none && v.source === 'first') return `${head}: there was nothing here before versions were kept.`
+  if (v.none && v.source === 'first') return `${head}: this is where the history starts. There was nothing here yet.`
   const how = {
-    first: 'the content from before versions were kept',
+    first: 'this is where the history starts, with the content as it was then',
     outside: 'changed in another way than through this assistant, for example in the admin viewer',
     restore: v.restoredFrom ? `version ${v.restoredFrom} was restored` : 'an earlier version was restored'
   }[v.source]
@@ -49,7 +72,7 @@ function entry (v, live, user) {
 
 function goneLine (kind, assessment) {
   if (!assessment) return `There is no shared ${kind} any more.`
-  return `${nameOf(assessment)} no longer has a ${kind} of its own.${SHARED_SETTING_ASSESSMENTS.includes(assessment) ? ` It uses the shared ${kind} again.` : ''}`
+  return `The ${nameOf(assessment)} no longer has a ${kind} of its own.${SHARED_SETTING_ASSESSMENTS.includes(assessment) ? ` It uses the shared ${kind} again.` : ''}`
 }
 
 const showHistory = {
@@ -68,19 +91,21 @@ const showHistory = {
     const { assessment, note } = await resolve(store, args)
     const name = contentName(args.what, assessment)
     const page = args.page || 1
+    const before = page === 1 && args.what === 'questions' && bothAudiences(assessment) && await beforeSharing(client, assessment).catch(() => '')
     const { live, draft } = await store.getState(assessment, args.what)
     const { items, nextOffset } = await store.history(assessment, args.what, { limit: PER_PAGE, offset: (page - 1) * PER_PAGE })
     if (!items.length) {
       if (page > 1) throw new Refusal('There is no such page. Ask for a lower page number.')
-      return paragraphs(note, `There is no history of the ${name} yet. It starts with the first change that is made through this assistant.`)
+      return paragraphs(note, `There is no history of the ${name} yet. It starts with the first change that is made through this assistant.`, before)
     }
     return paragraphs(
       note,
       `History of the ${name}, newest first.${page > 1 ? ` Page ${page}.` : ''}`,
       page === 1 && draft && `There is also an open draft, last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. show_draft shows it.`,
       page === 1 && live.changedOutside && 'What is live now was changed in another way than through this assistant, for example in the admin viewer. It gets its own version with the next change.',
-      block('history', items.map((v) => entry(v, live, user)).join('\n')),
+      block('history', (await withSummaries(store, assessment, args.what, items)).map((v) => entry(v, live, user)).join('\n')),
       nextOffset ? `There are more. Ask for page ${page + 1} to continue.` : '',
+      before,
       'To look at a version or go back to it, call show_version with its number.'
     )
   })
@@ -136,12 +161,12 @@ const showVersion = {
     const next = published && kind === 'questions' && v.content && now.content ? bank.forRestore(v.content, now.content).content : v.content
     const notes = [...new Set([
       ...warningLines(warnings),
-      ...(published && kind === 'questions' ? [...warningLines(bank.changeWarnings(assessment, now.content, next)), ...pageNotes(assessment, diff)] : [])
+      ...(published && kind === 'questions' ? [...warningLines(bank.changeWarnings(assessment, now.content, next)), ...pageNotes(assessment, diff, now.content, next)] : [])
     ])]
     const text = [
       entry(v, now, user),
       changes && `WHAT IT CHANGED AT THE TIME\n${changesText(kind, changes, undefined, v.content)}`,
-      `WHAT WOULD CHANGE NOW, ${published ? 'IF THIS VERSION WERE RESTORED' : 'COMPARED WITH WHAT IS LIVE'}\n${changesText(kind, diff, now.content, next)}`,
+      `WHAT WOULD CHANGE NOW, ${published ? 'IF THIS VERSION WERE RESTORED' : 'COMPARED WITH WHAT IS LIVE'}\n${changesText(kind, diff, now.content, next, { future: true })}`,
       notes.length && `GOOD TO KNOW\n${notes.map((n) => `- ${n}`).join('\n')}`
     ].filter(Boolean).join('\n\n')
     const page = pick(splitText(text), args.page)

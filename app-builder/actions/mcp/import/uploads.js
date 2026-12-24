@@ -9,7 +9,7 @@ const { SETTINGS_COLLECTION } = require('../../lib/settings')
 const { readOne } = require('../../lib/versions-util')
 const { hostOf } = require('../../../environments')
 const { ENDPOINT } = require('../endpoint')
-const { ADMIN_ASSESSMENT_IDS, titleOf } = require('../content')
+const { ADMIN_ASSESSMENT_IDS, bankTitle, questionSetOf } = require('../content')
 const { plural } = require('../text')
 const { FileError } = require('./errors')
 const { MAX_FILE_BYTES } = require('./limits')
@@ -74,7 +74,7 @@ button:disabled{background:#767676;cursor:default}
 </head>
 <body>
 <main>
-<h1>Upload questions for ${escape(titleOf(assessment))}</h1>
+<h1>Upload questions for ${escape(bankTitle(assessment))}</h1>
 <p>Choose the CSV or Excel (.xlsx) file with your questions. Uploading changes nothing yet: Copilot first shows you what the file would change.</p>
 <div id="form">
 <label for="file">Your file (at most ${SIZE})</label>
@@ -154,7 +154,7 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
     const refusal = await withDb(params, async (client) => {
       if (!await isOnList(client, owner)) return 'This upload link no longer works, because the access of the person who asked for it was changed or removed. Nothing was uploaded. Ask Copilot for a new link. If that is refused, someone who can use the admin viewer can give access again, under Settings.'
       await store.sweep(client)
-      return await store.addUpload(client, { id, owner, assessment, table }) ? null : 'This upload link was already used. Each link takes one file. Ask Copilot for a new one.'
+      return await store.addUpload(client, { id, owner, assessment: questionSetOf(assessment), table }) ? null : 'This upload link was already used. Each link takes one file. Ask Copilot for a new one.'
     })
     if (refusal) return reply(400, refusal)
     return reply(200, `Your file is uploaded: ${plural(table.rows.length, 'row')}. Nothing has changed yet.\nGo back to Copilot and write: "I uploaded the file".`)

@@ -62,20 +62,22 @@ const attribute = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 // In a srcdoc frame even a "#" link loads another page, which the CSP blocks, leaving the frame empty. So "#" links scroll
 // and other links do nothing. The listener is the first to see a click, so that the template's own code can't keep it
 // away with stopPropagation, but that code may still handle the click itself, which is only known afterwards. Until then
-// the link is pointed at a new window, which the frame may not open (no allow-popups). A middle click never does anything.
+// the link is pointed at a new window, which the frame may not open (no allow-popups). A middle click never does anything,
+// nor does one with Ctrl, Cmd or Shift, which the browser would open in a new tab or window in spite of the sandbox.
 // The script takes itself out of the page.
 const LINKS = `<script>(function () {
   document.currentScript.remove()
   var waiting = new Set()
   var linkOf = function (event) {
     var link = event.target.closest && event.target.closest('a, area')
-    return link && (link.getAttribute('href') || link.getAttribute('xlink:href')) ? link : null
+    return link && (link.hasAttribute('href') || link.hasAttribute('xlink:href')) ? link : null
   }
   window.addEventListener('auxclick', function (event) { if (linkOf(event)) event.preventDefault() }, true)
   window.addEventListener('click', function (event) {
     var link = linkOf(event)
+    if (link && (event.ctrlKey || event.metaKey || event.shiftKey)) return event.preventDefault()
     if (!link || waiting.has(link)) return
-    var href = (link.getAttribute('href') || link.getAttribute('xlink:href')).trim()
+    var href = (link.getAttribute('href') || link.getAttribute('xlink:href') || '').trim()
     var opensIn = link.getAttribute('target')
     waiting.add(link)
     link.setAttribute('target', '_blank')
@@ -145,7 +147,7 @@ async function templatePage (client, ref) {
     return say(400, 'This template can\'t be filled. Ask Copilot to check it.')
   }
   return page({
-    title: `${isLive ? 'Sample' : 'Draft, with sample text'}: wrap-up template for ${titleOf(assessment)}`,
+    title: `${isLive ? 'Sample' : 'Draft, with sample text'}: wrap-up template for the ${titleOf(assessment)}`,
     note: `${isLive ? 'This is the live template.' : 'This template is a draft and may not be live.'} All text and names filled in are made up. Claude was not used.`,
     ...shown(filled)
   })

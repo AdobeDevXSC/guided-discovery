@@ -1,8 +1,7 @@
 // GET assessment-page?assessment=<form>: the assessment page with the current questions of the bank, for example
 // ?assessment=self-guided or ?assessment=facilitator&view=executive (the page itself reads the view, so the HTML is the same).
-// A page that can't show them yet redirects to its static copy, so links to this action already work.
 const features = require('../lib/features')
-const { pageOf, pageParams, ownHost, loadPage } = require('../lib/assessment-pages')
+const { pageOf, ownHost, loadPage } = require('../lib/assessment-pages')
 const { withLiveQuestions } = require('../lib/live-questions')
 
 const textHeaders = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
@@ -10,12 +9,6 @@ const refuse = (statusCode, body) => ({ statusCode, headers: textHeaders, body }
 
 // The warm action keeps the questions for up to 30 s, so a published change shows within about 50 s.
 const CACHE = 'public, max-age=20'
-
-// Only the pages' own parameters: `params` also holds this action's credentials.
-function pageQuery (params) {
-  const query = new URLSearchParams(pageParams(params))
-  return query.size ? `?${query}` : ''
-}
 
 async function main (params) {
   const method = (params.__ow_method || 'get').toLowerCase()
@@ -28,13 +21,8 @@ async function main (params) {
   if (!page) return refuse(400, 'Unknown assessment')
   if (page.feature && !features.enabled(page.feature)) return refuse(404, 'This assessment is not available in this environment')
 
-  const host = ownHost()
-  if (!page.live) {
-    return { statusCode: 302, headers: { Location: `${host}/${page.file}${pageQuery(params)}`, 'Cache-Control': 'no-store' }, body: '' }
-  }
-
   try {
-    const { html, live } = await withLiveQuestions(await loadPage(host, page.file), params, page.assessment, { skip: page.skip })
+    const { html, live } = await withLiveQuestions(await loadPage(ownHost(), page.file), params, page.assessment, { skip: page.skip })
     return {
       statusCode: 200,
       headers: {

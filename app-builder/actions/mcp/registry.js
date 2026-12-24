@@ -17,6 +17,7 @@ const { checkSchema, validate } = require('./validate')
 const { textResult, errorResult, refusal } = require('./messages')
 
 const FAILED = 'Something went wrong, and the request may not have been completed. Try again in a few minutes.'
+const FAILED_READING = 'Something went wrong and I couldn\'t read that. Nothing was changed. Try again in a few minutes.'
 
 // Error messages can quote content or credentials, so only the kind of error is logged.
 const logError = (what, error) => {
@@ -52,7 +53,7 @@ async function run (tool, context) {
     throw new TypeError('the handler returned no result')
   } catch (error) {
     logError(tool.name, error)
-    return errorResult(FAILED)
+    return errorResult(tool.annotations.readOnlyHint ? FAILED_READING : FAILED)
   }
 }
 

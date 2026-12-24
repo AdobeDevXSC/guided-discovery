@@ -59,8 +59,10 @@ function sectionIdOf (key) {
 /**
  * Validates { answers: { questionId: [optionId...] } } against the section's published structured
  * document (doc.data.questions). Without a doc (delivery unreachable) only the shape is checked.
+ * `stored`: the answers this response already has for the section. What is stored there stays valid when its
+ * option is no longer offered, so one old answer doesn't block the section; anything new must be offered now.
  */
-function validateStructured (key, value, doc) {
+function validateStructured (key, value, doc, stored = {}) {
   const c = checker(key)
   if (!c.known(value, ['answers'])) return { data: {}, errors: c.errors }
   const answers = value.answers === undefined ? {} : value.answers
@@ -73,6 +75,7 @@ function validateStructured (key, value, doc) {
       c.fail(`answers.${qid}`, 'must be an array of option ids'); continue
     }
     const ids = [...new Set(picked)]
+    const kept = (v, question = qid) => Array.isArray(stored[question]) && stored[question].includes(v)
     if (questions) {
       const q = questions.find((x) => x.id === qid)
       if (!q) { c.fail(`answers.${qid}`, 'unknown question'); continue }
@@ -89,7 +92,7 @@ function validateStructured (key, value, doc) {
         const choices = (q.choices || []).map((o) => o.id)
         const bad = ids.find((v) => {
           const [opt, choice, extra] = v.split(':')
-          return extra !== undefined || !opts.includes(opt) || !choices.includes(choice)
+          return !kept(v) && (extra !== undefined || !opts.includes(opt) || !choices.includes(choice))
         })
         if (bad) { c.fail(`answers.${qid}`, `invalid sort answer ${bad.slice(0, 64)}`); continue }
         if (new Set(ids.map((v) => v.split(':')[0])).size !== ids.length) { c.fail(`answers.${qid}`, 'one answer per option'); continue }
@@ -102,9 +105,9 @@ function validateStructured (key, value, doc) {
         const owners = new Set()
         const bad = ids.find((v) => {
           const flag = /^([a-z0-9][a-z0-9-]*):follow-up$/.exec(v)
-          if (flag) return !opts.includes(flag[1])
+          if (flag) return !opts.includes(flag[1]) && !kept(v)
           const owner = /^([a-z0-9][a-z0-9-]*)=(.{1,120})$/.exec(v)
-          if (!owner || !opts.includes(owner[1]) || owners.has(owner[1])) return true
+          if (!owner || (!opts.includes(owner[1]) && !kept(v)) || owners.has(owner[1])) return true
           owners.add(owner[1])
           return false
         })
@@ -115,11 +118,13 @@ function validateStructured (key, value, doc) {
       if (q.display === 'per-item') {
         // "itemId:choiceId", one per item; items are the options of the itemsFrom question
         const source = questions.find((x) => x.id === q.itemsFrom) || {}
-        const items = (source.options || []).map((o) => o.id)
+        // an item that is no longer offered can still be answered by someone who picked it before and still has it
+        const picks = Array.isArray(answers[source.id]) ? answers[source.id].filter((v) => kept(v, source.id)) : []
+        const items = [...(source.options || []).map((o) => o.id), ...picks]
         const choices = (q.choices || []).map((o) => o.id)
         const bad = ids.find((v) => {
           const [item, choice, extra] = v.split(':')
-          return extra !== undefined || !items.includes(item) || !choices.includes(choice)
+          return !kept(v) && (extra !== undefined || !items.includes(item) || !choices.includes(choice))
         })
         if (bad) { c.fail(`answers.${qid}`, `invalid item answer ${bad.slice(0, 64)}`); continue }
         const perItem = new Set(ids.map((v) => v.split(':')[0]))
@@ -128,7 +133,7 @@ function validateStructured (key, value, doc) {
         continue
       }
       const allowed = (q.options || []).map((o) => o.id)
-      const unknown = ids.filter((o) => !allowed.includes(o))
+      const unknown = ids.filter((o) => !allowed.includes(o) && !kept(o))
       if (unknown.length) { c.fail(`answers.${qid}`, `unknown option ${unknown[0]}`); continue }
       // sliders and *-single displays take one answer; swipe and *-multi take any number
       const single = /-single$/.test(q.display || '') || q.display === 'slider'

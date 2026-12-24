@@ -15,7 +15,7 @@ The live content stays where it was: `assessment_questions`, `app_settings` and 
 | `draft:<assessment>:<kind>` | `draft` | The one shared draft |
 | `lock:<assessment>:<kind>` | `lock` | Who is changing the item now, until when |
 
-`kind` is `questions`, `skill`, `template` or `prompt`. `assessment` is `*` for the shared skill and template, and always for the prompt.
+`kind` is `questions`, `skill`, `template` or `prompt`. For questions, `assessment` is the key the set is stored under. `assessment` is `*` for the shared skill and template, and always for the prompt.
 
 | Field | Meaning |
 |---|---|
@@ -45,6 +45,15 @@ The AI service's API key is never read or stored here.
 - A caller confirms having seen the live content with its `version` and `hash`. After a change outside the store `version` is null until the next change records it, and the hash alone counts.
 - The prompt followed is the one in use: the first by name. When another one becomes first, that is recorded as an outside change.
 - `scripts/copy-settings.js` and seeding write the live content directly. The next change records that as an outside change, and an open draft is then in conflict.
+
+## Questions shared by two audiences
+
+In orgs with the `shared-questions` feature (`environments.json`, none yet), all audiences of an assessment use one set of questions (`actions/lib/question-sets.js`). The store turns the audience's key into the key of the set first, so there is one draft, one lock and one history whichever key is given: for CJA the one under `facilitator-led`.
+
+- The history the CJA self-guided questions had before stays in the collection and isn't used. `show_history` says so. If the feature is switched off again, that set and its history are used again as they were.
+- An open draft of the old self-guided set isn't used either. Publish or discard it before switching the feature on.
+- A publish of the old set that was interrupted before the switch is still repaired.
+- An option is kept after a failed publish if somebody of either audience chose it.
 
 ## Copies of a shared skill or template
 

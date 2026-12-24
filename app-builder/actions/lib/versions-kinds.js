@@ -31,6 +31,7 @@ const guide = require('./guide')
 const ai = require('./ai')
 const questionBank = require('./questions')
 const bank = require('./versions-questions')
+const { audiencesOf } = require('./question-sets')
 const diffs = require('./versions-diff')
 const { ContentError, SHARED, same, readOr, readOne } = require('./versions-util')
 
@@ -176,11 +177,12 @@ async function answersToItemsOf (client, assessment, q, since) {
   } catch (e) { return null }
 }
 
-// Finds the responses saved since a moment that have an answer to the question.
+// Finds the responses saved since a moment that have an answer to the question, from every audience that uses these questions.
 function answeredSince (q, assessment, since) {
   const path = `sections.${q.section}.answers.${q.questionId}`
+  const audiences = audiencesOf(assessment)
   const from = new Date(new Date(since).getTime() - CLOCK_SLACK_MS).toISOString()
-  return { path, filter: { assessment, updatedAt: { $gte: from }, [path]: { $exists: true } } }
+  return { path, filter: { assessment: audiences.length > 1 ? { $in: audiences } : audiences[0], updatedAt: { $gte: from }, [path]: { $exists: true } } }
 }
 
 // Whether a question was answered since a moment; true when that can't be found out.

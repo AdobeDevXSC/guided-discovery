@@ -3,10 +3,10 @@ const { createStore } = require('../../lib/versions')
 const guide = require('../../lib/guide')
 const guideTests = require('../../lib/guide-tests')
 const { sampleResponse } = require('../../lib/sample-answers')
-const { assessmentArgument, titleOf } = require('../content')
+const { assessmentArgument, bankTitle, enabled, keysOf, questionSetOf, titleOf, typeOf } = require('../content')
 const { Refusal, guarded, by, contentName, verb } = require('../drafts')
 const { templateLink, guideLink, pageLink } = require('../previews')
-const { VIEWS, draftData, formsOf, publishedLink } = require('../page-preview')
+const { VIEWS, draftData, formsOf, formName, publishedLink } = require('../page-preview')
 const { fillWithSamples } = require('../sample-template')
 const { inWords } = require('../template-check')
 const { usedContent } = require('../used-content')
@@ -30,7 +30,7 @@ const LIMIT = `Each person can start ${DAILY_LIMIT} test guides a day, because e
 /** "the draft by Ann", "the live one, shared with other assessments". */
 function sourceLine (label, used, user, plural) {
   if (!used) return `- ${label}: none. Claude lays out the guide itself.`
-  const shared = used.shared && label !== 'Prompt' ? ', shared with other assessments' : ''
+  const shared = used.shared && label !== 'Prompt' ? `, shared with ${enabled() ? 'other audiences' : 'other assessments'}` : ''
   if (used.builtIn) return `- ${label}: the built-in one, because none is saved`
   return `- ${label}: ${used.draft ? `the draft ${plural ? 'questions ' : ''}by ${by(used.draft.editor, user)}` : `the live ${plural ? 'questions' : 'one'}`}${shared}`
 }
@@ -61,8 +61,8 @@ const showTemplatePreview = {
     const used = await usedContent(createStore(client), assessment, 'template', which)
     if (!used) {
       throw new Refusal(which === 'draft'
-        ? `There is no draft of the template ${titleOf(assessment)} uses.`
-        : `${titleOf(assessment)} has no template, so there is nothing to preview. Without a template, Claude lays out the guide itself.`)
+        ? `There is no draft of the template the ${titleOf(assessment)} uses.`
+        : `The ${titleOf(assessment)} has no template, so there is nothing to preview. Without a template, Claude lays out the guide itself.`)
     }
     try {
       fillWithSamples(used.content.text, assessment)
@@ -70,21 +70,13 @@ const showTemplatePreview = {
       throw new Refusal(`The template can't be filled with sample text. ${inWords(e.message)}`)
     }
     return paragraphs(
-      `[See the template of ${titleOf(assessment)} with sample text](${templateLink(assessment, used, params)})`,
-      `It shows ${used.draft ? `the draft by ${by(used.draft.editor, user)}` : 'the live template'}${used.shared ? ', which is shared with other assessments' : ''}. All text in it is made up, and Claude was not used.`,
+      `[See the template of the ${titleOf(assessment)} with sample text](${templateLink(assessment, used, params)})`,
+      `It shows ${used.draft ? `the draft by ${by(used.draft.editor, user)}` : 'the live template'}${used.shared ? `, which is shared with ${enabled() ? 'other audiences' : 'other assessments'}` : ''}. All text in it is made up, and Claude was not used.`,
       olderNote('template', assessment, used),
       `${LINK_NOTE}${used.draft ? ' It stops working when the draft is changed.' : ''}`
     )
   })
 }
-
-const FORM_NAMES = {
-  'self-guided': 'Page',
-  facilitator: 'Facilitator page',
-  'aem-facilitator': 'Facilitator page',
-  'facilitator-attendees': 'Facilitator page with an attendee list'
-}
-const formName = (form, view) => `${FORM_NAMES[form] || form}${view ? `, ${view} view` : ''}`
 
 const showPagePreview = {
   name: 'show_page_preview',
@@ -101,30 +93,30 @@ const showPagePreview = {
   },
   annotations: { readOnlyHint: true },
   handler: guarded(async ({ client, params, args: { assessment, view }, user }) => {
-    const forms = formsOf(assessment)
-    const links = (list, linkOf) => list.flatMap(({ form, views }) => (views.length ? views.filter((v) => !view || v === view) : [undefined])
-      .map((v) => `- [${formName(form, v)}](${linkOf(form, v)})`)).join('\n')
-    const used = await usedContent(createStore(client), assessment, 'questions')
+    // questions shared by several audiences show on the page of each
+    const keys = keysOf(assessment)
+    const set = questionSetOf(keys[0])
+    const name = keys.length > 1 ? bankTitle(set) : titleOf(assessment)
+    const forms = keys.flatMap((key) => formsOf(key).map((f) => ({ ...f, key })))
+    const pageName = ({ form, key }, v) => (keys.length > 1 && formName(form) === 'Page' ? `${typeOf(key).replace(/^./, (c) => c.toUpperCase())} page` : formName(form, v))
+    const links = (list, linkOf) => list.flatMap((f) => (f.views.length ? f.views.filter((v) => !view || v === view) : [undefined])
+      .map((v) => `- [${pageName(f, v)}](${linkOf(f.form, v)})`)).join('\n')
+    const used = await usedContent(createStore(client), set, 'questions')
     if (!used || !used.draft) {
       return paragraphs(
-        `There are no draft questions to preview for ${titleOf(assessment)}. What is live is the newest version:`,
-        links(forms, publishedLink)
+        `There are no draft questions to preview for the ${name}.`,
+        `What is live is the newest version:\n${links(forms, publishedLink)}`
       )
     }
-    const ready = forms.filter((f) => f.live)
-    const rest = forms.filter((f) => !f.live)
-    const cant = rest.length > 0 && `${rest.map((f) => `The ${formName(f.form).toLowerCase()}`).join(' and ')} can't show draft questions yet.`
-    if (!ready.length) throw new Refusal(`${cant} show_draft shows the changes as text.`)
     try {
-      for (const { form } of ready) draftData(form, used.content.questions)
+      for (const { form } of forms) draftData(form, used.content.questions)
     } catch (error) {
       throw new Refusal('The page can\'t show these draft questions. Call show_draft to check them.')
     }
     return paragraphs(
-      `See the draft questions of ${titleOf(assessment)} on the page:\n${links(ready, (form, v) => pageLink(form, v, used.draft, params))}`,
+      `See the draft questions of the ${name} on the page:\n${links(forms, (form, v) => pageLink(form, v, used.draft, params))}`,
       `It shows the draft by ${by(used.draft.editor, user)}. The page is marked Draft. The person can fill it in to try it: nothing is saved or sent, and no guide is made.`,
-      cant,
-      olderNote('questions', assessment, used),
+      olderNote('questions', set, used),
       'The links work for 15 minutes, without signing in, for anyone who has them. They stop working when the draft is changed, published or discarded.'
     )
   })
@@ -140,9 +132,9 @@ const startTestGuide = {
     const store = createStore(client)
     const [questions, skill, prompt, template] = await Promise.all(['questions', 'skill', 'prompt', 'template'].map((kind) => usedContent(store, assessment, kind)))
     if (!skill) {
-      throw new Refusal(`${titleOf(assessment)} has no skill, so no wrap-up guide can be made for it. The skill tells Claude what to write. No test was started, and it doesn't count for the daily limit. Once a skill is saved, also as a draft, a test guide can be made.`)
+      throw new Refusal(`The ${titleOf(assessment)} has no skill, so no wrap-up guide can be made for it. The skill tells Claude what to write. No test was started, and it doesn't count for the daily limit. Once a skill is saved, also as a draft, a test guide can be made.`)
     }
-    if (!questions) throw new Refusal(`${titleOf(assessment)} has no questions in use, so there is nothing to answer. No test was started.`)
+    if (!questions) throw new Refusal(`The ${titleOf(assessment)} has no questions in use, so there is nothing to answer. No test was started.`)
 
     const { profile, response, sections } = sampleResponse(assessment, questions.content.questions, new Date().toISOString())
     const request = guide.prepare({
@@ -160,7 +152,7 @@ const startTestGuide = {
       if (await guideTests.cancel(client, id)) throw new Refusal('The test guide could not be started. It doesn\'t count for the daily limit. Try again in a few minutes.')
     }
     return paragraphs(
-      `Claude is making a test guide for ${titleOf(assessment)} from made-up answers. It usually takes a few minutes.`,
+      `Claude is making a test guide for the ${titleOf(assessment)} from made-up answers. It usually takes a few minutes.`,
       ['It uses:', sourceLine('Questions', questions, user, true), sourceLine('Skill', skill, user), sourceLine('Prompt', prompt, user), sourceLine('Template', template, user)].join('\n'),
       ...Object.entries({ questions, skill, prompt, template }).map(([kind, used]) => olderNote(kind, assessment, used)),
       await leftToday(client, owner),
@@ -200,7 +192,7 @@ const showTestGuide = {
         ? 'This person has no test guide with this code. Test guides are kept for 24 hours. Leave the code out to see the newest one.'
         : 'This person has no test guide from the last 24 hours. start_test_guide makes one.')
     }
-    const name = `The test guide for ${titleOf(doc.assessment)}`
+    const name = `The test guide for the ${titleOf(doc.assessment)}`
     const minutes = Math.max(0, Math.round((Date.now() - Date.parse(doc.createdAt)) / 60000))
     const status = guideTests.statusOf(doc)
     if (status === 'waiting' || status === 'running') {

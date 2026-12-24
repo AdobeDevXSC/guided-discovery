@@ -10,7 +10,9 @@ The app deploys, from the same code, to two Adobe IMS orgs. Their orgs, namespac
 - **Per-org features.** Both orgs get the same code; an org's `"features"` list in `environments.json` switches features
   on for it alone. `"facilitator-attendees"` is on for Marketing only: the facilitator page with attendees
   (`facilitator-attendees.html`), its download (`form=facilitator-attendees`) and saving attendees work there, and are
-  refused elsewhere. Change the list, rebuild the pages (`node scripts/build-pages.js`) and deploy.
+  refused elsewhere. `"shared-questions"` (no org has it yet) gives the CJA self-guided and facilitator-led assessments
+  one question list, and serves `self-guided-shared.html` as the self-guided page.
+  Change the list, rebuild the pages (`node scripts/build-pages.js`) and deploy.
 
 | Workflow | Runs when | Deploys to, in order |
 | --- | --- | --- |
@@ -78,7 +80,7 @@ are the same namespace. It never deletes anything.
 Each workspace has its own database, and a deploy carries none of it over. Copy the settings with `copy-settings.js`, or
 open the admin UI there and re-enter them. The settings are:
 - the Bedrock API key;
-- the wrap-up skills and templates (the shared CJA ones and each assessment's own);
+- the wrap-up skills and templates (the ones the two CJA assessments share, and each assessment's own);
 - the prompts.
 
 The Copilot access list (who may manage content through the MCP server) is never copied: each environment has its own,
@@ -99,6 +101,35 @@ matching environment:
 `--update` overwrites the target's existing settings, prompts and questions with the source's values. Without it, only
 missing ones are added. Nothing is ever deleted.
 
+Once the Marketing org has the `shared-questions` feature (below), leave out `--questions`: its questions are edited and
+published there, and the copy would replace them. The script refuses `--questions` with `--update` for such a target
+unless you add `--overwrite-shared-questions`. `--questions` also covers the RFI intake questions, so change those in
+the Marketing org's own admin viewer.
+
+## One set of questions for both CJA audiences
+
+The `shared-questions` feature makes the CJA self-guided and facilitator-led pages use the set stored under
+`facilitator-led` (42 questions: the 23 of the self-guided page plus 19). It copies and changes no data. For the org
+that gets it:
+
+1. **Publish or discard open drafts** of the CJA self-guided questions. Afterwards such a draft is still stored, but the
+   assistant can't show or publish it. The check in step 2 names one that is still open.
+2. **Check the stored questions**, in every workspace of the org:
+   `node scripts/compare-question-sets.js --file <workspace>.json`. It only reads. It must find no problems. A problem is
+   anything that would refuse an answer from an open page (a question or option that is missing), change a score for the same
+   answers (capabilities, the order of compared options, extra options in the question that readiness is counted from), or
+   leave a draft behind. It also lists where the wording differs; people will see the shared wording.
+3. **Switch it on.** Add `"shared-questions"` to the org's `"features"` in `environments.json`, run
+   `node scripts/build-pages.js` and `npm test`, and commit the rebuilt pages. The feature is per org: the branch push
+   switches it on in Stage and the merge to `main` in Production, so do 1 and 2 in both workspaces first.
+4. **Hand over the self-guided page** (`web-src/self-guided-shared.html`) if the org is the primary one. A page from before the
+   switch keeps working: it sends its 23 answers, and they are saved and scored as before. Its wrap-up guide and
+   its progress in the viewer cover only the questions that page asked.
+
+To go back, remove the feature, rebuild and deploy. The self-guided page then uses its old set again, without the changes
+made in the meantime. Answers to the 19 questions stay saved. A self-guided page that was built for the shared questions
+must be replaced first, because its answers to the 19 questions would be refused.
+
 ## Cutover to the Marketing org
 
 The cutover makes the Marketing org the primary. Both orgs keep deploying until the last step.
@@ -107,7 +138,8 @@ The cutover makes the Marketing org the primary. Both orgs keep deploying until 
    - Preview: `node scripts/copy-data.js --source-file 157OchreTakin-20409-Production.json --target-file 575DarkUrial-4441287-Production.json --dry-run`
      prints each collection's count on both sides and how many documents would be added.
    - Run the same command without `--dry-run`. It is add-only, matched by each document's id, and never updates or deletes.
-   - Copy the settings too (above), with `--update`.
+   - Copy the settings too (above), with `--update` but without `--questions`: the Marketing org's questions are the
+     published ones, and the copy would replace them with the old org's.
    - Repeat both for Stage if you want Stage data there.
 2. **Switch the primary org.** In `environments.json`, set `"primary": "marketing"`. Then run
    `node scripts/build-pages.js` and `npm test`. The rebuild:
@@ -117,11 +149,21 @@ The cutover makes the Marketing org the primary. Both orgs keep deploying until 
 3. **Merge.** Open a pull request with the rebuilt files and merge it. Both orgs deploy, Marketing first.
 4. **Hand over the pages.** Give the rebuilt `web-src/self-guided.html`, `web-src/facilitator.html` and
    `web-src/aem-facilitator.html` (and `web-src/facilitator-attendees.html` if it is hosted there) to the landing.adobe.com page owner to upload. From then on, people's answers go to
-   the Marketing org.
+   the Marketing org. If the Marketing org has the `shared-questions` feature, hand over `web-src/self-guided-shared.html`
+   as the self-guided page instead of `web-src/self-guided.html`. Don't hand it over before the cutover: it saves to the
+   Marketing org.
 5. **Copy the delta.** Once the new pages are live, run `copy-data.js` again, dry run first, to bring over what people
    saved in the old org in the meantime.
-6. **Soak.** Let it run for a while, and watch the Marketing org's admin viewer (Errors and LLM log pages).
-7. **Retire the old org.**
+6. **Give the old org the shared questions**, so that both orgs work the same way while it still runs. Not before step 4:
+   until then the live pages use its Stage. Its `facilitator-led` set has only 23 questions, so add what is missing to
+   each of its workspaces, with `--dry-run` first (both scripts only add):
+   - `node scripts/seed-questions.js --file <old>.json --questions scripts/facilitator-feedback-questions.json`
+   - `node scripts/add-question-options.js --file <old>.json --options scripts/owner-role-options.json`
+
+   Then follow "One set of questions for both CJA audiences" for the old org. Its hosted pages were replaced in step 4, so
+   there is no page to hand over.
+7. **Soak.** Let it run for a while, and watch the Marketing org's admin viewer (Errors and LLM log pages).
+8. **Retire the old org.**
    - Remove the `old` jobs from `deploy-stage.yml` and `deploy-prod.yml`, and the `stage` / `production` GitHub Environments.
    - Remove the old org from `environments.json`, then rebuild and test.
    - Run `aio app undeploy` in the old org's workspaces.

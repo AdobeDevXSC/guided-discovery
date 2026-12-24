@@ -1,6 +1,6 @@
 const settings = require('../../lib/settings')
 const { errorResult } = require('../messages')
-const { nameOf, assessmentArgument, pageArgument, loadSetting, sharedNote, changedLine } = require('../content')
+const { nameOf, onlyHere, assessmentArgument, pageArgument, loadSetting, sharedNote, changedLine } = require('../content')
 const { block, inline, paragraphs, pick, plural, splitText } = require('../text')
 
 const sizeOf = (text) => plural(text.length, 'character')
@@ -22,7 +22,7 @@ module.exports = {
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
     const { doc, shared } = await loadSetting(client, settings.SKILL_KEY, args.assessment)
-    if (!doc) return `${nameOf(args.assessment)} has no skill, so no wrap-up guide can be written for it.`
+    if (!doc) return `The ${nameOf(args.assessment)} has no skill, so no wrap-up guide can be written for it.`
     const files = doc.files || []
 
     let text = doc.text
@@ -36,9 +36,9 @@ module.exports = {
     const page = pick(splitText(text), args.page)
     if (page.problem) return errorResult(page.problem)
     return paragraphs(
-      `${args.file ? 'A resource file of the skill' : 'Skill'} for ${nameOf(args.assessment)}: ${sizeOf(text)}. ${page.label}`.trim(),
+      `${args.file ? 'A resource file of the skill' : 'Skill'} for the ${nameOf(args.assessment)}: ${sizeOf(text)}. ${page.label}`.trim(),
       block('names', [`Skill name: ${inline(doc.name) || 'none'}`, args.file && `File: ${args.file}`].filter(Boolean).join('\n')),
-      [changedLine(doc), shared ? sharedNote('skill') : 'This skill belongs to this assessment only.'].filter(Boolean).join('\n'),
+      [changedLine(doc), shared ? sharedNote('skill') : `This skill belongs to ${onlyHere(args.assessment)}.`].filter(Boolean).join('\n'),
       !args.file && (files.length
         ? `It has ${plural(files.length, 'resource file')}, sent to Claude with it:\n${block('files', files.map((f) => `- ${f.path}: ${sizeOf(f.text)}`).join('\n'))}`
         : 'It has no resource files.'),

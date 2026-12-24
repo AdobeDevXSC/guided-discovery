@@ -1,7 +1,10 @@
 import React from 'react';
 import { Fields, fmt } from './Detail';
 import ProfileAnswers from './ProfileAnswers';
-import TITLES from '../../actions/assessments/titles.json';
+import CATALOG from '../../actions/assessments/catalog.json';
+
+// What each assessment is called: the product (CJA, AEM Sites) and the audience (self-guided, facilitator-led).
+export const TITLES = Object.fromEntries(CATALOG.assessments.flatMap((p) => p.audiences.map((a) => [a.id, a.title])));
 
 // Assessments shown in the viewer, one tab each (the tab bar only appears once there are two).
 // Each entry reads one admin-action dataset and lists the profile collected on that
@@ -59,8 +62,6 @@ function ProfileBody({ item, auth }) {
 export const ASSESSMENTS = {
   'self-guided': {
     label: TITLES['self-guided'],
-    group: 'CJA',
-    tabLabel: 'Self-guided assessment',
     dataset: 'assessments',
     assessment: 'self-guided',
     file: 'self-guided-assessment-profiles',
@@ -119,28 +120,20 @@ export const ASSESSMENTS = {
 ASSESSMENTS['facilitator-led'] = {
   ...ASSESSMENTS['self-guided'],
   label: TITLES['facilitator-led'],
-  tabLabel: 'Facilitator-led assessment',
   assessment: 'facilitator-led',
   file: 'facilitator-led-assessment-profiles',
 };
 
-// AEM Sites: the facilitator-led AEM Sites modernization assessment (web-src/aem-facilitator.html).
+// AEM Sites has a facilitator-led assessment only (web-src/aem-facilitator.html).
 ASSESSMENTS['aem-sites'] = {
   ...ASSESSMENTS['self-guided'],
   label: TITLES['aem-sites'],
-  group: 'AEM',
-  tabLabel: 'Facilitator-led assessment',
   assessment: 'aem-sites',
   file: 'aem-sites-assessment-profiles',
 };
 
-// The viewer's tabs, grouped by product (in ASSESSMENTS order) under a small eyebrow label.
-export const ASSESSMENT_GROUPS = Object.entries(ASSESSMENTS).reduce((groups, [key, a]) => {
-  const last = groups[groups.length - 1];
-  if (last && last.name === a.group) last.keys.push(key);
-  else groups.push({ name: a.group, keys: [key] });
-  return groups;
-}, []);
+// The viewer's tabs, grouped by product under a small eyebrow label.
+export const ASSESSMENT_GROUPS = CATALOG.assessments.map((p) => ({ name: p.name, keys: p.audiences.map((a) => a.id) }));
 
 const words = (id) => (id ? String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 

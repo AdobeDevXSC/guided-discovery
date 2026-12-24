@@ -1,7 +1,7 @@
 // The tools that change questions. Each takes a list and makes all of it or nothing, in one draft; see ../drafts.js.
 const bank = require('../../lib/versions-questions')
 const { NEW_TYPES } = require('../../lib/questions')
-const { assessmentArgument, loadQuestions, nameOf } = require('../content')
+const { assessmentArgument, bankName, loadQuestions, nameOf } = require('../content')
 const { Refusal, draftArgument, edit, guarded } = require('../drafts')
 const { problemLines, quote, warningLines } = require('../describe')
 const { inline } = require('../text')
@@ -67,8 +67,8 @@ function sectionReused (before, title) {
 }
 
 /**
- * Makes `items` one after the other. step(content, item, index, before) => { content, problems?, warnings? } with both as
- * sentences; `before` is the content before the first item. What the changes do to the scoring is said once, about all of them together.
+ * Makes `items` one after the other. step(content, item, index, before) => { content, problems?, warnings?, moved? }, the first two
+ * as sentences and `moved` the { question } or { section } it was asked to move; `before` is the content before the first item. What the changes do to the scoring is said once, about all of them together.
  */
 function each (assessment, items, step) {
   return (live) => {
@@ -76,13 +76,15 @@ function each (assessment, items, step) {
     let content = before
     const problems = []
     const warnings = []
+    const moved = []
     items.forEach((item, i) => {
       const r = step(content, item, i, before)
       if (r.problems && r.problems.length) problems.push(...r.problems)
       else content = r.content
+      if (r.moved) moved.push(r.moved)
       warnings.push(...(r.warnings || []))
     })
-    return { content, problems, warnings: [...new Set(warnings), ...warningLines(bank.changeWarnings(assessment, before, content))] }
+    return { content, problems, moved, warnings: [...new Set(warnings), ...warningLines(bank.changeWarnings(assessment, before, content))] }
   }
 }
 
@@ -233,7 +235,7 @@ const reorderQuestions = tool({
     if ((m.question === undefined) === (m.section === undefined)) return { problems: [`Move ${i + 1}: name either a question or a section.`] }
     if (m.question !== undefined && !titled(content, m.question)) return { problems: [noQuestion(m.question)] }
     const r = bank.reorder(content, { questionId: m.question, section: m.section, position: m.position }, { assessment })
-    return { content: r.content, problems: m.section !== undefined && r.errors.section ? [`There is no section with the key "${inline(m.section)}". The sections are: ${sectionList(content)}.`] : helperErrors(`Move ${i + 1}`, r.errors) }
+    return { content: r.content, moved: { question: m.question, section: m.section }, problems: m.section !== undefined && r.errors.section ? [`There is no section with the key "${inline(m.section)}". The sections are: ${sectionList(content)}.`] : helperErrors(`Move ${i + 1}`, r.errors) }
   }
 }, 'moves')
 
@@ -268,7 +270,7 @@ const copyQuestions = {
   title: 'Copy questions from another assessment',
   description: `Copies questions from one assessment to another: the published wording, help text, required setting and options. The original isn't changed, and later changes to it aren't copied. Questions with a custom layout can't be copied. Copies aren't scored. ${DRAFT}`,
   inputSchema: input({
-    from: { ...assessmentArgument, description: `Assessment to copy from: ${assessmentArgument.enum.join(', ')}.` },
+    from: { ...assessmentArgument, description: `Assessment to copy from: ${assessmentArgument.enum.map(nameOf).join(', ')}.` },
     questions: questionKeys('Keys of the questions to copy, from the other assessment. Leave out only when the person wants all of them.'),
     section: text('Key or title of a section here, to put them all in. Left out: each goes in the section with the same key as where it comes from, which is added if needed.'),
     new_section: text('Title of a new section to put them all in, instead of `section`.')
@@ -284,7 +286,7 @@ const copyQuestions = {
         const before = live || { questions: [] }
         const source = { questions: (await loadQuestions(client, args.from)).map(bank.cleanQuestion) }
         const unknown = (args.questions || []).filter((id) => !titled(source, id))
-        if (unknown.length) return { content: before, problems: [`${nameOf(args.from)} has no question with the key ${unknown.map((id) => `"${inline(id)}"`).join(', ')}. show_questions lists its keys.`] }
+        if (unknown.length) return { content: before, problems: [`The ${bankName(args.from)} has no question with the key ${unknown.map((id) => `"${inline(id)}"`).join(', ')}. show_questions lists its keys.`] }
         let place = {}
         if (args.section !== undefined || args.new_section !== undefined) {
           const found = sectionFor(before, args)
@@ -293,9 +295,9 @@ const copyQuestions = {
         }
         const r = bank.copyFrom(before, source, { questionIds: args.questions, assessment: args.assessment, ...place })
         const problems = problemLines(r.errors)
-        if (!problems.length && !r.copied.length) problems.push(...(r.skipped.length ? warningLines(r.warnings) : [`${nameOf(args.from)} has no questions to copy.`]))
+        if (!problems.length && !r.copied.length) problems.push(...(r.skipped.length ? warningLines(r.warnings) : [`The ${bankName(args.from)} has no questions to copy.`]))
         const twins = r.copied.flatMap(({ from }) => twinOf(before, titled(source, from).title))
-        return { content: r.content, problems, warnings: [...twins, ...sectionReused(before, args.new_section), ...warningLines(r.warnings)], notes: [`Copied from ${nameOf(args.from)}: ${r.copied.length}. Not copied: ${r.skipped.length}.`] }
+        return { content: r.content, problems, warnings: [...twins, ...sectionReused(before, args.new_section), ...warningLines(r.warnings)], notes: [`Copied from the ${bankName(args.from)}: ${r.copied.length}. Not copied: ${r.skipped.length}.`] }
       }
     })
   })

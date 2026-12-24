@@ -1,7 +1,7 @@
 // The tools that change what a wrap-up guide is made from: the skill, the prompt and the template. Each saves to a draft;
 // see ../drafts.js.
 const settings = require('../../lib/settings')
-const { assessmentArgument, nameOf } = require('../content')
+const { assessmentArgument, nameOf, thisOne } = require('../content')
 const { OWN, SHARED, Refusal, appliesToArgument, draftArgument, edit, guarded, targetOf } = require('../drafts')
 const { problemLines } = require('../describe')
 const { applyEdits, editsArgument } = require('../replace')
@@ -35,13 +35,13 @@ function needSomething (args, fields) {
 // Which skill or template is changed, with what the person has to know about that choice.
 function choice (what, args) {
   if (args.applies_to === SHARED && !settings.SHARED_SETTING_ASSESSMENTS.includes(args.assessment)) {
-    throw new Refusal(`${nameOf(args.assessment)} never uses the shared ${what}, so changing that would have no effect on it. Nothing was saved. To change its own ${what}, use applies_to: ${OWN}.`)
+    throw new Refusal(`The ${nameOf(args.assessment)} never uses the shared ${what}, so changing that would have no effect on it. Nothing was saved. To change its own ${what}, use applies_to: ${OWN}.`)
   }
   return ({ live }) => {
     if (args.applies_to === SHARED || !live.none) return []
     return [live.fallback
-      ? `Until now ${nameOf(args.assessment)} used the shared ${what}. This draft is a separate copy of it. Once it is published, later changes to the shared ${what} no longer reach this assessment.`
-      : `${nameOf(args.assessment)} had no ${what} until now.`]
+      ? `Until now the ${nameOf(args.assessment)} used the shared ${what}. This draft is a separate copy of it. Once it is published, later changes to the shared ${what} no longer reach ${thisOne(args.assessment)}.`
+      : `The ${nameOf(args.assessment)} had no ${what} until now.`]
   }
 }
 

@@ -1,11 +1,44 @@
 // Changes to content in plain words. The assistant repeats what is here to people who aren't developers.
 const { diffQuestions, diffSkill, diffPrompt, diffTemplate } = require('../lib/versions-diff')
 const { TYPE_LABELS } = require('../lib/question-csv')
-const { CODE_CONTROLLED } = require('../lib/code-controlled-questions')
+const { CODE_CONTROLLED, PAGE_RULES } = require('../lib/code-controlled-questions')
 const { inline, plural } = require('./text')
 
 const DIFFS = { questions: diffQuestions, skill: diffSkill, prompt: diffPrompt, template: diffTemplate }
-const diffOf = (kind, before, after) => DIFFS[kind](before, after)
+function diffOf (kind, before, after) {
+  const diff = DIFFS[kind](before, after)
+  if (kind !== 'questions') return diff
+  // for pageNotes: the full question
+  const now = byId(after)
+  const full = (q) => ({ ...q, content: now.get(q.question) })
+  return { ...diff, added: diff.added.map(full), changed: diff.changed.map(full) }
+}
+
+const inOrder = (content) => [...((content && content.questions) || [])].filter((q) => !q.retired).sort((a, b) => a.order - b.order)
+const placesOf = (list) => new Map([...new Set(list)].map((x, i) => [x, i + 1]))
+const questionPlaces = (content, section) => placesOf(inOrder(content).filter((q) => q.section === section).map((q) => q.questionId))
+
+/**
+ * The diff with the questions and sections someone asked to move as the moved ones (`moved`, see edit() in drafts.js).
+ * Two orders only show that some changed places, not which of them was meant.
+ */
+function withMoves (diff, before, after, moved = []) {
+  const asked = (what) => [...new Set(moved.map((m) => m[what]).filter(Boolean))]
+  const going = (from, to) => (from && to && from !== to ? [{ from, to, asked: true }] : [])
+  const now = byId(after)
+  const questions = asked('question').flatMap((id) => {
+    const { title, section } = now.get(id)
+    return going(questionPlaces(before, section).get(id), questionPlaces(after, section).get(id)).map((m) => ({ question: id, title, section, ...m }))
+  })
+  const [was, is] = [before, after].map((c) => placesOf(inOrder(c).map((q) => q.section)))
+  const sections = asked('section').flatMap((section) => going(was.get(section), is.get(section))
+    .map((m) => ({ section, title: inOrder(after).find((q) => q.section === section).sectionTitle || section, ...m })))
+  return {
+    ...diff,
+    moved: questions.length ? questions : diff.moved,
+    sections: { ...diff.sections, moved: sections.length ? sections : diff.sections.moved }
+  }
+}
 
 const quote = (text) => `"${inline(text)}"`
 const label = (o) => quote(o.label || o.key)
@@ -19,25 +52,29 @@ const FIELDS = {
   outsideTitle: 'Title of the extra options', outsideMessage: 'Message about the extra options'
 }
 
-function fieldLines (f, q) {
+// `future`: the change hasn't happened, as when an older version might be restored
+function fieldLines (f, q, future) {
   if (f.field === 'options' || f.field === 'choices') {
     const one = f.field === 'options' ? 'option' : 'choice'
     const list = ((q && q[f.field]) || []).map((o) => quote(o.label)).join(', ')
     return [
-      ...f.relabelled.map((o) => `The ${one} ${quote(o.before)} now reads ${quote(o.after)}`),
+      ...f.relabelled.map((o) => `The ${one} ${quote(o.before)} ${future ? 'would read' : 'now reads'} ${quote(o.after)}`),
       ...f.added.map((o) => `New ${one}: ${label(o)}`),
       ...f.removed.map((o) => `Without the ${one} ${label(o)}`),
-      ...(f.reordered ? [`The ${one}s are in a new order${list ? `: ${list}` : ''}`] : []),
-      ...(f.settingsChanged.length ? [`Settings behind ${plural(f.settingsChanged.length, one)} changed`] : [])
+      ...(f.reordered ? [`The ${one}s ${future ? 'would be' : 'are'} in a new order${list ? `: ${list}` : ''}`] : []),
+      ...(f.settingsChanged.length ? [`Settings behind ${plural(f.settingsChanged.length, one)} ${future ? 'would change' : 'changed'}`] : [])
     ]
   }
-  if (f.field === 'required') return [f.after ? 'An answer is now required' : 'An answer is no longer required']
+  if (f.field === 'required') return [future
+    ? `An answer would ${f.after ? 'be' : 'no longer be'} required`
+    : f.after ? 'An answer is now required' : 'An answer is no longer required']
   if (FIELDS[f.field] && [f.before, f.after].every((v) => v === null || typeof v === 'string')) {
-    if (!f.before) return [`${FIELDS[f.field]} added: ${quote(f.after)}`]
-    if (!f.after) return [`${FIELDS[f.field]} removed (it was ${quote(f.before)})`]
+    if (!f.before) return [`${FIELDS[f.field]} ${future ? 'would be ' : ''}added: ${quote(f.after)}`]
+    if (!f.after) return [`${FIELDS[f.field]} ${future ? 'would be removed (it is' : 'removed (it was'} ${quote(f.before)})`]
+    if (future) return [`${FIELDS[f.field]} is now: ${quote(f.before)}`, `${FIELDS[f.field]} would become: ${quote(f.after)}`]
     return [`${FIELDS[f.field]} was: ${quote(f.before)}`, `${FIELDS[f.field]} is now: ${quote(f.after)}`]
   }
-  return ['A setting that isn\'t wording changed']
+  return [`A setting that isn't wording ${future ? 'would change' : 'changed'}`]
 }
 
 const nameLine = (q) => `${quote(q.title)} (key: ${q.question})`
@@ -55,25 +92,40 @@ function newQuestionLines (q) {
   ]
 }
 
+// Two neighbours that changed places, when nobody said which of them was moved: the other one, or undefined.
+function swappedWith (diff, after, { question, section, from, to, asked }) {
+  const here = (q) => q.section === section
+  if (asked || Math.abs(from - to) !== 1 || !after) return undefined
+  if ([diff.added, diff.removed, diff.retired, diff.unretired].some((list) => list.some(here)) || diff.moved.filter(here).length > 1) return undefined
+  const other = inOrder(after).filter(here)[from - 1]
+  return other && other.questionId !== question ? { question: other.questionId, title: other.title } : undefined
+}
+
 // `rows` (question key -> row in a spreadsheet) is said before each question.
 // `keepsLater`: "removed" can only mean added live after the draft began, and publishing keeps those.
-function questionsText (diff, before, after, { keepsLater, rows } = {}) {
+function questionsText (diff, before, after, { keepsLater, rows, future } = {}) {
+  const heading = (past, then) => (future ? `QUESTIONS THAT WOULD ${then}` : past)
   const named = (q) => `${rows && rows.has(q.question) ? `Row ${rows.get(q.question)}: ` : ''}${nameLine(q)}`
   const now = byId(after)
   const sections = new Map([...((before && before.questions) || []), ...((after && after.questions) || [])].map((q) => [q.section, q.sectionTitle || q.section]))
   const groups = [
-    ['NEW QUESTIONS', diff.added.flatMap((q) => [`- ${named(q)}, in the section ${quote(sections.get(q.section))}`, ...(now.has(q.question) ? newQuestionLines(now.get(q.question)) : [])])],
-    ['CHANGED QUESTIONS', diff.changed.flatMap((q) => [`- ${named(q)}`, ...q.fields.flatMap((f) => fieldLines(f, now.get(q.question))).map((l) => `    ${l}`)])],
-    ['RETIRED QUESTIONS (no longer asked, saved answers are kept)', diff.retired.map((q) => `- ${named(q)}`)],
-    ['QUESTIONS BROUGHT BACK', diff.unretired.map((q) => `- ${named(q)}`)],
-    ['MOVED QUESTIONS', [
-      ...diff.moved.map((q) => `- ${named(q)}: from place ${q.from} to place ${q.to} in the section ${quote(sections.get(q.section))}`),
+    [heading('NEW QUESTIONS', 'BE ADDED'), diff.added.flatMap((q) => [`- ${named(q)}, in the section ${quote(sections.get(q.section))}`, ...(now.has(q.question) ? newQuestionLines(now.get(q.question)) : [])])],
+    [heading('CHANGED QUESTIONS', 'CHANGE'), diff.changed.flatMap((q) => [`- ${named(q)}`, ...q.fields.flatMap((f) => fieldLines(f, now.get(q.question), future)).map((l) => `    ${l}`)])],
+    [`${heading('RETIRED QUESTIONS', 'BE RETIRED')} (no longer asked, saved answers are kept)`, diff.retired.map((q) => `- ${named(q)}`)],
+    [heading('QUESTIONS BROUGHT BACK', 'COME BACK'), diff.unretired.map((q) => `- ${named(q)}`)],
+    [heading('MOVED QUESTIONS', 'MOVE'), [
+      ...diff.moved.map((q) => {
+        const other = swappedWith(diff, after, q)
+        return other
+          ? `- ${named(q)} and ${nameLine(other)} ${future ? 'would change' : 'changed'} places in the section ${quote(sections.get(q.section))}`
+          : `- ${named(q)}: from place ${q.from} to place ${q.to} in the section ${quote(sections.get(q.section))}`
+      }),
       ...[...new Set(diff.moved.map((q) => q.section))].map((s) => `  New order in ${quote(sections.get(s))}: ${orderIn(after, s)}`)
     ]],
     ['SECTIONS', [
       ...diff.sections.added.map((s) => `- New section: ${quote(s.title)}`),
-      ...diff.sections.renamed.map((s) => `- The section ${quote(s.before)} is now called ${quote(s.after)}`),
-      ...diff.sections.moved.map((s) => `- The section ${quote(s.title)} moved from place ${s.from} to place ${s.to}`)
+      ...diff.sections.renamed.map((s) => `- The section ${quote(s.before)} ${future ? 'would be' : 'is now'} called ${quote(s.after)}`),
+      ...diff.sections.moved.map((s) => `- The section ${quote(s.title)} ${future ? 'would move' : 'moved'} from place ${s.from} to place ${s.to}`)
     ]],
     [keepsLater ? 'ADDED LIVE IN THE MEANTIME (kept as they are)' : 'NOT IN THIS VERSION', diff.removed.map((q) => `- ${named(q)}`)]
   ].filter(([, lines]) => lines.length)
@@ -132,37 +184,63 @@ function textLines (diff, before, after) {
   return out
 }
 
-const CUT = 'Lines that start with - were taken out, lines that start with + were added.'
-
-function longText (kind, diff, before, after) {
+function longText (kind, diff, before, after, { future } = {}) {
+  const CUT = `Lines that start with - ${future ? 'would be' : 'were'} taken out, lines that start with + ${future ? 'would be' : 'were'} added.`
   const what = { skill: 'INSTRUCTIONS', prompt: 'PROMPT', template: 'TEMPLATE' }[kind]
   const old = before || {}
   const now = after || {}
   const parts = []
-  if (diff.created) parts.push(`There was no ${kind} of its own before.`)
+  if (diff.created) parts.push(future ? `There is no ${kind} of its own now.` : `There was no ${kind} of its own before.`)
+  if (diff.deleted && future) return kind === 'prompt' ? 'The prompt would be removed.' : `There would be no separate ${kind} any more. An assessment that can use the shared ${kind} would go back to that one.`
   if (diff.deleted) return kind === 'prompt' ? 'The prompt is removed.' : `There is no separate ${kind} any more. An assessment that can use the shared ${kind} goes back to that one.`
-  if (diff.name) parts.push(`NAME\n${diff.name.before ? `Was: ${quote(diff.name.before)}\nIs now: ${quote(diff.name.after)}` : quote(diff.name.after)}`)
+  if (diff.name) parts.push(`NAME\n${diff.name.before ? `${future ? 'Is now' : 'Was'}: ${quote(diff.name.before)}\n${future ? 'Would become' : 'Is now'}: ${quote(diff.name.after)}` : quote(diff.name.after)}`)
   if (!diff.text.same) parts.push(`${what} (${CUT})\n${textLines(diff.text, old.text, now.text).join('\n')}`)
   if (diff.files) {
     const at = (content, path) => ((content.files || []).find((f) => f.path === path) || {}).text || ''
-    if (diff.files.added.length) parts.push(`FILES ADDED\n${diff.files.added.map((p) => `- ${p}: ${plural(at(now, p).length, 'character')}`).join('\n')}`)
-    if (diff.files.removed.length) parts.push(`FILES REMOVED\n${diff.files.removed.map((p) => `- ${p}`).join('\n')}`)
+    if (diff.files.added.length) parts.push(`FILES ${future ? 'THAT WOULD BE ' : ''}ADDED\n${diff.files.added.map((p) => `- ${p}: ${plural(at(now, p).length, 'character')}`).join('\n')}`)
+    if (diff.files.removed.length) parts.push(`FILES ${future ? 'THAT WOULD BE ' : ''}REMOVED\n${diff.files.removed.map((p) => `- ${p}`).join('\n')}`)
     for (const f of diff.files.changed) parts.push(`FILE ${f.path} (${CUT})\n${textLines(f.text, at(old, f.path), at(now, f.path)).join('\n')}`)
-    if (diff.files.reordered) parts.push('The files are in a new order.')
+    if (diff.files.reordered) parts.push(`The files ${future ? 'would be' : 'are'} in a new order.`)
   }
   return parts.join('\n\n') || 'No changes.'
 }
 
-/** What `diff` changes, as text for inside block(). `before` and `after` are the contents it was made from. */
+/** What `diff` changes, as text for inside block(). `before` and `after` are the contents it was made from. options: { future, keepsLater, rows }. */
 function changesText (kind, diff, before, after, options) {
-  return kind === 'questions' ? questionsText(diff, before, after, options) : longText(kind, diff, before, after)
+  return kind === 'questions' ? questionsText(diff, before, after, options) : longText(kind, diff, before, after, options)
 }
 
 /* ---- notes about question changes ---- */
 
-/** What the assessment page decides itself about the questions that a diff changes. */
-function pageNotes (assessment, diff) {
+// Reasons in lib/code-controlled-questions.js that say where the page puts a question, whatever its place in the order is.
+const OWN_PLACE = /always (the first|comes? )|its place|comes? first (among|in this section)|on one scale|text field under|field in the form|don't see this as a question/
+const NO_EFFECT = 'So this move has little or no effect on the page.'
+
+/** The questions in use that `question` was before and is now after, or the other way round. */
+function passedBy (question, section, before, after) {
+  const [was, is] = [before, after].map((c) => questionPlaces(c, section))
+  const flipped = (id) => was.has(id) && is.has(id) && (was.get(id) < was.get(question)) !== (is.get(id) < is.get(question))
+  return inOrder(after).filter((q) => q.section === section && q.questionId !== question && flipped(q.questionId))
+    .map((q) => ({ question: q.questionId, title: q.title, section }))
+}
+
+// About the page's own button (`notSure` of PAGE_RULES), which every question has, one with a text field too.
+const SAME_ANSWER = 'An answer with the same text makes two buttons that look the same, and only yours is saved as an answer. Please use other words, or leave it out.'
+const CAN_BE_PASSED = 'Someone who picks it can go on, but no answer is saved. A required question can therefore still have no answer.'
+
+/**
+ * What the assessment page decides itself about the questions that a diff changes. `before` and `after` are its contents.
+ * Shared questions are listed there under the key they are stored under, and each reason names the page when it isn't all.
+ */
+function pageNotes (assessment, diff, before, after) {
   const notes = []
+  const rules = PAGE_RULES[assessment]
+  const checkRules = (q, options, required) => {
+    if (!rules) return
+    const note = (text) => notes.push(`About ${quote(q.title)}: the page adds its own button "${rules.notSure}" below every question. ${text}`)
+    if (options.some((o) => String(o.label).trim().toLowerCase() === rules.notSure.toLowerCase())) note(SAME_ANSWER)
+    if (required) note(CAN_BE_PASSED)
+  }
   const add = (q, wanted) => {
     for (const c of CODE_CONTROLLED) {
       if (c.assessment === assessment && c.question === q.question && c.section === q.section && wanted(c)) notes.push(`About ${quote(q.title)}: ${c.reason}`)
@@ -172,16 +250,33 @@ function pageNotes (assessment, diff) {
     const options = q.fields.find((f) => f.field === 'options')
     const relabelled = new Set(((options && options.relabelled) || []).map((o) => o.key))
     const added = Boolean(options && options.added.length)
+    const mustAnswer = q.fields.find((f) => f.field === 'required')
+    if (options) checkRules(q, [...options.added, ...(options.relabelled || []).map((o) => ({ label: o.after }))])
+    if (mustAnswer && mustAnswer.after) checkRules(q, [], true)
     const wording = q.fields.some((f) => f.field === 'title' || f.field === 'help')
     add(q, (c) => {
       if (c.option) return relabelled.has(c.option)
       if (c.kind === 'text') return wording || relabelled.size > 0 || added
       if (c.kind === 'layout') return added || Boolean(options && options.reordered)
+      if (c.kind === 'required') return Boolean(mustAnswer)
       if (c.kind === 'rule') return added || relabelled.size > 0 || q.fields.some((f) => f.field === 'title')
       return false
     })
   }
-  for (const q of diff.moved) add(q, (c) => !c.option && (c.kind === 'layout' || c.kind === 'order'))
+  for (const q of diff.added) {
+    const { options = [], required } = q.content || {}
+    checkRules(q, options, required)
+  }
+  const seen = new Set()
+  for (const moved of diff.moved) {
+    for (const q of [moved, ...(before && after ? passedBy(moved.question, moved.section, before, after) : [])]) {
+      if (seen.has(q.question)) continue
+      seen.add(q.question)
+      const from = notes.length
+      add(q, (c) => !c.option && (c.kind === 'layout' || c.kind === 'order') && OWN_PLACE.test(c.reason))
+      if (notes.length > from) notes[notes.length - 1] += ` ${NO_EFFECT}`
+    }
+  }
   for (const q of diff.retired) add(q, (c) => !c.option && c.kind === 'rule')
   return [...new Set(notes)]
 }
@@ -217,4 +312,4 @@ function problemLines (errors) {
   return Object.entries(errors).map(([field, message]) => `${capital(fieldName(field))}: ${inline(message).replace(/\.$/, '').replace(/^required$/, 'this can\'t be empty')}.`)
 }
 
-module.exports = { diffOf, changesText, pageNotes, warningLines, problemLines, quote }
+module.exports = { diffOf, withMoves, changesText, pageNotes, warningLines, problemLines, quote }

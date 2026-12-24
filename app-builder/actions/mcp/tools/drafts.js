@@ -2,11 +2,11 @@
 const { createStore, ContentError, MAX_NOTE, hashOf } = require('../../lib/versions')
 const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
-const { ADMIN_ASSESSMENT_IDS, assessmentArgument, pageArgument } = require('../content')
+const { ADMIN_ASSESSMENT_IDS, argumentsFor, assessmentArgument, keysOf, pageArgument, questionSetOf } = require('../content')
 const {
   PREVIEW_OFFER, Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, codeLine, contentName, draftSummary, guarded, isLiveChange, readDraftCode, readSeenCode, seenCode, sharedLine, staleDraft, verb, when
 } = require('../drafts')
-const { changesText, diffOf, pageNotes, warningLines } = require('../describe')
+const { changesText, pageNotes, warningLines } = require('../describe')
 const { errorResult } = require('../messages')
 const { contentPages } = require('../content-pages')
 const { questionsMessage } = require('../rebuild')
@@ -59,10 +59,10 @@ async function conflictText (store, kind, assessment, conflict, { live }, user) 
 // Everything the arguments can mean, as [{ kind, assessment }] with '' for what is shared.
 function targetsOf ({ assessment, what, applies_to: appliesTo }) {
   const kinds = what ? [what] : WHATS
-  const ids = assessment ? [assessment] : ADMIN_ASSESSMENT_IDS
+  const ids = assessment ? keysOf(assessment) : ADMIN_ASSESSMENT_IDS
   return kinds.flatMap((kind) => {
     if (kind === 'prompt') return [{ kind, assessment: '' }]
-    if (kind === 'questions') return ids.map((id) => ({ kind, assessment: id }))
+    if (kind === 'questions') return [...new Set(ids.map((id) => questionSetOf(id)))].map((id) => ({ kind, assessment: id }))
     const shared = appliesTo === SHARED || (appliesTo !== OWN && ids.some((id) => SHARED_SETTING_ASSESSMENTS.includes(id)))
     return [...(appliesTo === SHARED ? [] : ids.map((id) => ({ kind, assessment: id }))), ...(shared ? [{ kind, assessment: '' }] : [])]
   })
@@ -71,8 +71,8 @@ function targetsOf ({ assessment, what, applies_to: appliesTo }) {
 // How to ask show_draft for one of them.
 function pointer ({ kind, assessment }) {
   if (kind === 'prompt') return 'what: prompt'
-  if (kind === 'questions') return `what: questions, assessment: ${assessment}`
-  return assessment ? `what: ${kind}, assessment: ${assessment}, applies_to: ${OWN}` : `what: ${kind}, applies_to: ${SHARED}`
+  if (kind === 'questions') return `what: questions, ${argumentsFor(kind, assessment)}`
+  return assessment ? `what: ${kind}, ${argumentsFor(kind, assessment)}, applies_to: ${OWN}` : `what: ${kind}, applies_to: ${SHARED}`
 }
 
 async function findDrafts (store, args) {
@@ -147,7 +147,7 @@ const showDraft = {
     }
 
     const before = state.live.none && state.live.fallback ? state.live.fallback.content : state.live.content
-    const notes = [...new Set([...warningLines(warnings), ...(kind === 'questions' ? pageNotes(assessment, diff) : [])])]
+    const notes = [...new Set([...warningLines(warnings), ...(kind === 'questions' ? pageNotes(assessment, diff, before, state.draft.content) : [])])]
     const text = [
       changesText(kind, diff, before, state.draft.content, { keepsLater: conflict === 'live' }),
       notes.length && `GOOD TO KNOW\n${notes.map((n) => `- ${n}`).join('\n')}`,

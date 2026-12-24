@@ -79,6 +79,8 @@ describe('MCP sign-in check', () => {
     const init = await post({ id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
     expect(init.body).toMatchObject({ id: 0, result: { protocolVersion: '2025-06-18' } })
     expect(init.body.result.instructions).toMatch(/Do not look up or mention GitHub/)
+    expect(init.body.result.instructions).toMatch(/If the person says only "CJA", ask which of the two they mean, or both/)
+    expect(init.body.result.instructions).toMatch(/"AEM" means that one, and there is no self-guided one/)
     expect((await post({ method: 'notifications/initialized' })).statusCode).toBe(202)
     const { tools } = (await post({ id: 1, method: 'tools/list' })).body.result
     const r = await post({ id: 2, method: 'tools/call', params: { name: tools[0].name, arguments: {} } })
@@ -140,6 +142,17 @@ describe('MCP sign-in check', () => {
     const r = await callTool('rename', { title: 'x' })
     expect(r.isError).toBe(true)
     expect(JSON.stringify([r, log.mock.calls])).not.toContain('secret')
+    expect(r.content[0].text).toMatch(/may not have been completed/)
+  })
+
+  test('a reading tool that fails says that nothing was changed', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const handler = async () => { throw new Error('secret content') }
+    const { call } = createRegistry([{ ...renameTool, open: true, annotations: { readOnlyHint: true }, handler }])
+    expect(await call('rename', { args: { title: 'x' }, params: {}, user: {} })).toMatchObject({
+      isError: true,
+      content: [{ text: 'Something went wrong and I couldn\'t read that. Nothing was changed. Try again in a few minutes.' }]
+    })
   })
 
   test('a token that isn\'t an access token gets a 401', async () => {

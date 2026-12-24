@@ -1,5 +1,6 @@
 // Every tool of the MCP server; see ../registry.js for what a tool is. Add one here, on its own or in a list with related ones, and list it below,
-// and keep INSTRUCTIONS in ../index.js in step.
+// and keep the instructions in ../index.js in step. A tool that takes an assessment and isn't about its questions also
+// needs a line in ../audiences.js.
 module.exports = [
   require('./who-am-i'),
   require('./list-assessments'),

@@ -201,7 +201,7 @@ const profileApi = {
         ['op', '"create"', 'yes', ''],
         ['profile', 'object', 'yes', 'The fields in the next table.'],
         ['consent', 'boolean', 'yes', 'Must be `true` (marketing contact consent). Anything else fails with `errors.consent`.'],
-        ['assessment', 'string', 'no', 'Which assessment: `self-guided` (default) or `facilitator-led`. Unknown values fail with `errors.assessment`. Start the response with the same value, or it won\'t link to this profile.'],
+        ['assessment', 'string', 'no', 'Which assessment: `self-guided` (default), `facilitator-led` or `aem-sites`. Unknown values fail with `errors.assessment`. Start the response with the same value, or it won\'t link to this profile.'],
         ['source', 'object | string', 'no', '`{ source, pageUrl, referrer, utm: { source, medium, campaign, term, content } }`. A plain string is taken as `source.source`. `source.source` must match `[\\w.:/\\- ]{0,100}` or it is stored empty; other values are truncated (500 / 100 characters).'],
         ['website', 'string', 'no', 'Honeypot. Leave it out.'],
       ],
@@ -322,7 +322,7 @@ const responsesApi = {
   action: 'guided-discovery',
   intro: [
     'The person\'s answers to an assessment run. Collection `assessment_responses`, one document per run. A response stores only a reference to the profile (`submissionId` and `userId`), never the profile itself.',
-    'Two assessments share this API: `self-guided` (the public page) and `facilitator-led` (a facilitator runs it with the client, as an executive or a practitioner session). Each run records its `assessment`, and facilitator-led runs also record their `view`. Both have the same questions and scoring rules today, but each has its own question bank, edited separately.',
+    'Three assessments share this API. CJA has two audiences and AEM Sites one: `self-guided` is the CJA self-guided assessment (the public page), `facilitator-led` the CJA facilitator-led assessment, and `aem-sites` the AEM Sites facilitator-led assessment. A facilitator runs the last two with the client, as an executive or a practitioner session. Each run records its `assessment`, and `facilitator-led` and `aem-sites` runs also record their `view`. Each has its own stored questions, except where the `shared-questions` feature is on (in no environment yet): there both CJA audiences use one set. Those two use the same scoring rules.',
     'Answers are checked against the question bank for that assessment (sections discovery, data-foundations, segmentation, identity, governance, roles, strategy-adoption; list them with `GET ?op=questions`). Every answer value is an array of strings; see Answer value formats.',
     'Responses carry `Cache-Control: no-store`. A POST may also be sent as `text/plain` (for example `navigator.sendBeacon` on tab close); the body is still parsed as JSON.',
   ],
@@ -337,8 +337,8 @@ const responsesApi = {
       summary: '`op: "start"`. Creates a response with status `started` and returns its `responseId`. Pass the profile\'s `submissionId` as `leadRef` to link them.',
       fields: [
         ['op', '"start"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`. Unknown values fail with `errors.assessment`.'],
-        ['view', 'string', 'facilitator-led only', 'Which session ran: `executive` or `practitioner`. Required for `facilitator-led`, not accepted for `self-guided`. Stored on the response and returned by resume, `op=answers`, admin `profile-answers`, and the Send to AI input.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`. Unknown values fail with `errors.assessment`.'],
+        ['view', 'string', 'facilitator-led and aem-sites only', 'Which session ran: `executive` or `practitioner`. Required for `facilitator-led` and `aem-sites`, not accepted for `self-guided`. Stored on the response and returned by resume, `op=answers`, admin `profile-answers`, and the Send to AI input.'],
         ['leadRef', 'uuid | { submissionId }', 'no', 'The profile\'s `submissionId`. Linked only if that profile exists and belongs to the same assessment; otherwise the response starts unlinked (`linked: false`, no error).'],
         ['source', 'object | string', 'no', 'Same shape and cleaning as the profile `source`.'],
         ['contentVersion', 'string', 'no', 'Free-form label for the content the client rendered, up to 40 characters.'],
@@ -520,7 +520,7 @@ const responsesApi = {
         ['op', '"answers"', 'yes', ''],
         ['userId', 'uuid', 'yes', 'From the profile `create` response.'],
         ['responseId', 'uuid', 'yes', 'Any response of this person (the resume token their browser keeps). Proves the caller is that person.'],
-        ['assessment', 'string', 'no', 'Only runs of this assessment: `self-guided` or `facilitator-led`.'],
+        ['assessment', 'string', 'no', 'Only runs of this assessment: `self-guided`, `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -637,7 +637,7 @@ const questionsApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['op', '"questions"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -665,7 +665,7 @@ const questionsApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['dataset', '"questions"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -683,7 +683,10 @@ const questionsApi = {
       ],
       curl: curlGet('assessments-admin', 'dataset=questions&assessment=self-guided', ADMIN_CURL_HEADERS),
       fetch: fetchGet('assessments-admin', 'dataset=questions&assessment=self-guided', ADMIN_FETCH_HEADERS),
-      notes: ['Stored options use `id` (the key) and may carry seeded extras such as `capabilities`, which saving keeps.'],
+      notes: [
+        'Stored options use `id` (the key) and may carry seeded extras such as `capabilities`, which saving keeps.',
+        'Where the two CJA audiences share their questions (the `shared-questions` feature, on in no environment yet), `self-guided` and `facilitator-led` return the same questions, stored under `facilitator-led`, plus `audiences`: the assessment keys that share them. `question-save` under either key changes them for both.',
+      ],
     },
     {
       id: 'questions-save',
@@ -692,7 +695,7 @@ const questionsApi = {
       summary: '`op: "question-save"` on `assessments-admin`. Creates a question, or updates a saved one when `question.update` is true. Requires an Adobe IMS user token.',
       fields: [
         ['op', '"question-save"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
         ['question.questionId', 'string', 'yes', 'The key: lowercase letters, numbers and hyphens, up to 64. Fixed once saved.'],
         ['question.update', 'boolean', 'for updates', '`true` to update a saved question (404 if it does not exist). Without it the call creates, and a key that is already used is rejected.'],
         ['question.section', 'string', 'new only', 'Section key. An existing section, or a new one (then `sectionTitle` is required). Ignored on update.'],
@@ -806,7 +809,7 @@ const adminApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['dataset', '"assessments" | "responses"', 'no', 'Defaults to `assessments`.'],
-        ['assessment', 'string', 'no', 'Filter by assessment: `self-guided` or `facilitator-led`.'],
+        ['assessment', 'string', 'no', 'Filter by assessment: `self-guided`, `facilitator-led` or `aem-sites`.'],
         ['status', '"started" | "in_progress" | "completed"', 'no', 'Filter by status.'],
         ['limit', 'integer', 'no', '1 to 500, default 200.'],
         ['skip', 'integer', 'no', 'Records to skip, for paging. Default 0.'],
@@ -886,7 +889,7 @@ const adminApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['dataset', '"answers-export"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -1160,7 +1163,7 @@ export const WALKTHROUGH = {
 // ---------- answer value formats ----------
 
 export const ANSWER_FORMATS = {
-  intro: 'Every question stores an array of strings. What each string looks like depends on the question display (the `display` field of `GET ?op=questions`). `-single` displays and sliders take at most one value; unknown questions, options or choices are rejected. With `answer`, a single string is the same as a one-item array.',
+  intro: 'Every question stores an array of strings. What each string looks like depends on the question display (the `display` field of `GET ?op=questions`). `-single` displays and sliders take at most one value; unknown questions, options or choices are rejected, except a value already stored for that question of the same response whose option is no longer in the question bank. With `answer`, a single string is the same as a one-item array.',
   rows: [
     ['cards, chips, swipe, inventory, slider', 'option ID', '`"activation"` (discovery / focus), `"unified-graph"` (identity / identity-target)'],
     ['text (free text)', 'the text, at most one value', '`"We plan to migrate in Q3"`'],

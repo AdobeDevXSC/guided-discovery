@@ -11,6 +11,7 @@
 const fs = require('fs')
 const path = require('path')
 const { fromWorkspaceFile, dbOf } = require('./lib/workspace-db')
+const { checkSetInUse } = require('./lib/question-set')
 
 const args = process.argv.slice(2)
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined }
@@ -29,6 +30,7 @@ async function main () {
   if (!file || !optionsFile) throw new Error('usage: --file <workspace>.json --options <options>.json [--dry-run]')
   const spec = JSON.parse(fs.readFileSync(path.resolve(optionsFile), 'utf8'))
   const ws = fromWorkspaceFile(file)
+  checkSetInUse(spec.assessment, ws.namespace)
   const client = await (await dbOf(ws)).connect()
   try {
     const col = client.collection('assessment_questions')
@@ -46,4 +48,4 @@ async function main () {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1) })
-module.exports = { missingOptions }
+module.exports = { missingOptions, main }

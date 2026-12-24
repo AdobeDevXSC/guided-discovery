@@ -19,14 +19,14 @@ const ASSESSMENT_KEYS = Object.keys(ASSESSMENTS);
 // STAGE, PROD, or the standby org's, e.g. MARKETING STAGE
 const ENVIRONMENT_LABEL = ENV_NAME.replace(/Production$/, 'Prod').toUpperCase();
 
-// The assessment tabs, grouped by product (CJA, AEM). Used by Profiles and Questions.
+// The assessment tabs, grouped by product (CJA, AEM Sites). Used by Profiles and Questions.
 function AssessmentTabs({ assessment, onSwitch }) {
   if (ASSESSMENT_KEYS.length < 2) return null;
   return (
     <nav className="tabs no-print" aria-label="Assessment">
       {ASSESSMENT_GROUPS.map((group) => (
-        <div key={group.name} className="tab-group" role="group" aria-labelledby={`tab-group-${group.name}`}>
-          <span className="tab-eyebrow" id={`tab-group-${group.name}`}>{group.name}</span>
+        <div key={group.name} className="tab-group" role="group" aria-label={group.name}>
+          <span className="tab-eyebrow" aria-hidden="true">{group.name}</span>
           <div className="tab-row">
             {group.keys.map((key) => (
               <button
@@ -36,7 +36,7 @@ function AssessmentTabs({ assessment, onSwitch }) {
                 aria-current={key === assessment ? 'page' : undefined}
                 onClick={() => onSwitch(key)}
               >
-                {ASSESSMENTS[key].tabLabel || ASSESSMENTS[key].label}
+                {ASSESSMENTS[key].label}
               </button>
             ))}
           </div>
@@ -298,7 +298,7 @@ export default function App() {
     return (
       <Viewer view={view}>
         <AssessmentTabs assessment={assessment} onSwitch={switchAssessment} />
-        <QuestionsPage key={ds.assessment} token={token} org={org} profile={auth.profile} assessment={ds.assessment} assessmentLabel={`${ds.group} · ${ds.tabLabel || ds.label}`} />
+        <QuestionsPage key={ds.assessment} token={token} org={org} profile={auth.profile} assessment={ds.assessment} assessmentLabel={ds.label} />
       </Viewer>
     );
   }

@@ -3,6 +3,8 @@ const assessments = require('../assessments/schema')
 const responses = require('../guided-discovery/schema')
 const { withDb, isNotFound, findOneOrNull, ensureIndexes } = require('../lib/db')
 const questions = require('../lib/questions')
+const { audiencesOf, questionSetOf, enabled: sharesQuestions } = require('../lib/question-sets')
+const { askedSectionsOf } = require('../lib/asked-questions')
 const { labelResult } = require('../lib/result')
 const settings = require('../lib/settings')
 const ai = require('../lib/ai')
@@ -224,7 +226,7 @@ async function aiAnalyses (params) {
         assessment: response.assessment,
         response,
         profile: profile && profile.profile,
-        sections: await questions.sectionsOf(client, response.assessment),
+        sections: await askedSectionsOf(client, response),
         ...configuration
       })
       const now = new Date().toISOString()
@@ -477,12 +479,10 @@ async function attachRuns (client, items) {
     const prev = latest.get(r.submissionId)
     if (!prev || String(r.updatedAt || r.createdAt) > String(prev.updatedAt || prev.createdAt)) latest.set(r.submissionId, r)
   }
-  const banks = new Map()
   for (const i of items) {
     const r = latest.get(i.submissionId)
     if (!r) { i.run = null; continue }
-    if (!banks.has(r.assessment)) banks.set(r.assessment, await questions.sectionsOf(client, r.assessment))
-    const bank = banks.get(r.assessment)
+    const bank = await askedSectionsOf(client, r)
     let answered = 0
     let totalQuestions = 0
     let totalSections = 0
@@ -510,8 +510,9 @@ async function attachRuns (client, items) {
 
 // The question bank: list in page order, or create/update one question.
 async function questionBank (params) {
-  const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  const key = params.assessment || assessments.DEFAULT_ASSESSMENT
+  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(key)) return reply(400, { ok: false, error: 'invalid assessment' })
+  const assessment = questionSetOf(key)
   const method = (params.__ow_method || 'get').toLowerCase()
   try {
     return await withDb(params, async (client) => {
@@ -523,7 +524,8 @@ async function questionBank (params) {
           ? await shownQuestions(client, assessment)
           : await col.find({ assessment }).limit(1000).toArray()
         items.sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
-        return reply(200, { ok: true, dataset: 'questions', total: items.length, count: items.length, items })
+        const audiences = audiencesOf(assessment)
+        return reply(200, { ok: true, dataset: 'questions', total: items.length, count: items.length, items, ...(audiences.length > 1 && { audiences }) })
       }
       if (method !== 'post' || params.op !== 'question-save') return reply(400, { ok: false, error: 'op must be question-save' })
       if (content.enabled()) return content.saveQuestion(client, assessment, params.question || {}, editorOf(params))
@@ -612,7 +614,7 @@ async function profileAnswers (params) {
           updatedAt: r.updatedAt,
           completedAt: r.completedAt || null,
           ...(Array.isArray(r.attendees) && r.attendees.length ? { attendees: r.attendees } : {}),
-          sections: questions.answerSheet(banks.get(r.assessment), r.sections)
+          sections: questions.answerSheet(await askedSectionsOf(client, r), r.sections)
         })
       }
       // the initial form (profile, consent, source) as stored, without internal fields
@@ -655,7 +657,12 @@ async function answersExport (params) {
         const answers = {}
         for (const s of questions.answerSheet(bank, r.sections)) {
           for (const q of s.questions) {
-            if (q.values.length) answers[`${s.section}.${q.question}`] = q.values.map(questions.valueText).join('; ')
+            const key = `${s.section}.${q.question}`
+            if (q.values.length) answers[key] = q.values.map(questions.valueText).join('; ')
+            // an answer from the time an audience had its own questions, to one that isn't in the shared set
+            if (s.unknown && q.values.length && sharesQuestions() && !columns.some((c) => c.key === key)) {
+              columns.push({ key, section: s.section, sectionTitle: s.title, question: q.question, text: `${q.question} (not in the current questions)` })
+            }
           }
         }
         const res = r.result || {}

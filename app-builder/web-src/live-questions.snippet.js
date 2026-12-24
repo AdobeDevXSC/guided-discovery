@@ -19,8 +19,59 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 // Replace a page function; every call in the page (onclick too) goes through window, so all of them see it.
 const wrap=(name,fn)=>{const base=window[name];if(typeof base!=='function')throw Error('no page function '+name);window[name]=function(...args){return fn(base,...args);};};
 const css=rule=>{const s=el('style','',rule);document.head.append(s);};
+// a very long word in edited text breaks instead of running off the page
+const LONG_WORD=/\S{30,}/;
+const breakLongWords=(baseline,live)=>{
+ const texts=sections=>sections.flatMap(s=>[s.title,...s.questions.flatMap(q=>[q.text,q.help,...q.options.map(o=>o.label)])]),known=new Set(texts(baseline));
+ if(texts(live).some(t=>LONG_WORD.test(t||'')&&!known.has(t)))css('body,.answer-tile{overflow-wrap:anywhere}.answer-tile{min-width:0}');
+};
 const attempt=(what,fn)=>{try{return fn();}catch(err){console.error('Live questions: could not show '+what,err);}};
+// what a summary reads instead of a question's Set of answers; two chosen options can have the same text, and both are shown
+const asShown=(values,texts)=>({size:texts.length,has:v=>values.has(v)||texts.includes(v),[Symbol.iterator]:()=>texts[Symbol.iterator]()});
 const HELP_STYLE='font-size:15px;color:var(--c-text-soft);margin:6px 0 0;line-height:1.5';
+
+/* A question or an answer can be retired while someone has the page open. The API then refuses it as a new answer,
+ * but keeps one it has already saved. So when it refuses something, the published questions are read again: what is
+ * gone is left out, unless it was saved before, and the rest is saved. */
+const keepSaving=()=>{
+ const pageCollect=collect,pageSave=save;
+ const isSaved=(a,v)=>JSON.parse(state.sent.get(sig(a))||'[]').includes(v);
+ const isOffered=(a,v)=>{
+  const q=questionOf(a.section,a.question);if(!q||q.gone)return false;
+  const from=q.itemsFrom?questionOf(a.section,q.itemsFrom):q,options=(from&&from.options)||[];
+  if(q.type==='text'||!options.length)return true;
+  const option=options.find(o=>o.key===v.split(/[:=]/)[0]);return !!option&&!option.gone;
+ };
+ // what the new catalog lacks stays in it, marked, so that saved answers are still found
+ const markGone=(before,now)=>{
+  let found=false;const mark=x=>{if(!x.gone)found=true;return {...x,gone:true};};
+  for(const s of before.sections){
+   let to=now.sections.find(x=>x.section===s.section);if(!to){to={...s,questions:[]};now.sections.push(to);}
+   for(const q of s.questions||[]){
+    const same=to.questions.find(x=>x.question===q.question);
+    if(!same)to.questions.push(mark(q));
+    else same.options=[...(same.options||[]),...(q.options||[]).filter(o=>!(same.options||[]).some(x=>x.key===o.key)).map(mark)];
+   }
+  }
+  return found;
+ };
+ collect=()=>{
+  const {answers,problems}=pageCollect();
+  return {problems,answers:answers.filter(a=>{const q=questionOf(a.section,a.question);return q&&!q.gone;}).map(a=>({...a,value:a.value.filter(v=>isOffered(a,v)||isSaved(a,v))}))};
+ };
+ save=async opts=>{
+  try{return await pageSave(opts);}catch(err){
+   if(err.status||err instanceof TypeError)throw err; // the connection or the server: nothing about an answer
+   const before=state.catalog;
+   try{await fetchCatalog();}catch(e){throw err;}
+   if(!before||!markGone(before,state.catalog))throw err;
+   const saved=await pageSave(opts);
+   showToast('An answer you picked is no longer offered, so it was not saved. Everything else is saved.');
+   return saved;
+  }
+ };
+ return isOffered;
+};
 
 function draftPreview(){
  const refuse=()=>Promise.reject(Error('Draft preview: nothing is saved'));
@@ -271,14 +322,24 @@ function applyLiveQuestions(){
 
  /* ---- the summary prints answers: give it the text shown, escaped, and its rules the original values ---- */
  let realAnswers=null;
- const withShownAnswers=fn=>{
+ const shownAnswer=(id,v,name)=>{const t=extraById.has(id)&&extraById.get(id).text?v:shownLabel(id,v);return t===null?v:name==='buildResponsePayload'?t:esc(t);};
+ const withShownAnswers=(fn,name)=>{
   if(realAnswers)return fn();
   realAnswers=DISC.answers;const shown={};
-  for(const [id,values] of Object.entries(realAnswers))shown[id]=new Set([...values].map(v=>{const t=extraById.has(id)&&extraById.get(id).text?v:shownLabel(id,v);return t===null?v:esc(t);}));
+  for(const [id,values] of Object.entries(realAnswers))shown[id]=asShown(values,[...values].map(v=>shownAnswer(id,v,name)).filter(t=>t!==null));
   DISC.answers=shown;
   try{return fn();}finally{DISC.answers=realAnswers;realAnswers=null;}
  };
- for(const name of ['renderSummary','renderOnePager','buildResponsePayload'])wrap(name,(base,...a)=>withShownAnswers(()=>base(...a)));
+ for(const name of ['renderSummary','renderOnePager','buildResponsePayload'])wrap(name,(base,...a)=>withShownAnswers(()=>base(...a),name));
+ // the page keeps its questions as HTML; what it sends to the guide is plain text
+ const plain=new Map();
+ for(const [k,q] of liveQ){
+  const base=baseQ.get(k),before=base?[base.text,...base.options.map(o=>o.label)]:[];
+  for(const t of [q.text,...q.options.map(o=>o.label)])if(!before.includes(t)&&esc(t)!==t)plain.set(esc(t),t);
+ }
+ const plainText=t=>{for(const [html,text] of plain)t=t.replaceAll(html,()=>text);return t;}; // also inside a longer sentence
+ const inPlainText=v=>typeof v==='string'?(plain.has(v)?plain.get(v):plainText(v)):Array.isArray(v)?v.map(inPlainText):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,inPlainText(x)])):v;
+ wrap('buildResponsePayload',base=>inPlainText(base()));
  // The summary's block of each section, and the rows (null: all) that only show one question's answers.
  const SUMMARY_BLOCKS={"discovery":"Discovery","data-foundations":"Data Foundations","segmentation":"Segmentation Rebuild","identity":"Identity & Stitching","governance":"Governance & Access","roles":"Roles & Stakeholders","strategy-adoption":"Strategy & Adoption"};
  const SUMMARY_ROWS={"discovery.focus":["Focus"],"discovery.needs":["Needs selected"],"data-foundations.tracked":["AA items inventoried","Have multiple of","Unsure about"],"data-foundations.quantity":["Have multiple of","Unsure about"],"segmentation.prioritized":null,"identity.identity-current":["Current state"],"identity.identity-target":["Target state"],"governance.status":null,"roles.owners":null};
@@ -383,6 +444,7 @@ function applyLiveQuestions(){
   emptySections.forEach(s=>{const b=nav.querySelector('[data-page="'+s+'"]');if(b)b.remove();});
  }
  // with another number of circles, labels of neighbours at the top and bottom would touch: they grow outwards
+ if(newSections.length||emptySections.length)for(const d of document.querySelectorAll('.gloss-def'))d.textContent=d.textContent.replace('the six sections','the sections');
  if(newSections.length||emptySections.length)wrap('renderHub',base=>{
   base();
   document.querySelectorAll('#hub-nodes .hub-node-group').forEach(g=>{
@@ -391,6 +453,7 @@ function applyLiveQuestions(){
   });
  });
  css('.answer-tile{overflow-wrap:break-word}');
+ breakLongWords(BASELINE.sections,LIVE.sections);
 
  /* ---- hosts for the new questions of the other sections ---- */
  for(const section of extras.keys())attempt('the questions of '+section,()=>{
@@ -436,15 +499,17 @@ function applyLiveQuestions(){
  // no rule about the order with an added stage, or when today's stage can't be the target
  const unordered=()=>addedStages.has(ID_CURRENT)||addedStages.has(ID_TARGET)||!hasStage('target',ID_CURRENT);
  const orderOk=()=>!ID_CURRENT||!ID_TARGET||unordered()||identityStageIndex(ID_CURRENT)<=identityStageIndex(ID_TARGET);
+ const requiredIn=s=>liveSections.get(s).questions.filter(q=>q.required);
  // the page's own hints name its built-in required questions
- for(const s of baseSections.keys())attempt('the hints of '+s,()=>{
+ const drawHints=()=>{for(const s of baseSections.keys())attempt('the hints of '+s,()=>{
   const live=liveSections.get(s),page=document.getElementById('page-'+s);if(!live||!page)return;
   const gone=baseSections.get(s).questions.some(q=>isRetired(s,q.question));
   if(!gone&&!live.questions.some(q=>{const b=baseQ.get(path(s,q.question));return b?b.required!==q.required:q.required;}))return;
-  const needed=live.questions.filter(q=>q.required);
+  const needed=requiredIn(s);
   setText(page.querySelector('.callout-skip'),needed.length?'To continue, answer '+needed.map(q=>'"'+short(q.text,90)+'"').join(', ')+'. Everything else on this page is optional.':'Every question on this page is optional.');
   if(gone)setText(page.querySelector('.section-complete-note'),"When you're done, you're ready to continue.");
- });
+ });};
+ drawHints();
  wrap('pageRequirementsMet',(base,id)=>{const s=sectionAt(id);return ownRules.has(s)?!missing(s).length&&(s!=='identity'||orderOk()):base(id);});
  wrap('pageRequirementMessage',(base,id)=>{const s=sectionAt(id),m=ownRules.has(s)?missing(s):[];return m.length?'Please answer before continuing: '+m.map(q=>'"'+short(q.text,90)+'"').join(', '):base(id);});
  wrap('enforceIdentityOrder',base=>{if(ID_CURRENT&&ID_TARGET&&unordered()){IDENTITY_ORDER_NOTE='';return;}base();});
@@ -500,7 +565,8 @@ function applyLiveQuestions(){
  keyFor=(q,v)=>{
   if((q.options||[]).some(o=>o.key===v))return v;
   const known=builtInKey.get(q.question),key=known&&known.get(norm(v));
-  return key&&(q.options||[]).some(o=>o.key===key)?key:baseKeyFor(q,v);
+  if(key)return (q.options||[]).some(o=>o.key===key)?key:null; // never another option that now has this text
+  return baseKeyFor(q,v);
  };
  const baseCollect=collect;
  collect=()=>{
@@ -512,6 +578,7 @@ function applyLiveQuestions(){
   }
   return {answers:kept,problems:problems.filter(m=>!added(m)&&!retired.has(m.split(':')[0]))};
  };
+ const isOffered=keepSaving();
 
  for(const draw of [renderOverview,renderDiscovery,dfRenderSteps,dfRender,renderSegmentation,renderIdentity,renderGovernance,renderRoles,renderStrategyAdoption,renderLiveExtras,renderSummary,setContinueLabels])attempt(draw.name||'a part of the page',draw);
 }

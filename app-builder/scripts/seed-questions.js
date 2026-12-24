@@ -18,6 +18,9 @@
 // that is not in the file keeps its own order and may need moving there. Combine with --dry-run
 // to list the changes first.
 //
+// In an environment with the "shared-questions" feature the audiences of an assessment use one set of questions
+// (actions/lib/question-sets.js). A file for a set that nothing uses there is refused.
+//
 // A question may give its own integer `order` (its position in the section). Use it when a file adds
 // questions to sections already saved by another file or the viewer, for example
 // scripts/facilitator-feedback-questions.json, whose questions start at 100 so they come after the
@@ -29,6 +32,7 @@ const libDb = require('@adobe/aio-lib-db')
 const questions = require('../actions/lib/questions')
 const { ensureIndexes } = require('../actions/lib/db')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
+const { checkSetInUse } = require('./lib/question-set')
 
 const args = process.argv.slice(2)
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined }
@@ -87,6 +91,7 @@ async function main () {
   const ws = project.workspace.details
   const s2s = (ws.credentials.find((c) => c.oauth_server_to_server) || {}).oauth_server_to_server
   const namespace = ws.runtime.namespaces[0].name
+  checkSetInUse(bank.assessment, namespace)
   const token = await generateAccessToken({ clientId: s2s.client_id, clientSecret: s2s.client_secrets[0], orgId: project.org.ims_org_id, scopes: s2s.scopes })
   const client = await (await libDb.init({ token: token.access_token, ow: { namespace }, region: 'amer' })).connect()
   try {
@@ -121,4 +126,4 @@ async function main () {
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1) })
 
-module.exports = { plan, syncChanges }
+module.exports = { plan, syncChanges, main }

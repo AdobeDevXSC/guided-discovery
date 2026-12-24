@@ -119,16 +119,31 @@ function applyLiveQuestions(){
   });
  }
 
- /* ---- the order of the sections; one with nothing left to ask is left out ---- */
+ /* ---- the order of the sections; one with nothing left to ask is left out, the Discovery step too ---- */
  const pageOrder=HUB.join();
  const hub=[...liveSections.keys()].map(section=>API_SECTIONS.indexOf(section)).filter(n=>n>0&&SECTIONS[n].qs.some(q=>!q.version));
  HUB.splice(0,HUB.length,...hub);
- const custom=HUB.join()!==pageOrder;
- const last=Math.max(BUILT_IN,SECTIONS.length)-1;
- if(SECTIONS.length>BUILT_IN)COPY.sectionEyebrow=n=>'Section '+n+' of '+last;
+ const custom=HUB.join()!==pageOrder||!sectionQuestions(0).length;
  const isAdded=id=>/^s\d\d+$/.test(id||'');
- const steps=()=>['discovery',...HUB.map(n=>'s'+n)];
  const goTo=id=>window.showPage(id);
+ // the session focus question is asked in the Discovery step too, and depends on the version chosen
+ wrap('hasDiscovery',base=>base()&&discoveryQuestions().length>0);
+ wrap('workflowPages',base=>base().filter(id=>id!=='discovery'||window.hasDiscovery()));
+ const steps=()=>window.workflowPages();
+ if(custom){
+  // a section keeps its number; its place is added where that differs
+  COPY.sectionEyebrow=n=>{const place=n===0?0:HUB.indexOf(n)+1;return 'Section '+n+(place===n?' of '+HUB.length:' ('+place+' of '+HUB.length+')');};
+  const count=(sectionQuestions(0).length?1:0)+HUB.length;
+  if(count!==BUILT_IN){
+   const counted=v=>typeof v==='string'?v.replace(/\b(ten|10)(?= (short )?sections\b)/gi,count):Array.isArray(v)?v.map(counted):v;
+   COPY.gate.lede=counted(COPY.gate.lede);
+   document.getElementById('gate-lede').textContent=COPY.gate.lede;
+   COPY.welcome.lede=counted(COPY.welcome.lede);
+   COPY.welcome.stats=COPY.welcome.stats.map(([n,text])=>[/^short sections\b/.test(text)?String(count):n,text]);
+   COPY.overview.cards=counted(COPY.overview.cards);
+   for(const notes of Object.values(TALKING))for(const key of Object.keys(notes))notes[key]=counted(notes[key]);
+  }
+ }
 
  /* ---- what is shown for a question ---- */
  function dressed(html,q){
@@ -168,11 +183,23 @@ function applyLiveQuestions(){
  // summaries, copies and downloads show the texts people saw
  const withShown=(qids,fn)=>{
   const kept=new Map();
-  for(const qid of qids)if(ANS[qid]&&labels.has(qid)){kept.set(qid,ANS[qid]);ANS[qid]=new Set([...ANS[qid]].map(value=>shownLabel(qid,value)));}
+  for(const qid of qids)if(ANS[qid]&&labels.has(qid)){kept.set(qid,ANS[qid]);ANS[qid]=asShown(ANS[qid],[...ANS[qid]].map(value=>shownLabel(qid,value)));}
   try{return fn();}finally{for(const [qid,answers] of kept)ANS[qid]=answers;}
  };
  wrap('answerText',(base,q)=>withShown([q.qid],()=>base(q)));
- wrap('answersPayload',base=>withShown(Object.keys(ANS),()=>base()));
+ const hasNew=SECTIONS.some(s=>s.qs.some(q=>q.live));
+ wrap('answersPayload',base=>{
+  const out=withShown(Object.keys(ANS),()=>base());
+  if(custom)out.sections=[0,...HUB].map(n=>out.sections[n]).filter(s=>s.answers.length);
+  if(hasNew)for(const s of out.sections)s.answers=s.answers.map(({id,...answer})=>id?{id,...answer}:answer);
+  return out;
+ });
+ wrap('answersAsText',base=>{
+  if(!custom&&!hasNew)return base();
+  const vq=versionQuestion(),lines=(q,id)=>(id?id+' ':'')+q.q+'\n  '+(answerText(q)||COPY.summary.noAnswer);
+  return [...(vq?['Discovery\n'+lines(vq)]:[]),...[0,...HUB].filter(n=>sectionQuestions(n).length)
+   .map(n=>n+'. '+SECTIONS[n].title+'\n'+sectionQuestions(n).map(q=>lines(q,q.id)+(FLAGS.has(q.qid)?' ['+COPY.flag+']':'')).join('\n'))].join('\n\n');
+ });
  wrap('detectSignals',base=>base().map(s=>({...s,matched:s.matched.map(ref=>{
   const at=ref.indexOf(' '),qid=ref.slice(0,at),text=ref.slice(at+1).toLowerCase();
   const value=[...(labels.get(qid)||new Map()).keys()].find(v=>v.toLowerCase()===text);
@@ -184,7 +211,11 @@ function applyLiveQuestions(){
  });
 
  /* ---- sections with two digits, and moving between sections in the bank's order ---- */
- wrap('showPage',(base,id)=>{if(isAdded(id))renderSection(+id.slice(1));return base(id);});
+ wrap('showPage',(base,id)=>{
+  if((id==='discovery'||id==='s0')&&!window.hasDiscovery())id='hub';
+  if(isAdded(id))renderSection(+id.slice(1));
+  return base(id);
+ });
  wrap('answersChanged',base=>{base();if(isAdded(window.CURRENT_PAGE_ID))renderSection(+window.CURRENT_PAGE_ID.slice(1));});
  wrap('maybeAutoOpenModal',(base,id)=>{if(isAdded(id)){if(!GUIDED_MODAL)openGuidedSection(id);}else base(id);});
  wrap('notesKeyForPage',(base,id)=>isAdded(id)?id:base(id));
@@ -248,10 +279,12 @@ function applyLiveQuestions(){
  /* ---- saving: the page's own answers go through its own code, by the option texts it was built with ---- */
  const pageKeyFor=keyFor;
  keyFor=(q,value)=>{
-  const options=q.options||[];
-  if(options.some(o=>o.key===value))return value;
-  const key=(valueKeys.get(q.question)||new Map()).get(norm(value));
-  return key&&options.some(o=>o.key===key)?key:pageKeyFor(q,value);
+  const known=valueKeys.get(q.question),has=key=>(q.options||[]).some(o=>o.key===key);
+  if(!known)return pageKeyFor(q,value);
+  if(has(value))return value;
+  // the page's own "Not sure yet" button is no option, whatever the options are called now
+  const key=known.get(norm(value));
+  return key&&has(key)?key:null;
  };
  const pageCollect=collect;
  collect=()=>{
@@ -278,7 +311,9 @@ function applyLiveQuestions(){
   });
   return {answers,problems};
  };
+ keepSaving();
 
+ breakLongWords(BASELINE.sections,LIVE.sections);
  attempt('the start page',()=>{renderOverview();window.answersChanged();});
 }
 

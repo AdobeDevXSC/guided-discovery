@@ -305,15 +305,11 @@ test('questions are copied from another assessment, and the original is left alo
   expect(await no('copy_questions', { assessment: 'aem-sites', from: SG, questions: ['focus'] })).toContain('custom layout')
 })
 
-test('the question about rebuilding is only asked where publishing changes the page', async () => {
+test('after a change to questions the person is asked about rebuilding the page, and gets its link once that is done', async () => {
   const question = 'Your questions are updated. Rebuild the HTML assessment now?'
   const text = await reword('One')
   expect(text).toContain(question)
   expect(await ok('publish_draft', { draft: draftOf(text) })).toContain('assessment-page?assessment=self-guided')
-  const id = db.list('assessment_questions').find((q) => q.assessment === 'facilitator-led').questionId
-  const other = await ok('update_questions', { assessment: 'facilitator-led', changes: [{ question: id, title: 'Other' }] })
-  expect(other).not.toContain(question)
-  expect(other).toContain('can\'t be rebuilt from here yet')
 })
 
 /* ---- skill, prompt, template ---- */
@@ -342,7 +338,7 @@ test('whether a skill is changed for one assessment or for all has to be said, a
   expect(db.setting('skill').text).toBe('Shared skill text')
 
   const shared = await ok('update_skill', { assessment: SG, applies_to: SHARED, name: 'x' })
-  expect(shared).toMatch(/affects Facilitator-led[^.]*\. Self-guided[^.]*isn't affected/)
+  expect(shared).toMatch(/affects the CJA facilitator-led[^.]*\. The CJA self-guided[^.]*isn't affected/)
 
   // before it had its own, so going back to that means using the shared one again
   const code = restoreOf(await ok('show_version', { what: 'skill', assessment: SG, version: 1 }))
@@ -565,4 +561,68 @@ test('what the page decides itself is explained without technical words', async 
   const { CODE_CONTROLLED } = require('../actions/lib/code-controlled-questions')
   for (const { reason } of CODE_CONTROLLED) expect(reason).not.toMatch(/swipe|written in the page|container|drop zone|mapping card|built-in|\bflow\b|banner|zones|filters/i)
   expect(await ok('update_questions', { assessment: SG, changes: [{ question: 'focus', add_options: [{ label: 'New focus' }] }] })).toContain('can\'t be changed here')
+})
+
+test('what an older version would change is told as something that hasn\'t happened', async () => {
+  const title = db.live('needs').title
+  await ok('publish_draft', { draft: draftOf(await reword('Reworded?')) })
+  const shown = await ok('show_version', { what: 'questions', assessment: SG, version: 1 })
+  expect(shown).toContain(`Wording is now: "Reworded?"`)
+  expect(shown).toContain(`Wording would become: "${title}"`)
+  expect(shown).not.toMatch(/Wording was|now reads|CHANGED QUESTIONS/)
+})
+
+test('a move names the question that was asked to move, not the ones that were pushed along', async () => {
+  const places = (await ok('show_questions', { assessment: SG, section: 'discovery' })).match(/^\d+\. .*/gm)
+  const second = db.list('assessment_questions').find((q) => q.assessment === SG && places[1].includes(q.title))
+  const first = db.list('assessment_questions').find((q) => q.assessment === SG && places[0].includes(q.title))
+  const text = await ok('reorder_questions', { assessment: SG, moves: [{ question: first.questionId, position: 2 }] })
+  expect(text).toContain(`"${first.title}" (key: ${first.questionId}): from place 1 to place 2`)
+  expect(text).not.toContain(`(key: ${second.questionId}): from`)
+  // later nobody says which one was meant
+  const later = await ok('show_draft', { draft: draftOf(text) })
+  expect(later).toContain('changed places in the section')
+  expect(later).not.toMatch(/from place \d+ to place/)
+})
+
+test('a move that the page\'s own order undoes is said to have little or no effect', () => {
+  const { CODE_CONTROLLED } = require('../actions/lib/code-controlled-questions')
+  const { diffOf, pageNotes } = require('../actions/mcp/describe')
+  const pinned = CODE_CONTROLLED.find((c) => !c.option && /always the first|comes first/i.test(c.reason) && ['layout', 'order'].includes(c.kind))
+  const q = (questionId, order) => ({ questionId, section: pinned.section, sectionTitle: 'S', title: questionId, display: 'text', order, options: [] })
+  const before = { questions: [q(pinned.question, 1), q('other', 2), q('third', 3)] }
+  const after = { questions: [q('other', 1), q(pinned.question, 2), q('third', 3)] }
+  expect(pageNotes(pinned.assessment, diffOf('questions', before, after), before, after).join(' ')).toContain('little or no effect')
+  const free = { questions: [q(pinned.question, 1), q('third', 2), q('other', 3)] }
+  expect(pageNotes(pinned.assessment, diffOf('questions', before, free), before, free)).toEqual([])
+})
+
+test('discarded drafts say what was in them, also those from before that was written down', async () => {
+  await ok('discard_draft', { draft: draftOf(await reword('Not this')) })
+  await ok('discard_draft', { draft: draftOf(await ok('retire_questions', { assessment: SG, questions: ['pain', 'stakeholders'] })) })
+  const history = async () => (await ok('show_history', { what: 'questions', assessment: SG })).match(/What was in it: .*/g)
+  const said = await history()
+  expect(said).toEqual(['What was in it: 2 questions retired', 'What was in it: 1 question changed'])
+  await Promise.all(db.list('content_versions').filter((r) => r.status === 'discarded').map((r) => db.client.collection('content_versions').updateOne({ _id: r._id }, { $unset: { summary: '' } })))
+  expect(await history()).toEqual(said)
+})
+
+test('scripts and technical accounts are "an automatic setup step"; people keep their address', async () => {
+  const last = async () => (await ok('list_assessments')).split('\n').filter((l) => l.includes('2 June 2027')).join('\n')
+  const by = (updatedBy) => db.client.collection('assessment_questions').updateOne({ assessment: SG, questionId: 'needs' }, { $set: { updatedBy, updatedAt: '2027-06-02T10:00:00.000Z' } })
+  for (const name of ['remove-added-options', 'a setup script', 'ABC123@techacct.adobe.com']) {
+    await by(name)
+    expect(await last()).toContain('by an automatic setup step')
+    expect(await last()).not.toContain(name)
+  }
+  await by(BEN)
+  expect(await last()).toContain(`by ${BEN}`)
+})
+
+test('the first version is explained, and saved fields that nobody can use aren\'t listed', async () => {
+  await ok('publish_draft', { draft: draftOf(await reword('Reworded?')) })
+  expect(await ok('show_history', { what: 'questions', assessment: SG })).toContain('Version 1: this is where the history starts, with the content as it was then')
+  await setLive('assessment_questions', { assessment: SG, questionId: 'needs' }, { sourceId: 'x-1' })
+  const shown = await ok('show_questions', { assessment: SG, question: 'needs' })
+  expect(shown).not.toMatch(/Other saved fields|sourceId|gauge/)
 })

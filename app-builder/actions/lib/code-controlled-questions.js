@@ -5,16 +5,20 @@
 // kind: 'text'    text near the question is written by the page for the industry or focus; editing it in the bank has no effect
 //       'layout'  custom layout: the wording follows the bank, the layout and what is said here about it do not
 //       'order'   the page orders or filters it by the person's profile or focus
+//       'required' the page decides itself whether it must be answered
 //       'rule'    the page uses the answer (by key): rewording is safe, but a changed meaning isn't noticed by it
 // `option` is left out when it is about the whole question. `reason` is shown to editors after the question's name, so it
-// is written for people who aren't developers and starts in lower case.
+// is written for people who aren't developers and starts in lower case. It names a page or a view only when the others don't do it.
+const feedback = require('../../scripts/facilitator-feedback-questions.json')
+
 const FIXED = 'fixed on the page and can\'t be changed here'
 const at = (path, kind, reason) => {
   const [section, question, option] = path.split('.')
   return { section, question, ...(option ? { option } : {}), kind, reason }
 }
 
-// The self-guided and the facilitator page are built from one master, so these hold for both.
+// These hold for every page about Customer Journey Analytics. Where the audiences share one set of questions, the list to
+// use is the one of the assessment the set is stored under (facilitator-led).
 const SHARED = [
   at('discovery.focus', 'layout', `the answers are shown as cards. The descriptions on the cards are ${FIXED}. It is always the first question.`),
   at('discovery.focus.analysis', 'text', `later parts of the page call this focus "Understand Your Customers". That name is ${FIXED}.`),
@@ -43,7 +47,7 @@ const SHARED = [
   at('governance.status', 'layout', `people sort the answers into two groups. The names of the groups (Gap for us, Already in place) and the description of each answer are ${FIXED}.`),
   at('governance.status', 'rule', 'answers marked as a gap suggest data transformations in the summary.'),
   at('roles.owners', 'layout', `each role is a card where people add a name and can ask for a follow-up. The text about what changes for the role, and the heading that says "five roles", are ${FIXED}.`),
-  at('roles.owners', 'order', 'in the guided version, roles that match the focus come first.'),
+  at('roles.owners', 'order', 'roles that match the focus come first.'),
   at('strategy-adoption.strategy-blockers', 'order', 'questions that match the focus come first in this section.'),
   at('strategy-adoption.strategy-ai', 'layout', `it is a slider made of the first three options. Their order and the captions are ${FIXED}. Added options appear as buttons below the slider.`),
   at('strategy-adoption.strategy-ai', 'order', 'questions that match the focus come first in this section.'),
@@ -53,19 +57,134 @@ const SHARED = [
     at(`strategy-adoption.ai-picks.${option}`, 'layout', 'people can\'t choose this answer here. Its wording is used where the summary names the capability.'))
 ]
 
-const NOT_EXECUTIVE = 'it is only asked in the practitioner view. The executive view doesn\'t have this section, so questions added to the section don\'t show there either.'
+const NOT_EXECUTIVE = 'it isn\'t asked in the executive view of the facilitator page. That view doesn\'t have this section, so questions added to the section don\'t show there either.'
 const FACILITATOR = [
-  ...['data-foundations.tracked', 'data-foundations.quantity', 'segmentation.prioritized', 'identity.identity-current', 'identity.identity-target', 'governance.status']
+  ...['data-foundations.tracked', 'data-foundations.quantity', 'segmentation.prioritized', 'identity.identity-current', 'identity.identity-target', 'governance.status',
+    ...feedback.questions.filter((q) => ['identity', 'governance'].includes(q.section)).map((q) => `${q.section}.${q.questionId}`)]
     .map((path) => at(path, 'layout', NOT_EXECUTIVE))
 ]
+
+// The facilitator page with attendees, and the self-guided page made from it, add these answers for some industries,
+// business types or Customer Journey Analytics stages. The question bank doesn't have them, so they were never saved. The build (scripts/build-pages.js)
+// stops when the page offers another answer the bank lacks.
+const ATTENDEES_PAGE_ONLY = {
+  'discovery.metrics-suggested': [
+    'Trial or self-serve sign-up conversion',
+    'Content engagement by account',
+    'Known consumers as a share of all buyers',
+    'Partner lead-to-sale conversion'
+  ],
+  'discovery.success': [
+    'A shared view with sales',
+    'Stronger peak-season performance',
+    'Winning internal support',
+    'A clear go or no-go from the proof of concept',
+    'Retiring Adobe Analytics',
+    'Meeting compliance and audit expectations'
+  ],
+  'discovery.pain': [
+    'Marketing and sales data live in separate systems',
+    'Online and in-store data aren\'t connected',
+    'I cannot get others to see the value',
+    'The proof of concept is not answering the questions we need',
+    'Reports do not match Adobe Analytics',
+    'Teams are not adopting CJA',
+    'No view of what happens after the partner makes the sale',
+    'Online and branch data aren\'t connected',
+    'Online, clinic and call center data aren\'t connected',
+    'Online and venue or property data aren\'t connected',
+    'Online and call center data aren\'t connected',
+    'Online, dealer and field sales data aren\'t connected'
+  ],
+  'discovery.stakeholders': [
+    'Sales or revenue operations',
+    'Merchandising and stores',
+    'Whoever holds the budget',
+    'Whoever runs the proof of concept',
+    'Channel or partner management',
+    'Channel sales',
+    'Risk, compliance and legal',
+    'Privacy, compliance and clinical or medical leadership',
+    'Editorial or content',
+    'Revenue management',
+    'Product and growth',
+    'Customer care or contact center',
+    'Procurement, records and privacy officers',
+    'Sales and dealer or channel network'
+  ],
+  'discovery.urgency': [
+    'A pipeline or revenue target this quarter',
+    'A peak season is coming',
+    'A leadership mandate',
+    'The proof of concept ends soon and a decision is due',
+    'A date to retire Adobe Analytics',
+    'A peak season or launch is coming',
+    'An audit, regulator or policy deadline',
+    'A fiscal-year or grant deadline'
+  ],
+  'identity.tp-tools': [
+    'Event or webinar platform (e.g. ON24, Zoom)',
+    'Sales engagement (e.g. Outreach, Salesloft)',
+    'Customer success or product usage (e.g. Gainsight, Pendo)',
+    'Support ticketing (e.g. Zendesk, ServiceNow)',
+    'Partner portal or channel management tool',
+    'Distributor or retailer sell-through data',
+    'Warranty or product registration'
+  ],
+  'strategy-adoption.strategy-model': [
+    'Marketing and sales analytics sit in different teams today',
+    'Shared with partners'
+  ],
+  'strategy-adoption.strategy-change': [
+    'We would also need to train partners',
+    'Compliance review is needed before any change',
+    'Formal approval or procurement review is needed'
+  ],
+  'strategy-adoption.strategy-blockers': [
+    'Sales does not act on what we send',
+    'Parity gaps with Adobe Analytics reports',
+    'Partners cannot or will not use what we share',
+    'Compliance or privacy review slows execution'
+  ]
+}
 
 // The AEM Sites page has its own master and its own rules.
 const both = (path, reason, ...kinds) => kinds.map((kind) => at(path, kind, reason))
 const signal = (path, names) => at(path, 'rule', `some of its original answers count toward ${names} on the "Service prescription" page, which only Adobe sees. That keeps working when an answer is reworded, but the page doesn't notice when its meaning changes. A newly added answer doesn't count toward anything there.`)
+const PAGE_ONLY = `people in some industries, business types and stages also get answers that the page adds itself. They are ${FIXED}, and they are not saved.`
+const VARIES = 'some answers are worded differently for the person\'s industry, business type or stage with Customer Journey Analytics. An answer you reword here shows your words for everyone.'
+const TEXT_FIELD = (above) => `it is a small text field under the question about ${above}. It disappears together with that question.`
+// These hold for the facilitator page with attendees and for the self-guided page made from it, which ask the same.
+// The lists that use them are only for orgs that have those pages.
+const ATTENDEES = [
+  at('discovery.business-segment', 'required', 'everyone has to answer it, whatever is set here.'),
+  at('discovery.business-segment', 'rule', 'the answer decides which wording and which answers people see in later questions.'),
+  at('discovery.cja-experience', 'rule', 'the answer decides which later questions people get about Customer Journey Analytics, and how some of them are worded.'),
+  at('discovery.cja-poc', 'rule', 'the answer decides which later questions people get about Customer Journey Analytics, and how some of them are worded.'),
+  ...['text', 'order'].map((kind) => at('discovery.cja-estate', kind, `only people whose organization already uses Customer Journey Analytics in production get it. That is ${FIXED}.`)),
+  at('identity.cja-source-count', 'order', `only people whose organization is testing Customer Journey Analytics or already uses it in production get it. That is ${FIXED}.`),
+  at('identity.cja-source-count', 'text', 'it is worded for the stage a person is in. A wording you write here shows at every stage.'),
+  at('discovery.participant-team', 'order', 'it is a field in the form at the start.'),
+  at('discovery.participant-team', 'required', 'it is a field in the form at the start, and it can\'t be made required there.'),
+  at('discovery.metrics-suggested', 'layout', 'people see the answers for their business type, and those for their industry come first. A newly added answer shows for everyone.'),
+  at('roles.owners', 'layout', 'the page shows at most eight roles, picked by industry and business type, with the Executive Sponsor first. A newly added role shows for everyone.'),
+  at('identity.tp-tools', 'layout', 'the answers that fit the person\'s industry and business type come first.'),
+  at('roles.budget-owner', 'rule', 'picking "No, someone else holds the budget" opens a text field for the name. That happens whatever the answer is called.'),
+  at('discovery.metrics-custom', 'layout', TEXT_FIELD('suggested metrics')),
+  at('identity.tp-tools-other', 'layout', TEXT_FIELD('other tools')),
+  at('identity.id-stitch-notes', 'layout', TEXT_FIELD('how identities are joined')),
+  at('roles.budget-owner-name', 'layout', TEXT_FIELD('who owns the budget')),
+  at('governance.gov-regulation-notes', 'order', `it is only asked in industries with strict rules. Which industries these are is ${FIXED}.`),
+  ...Object.keys(ATTENDEES_PAGE_ONLY).map((path) => at(path, 'text', PAGE_ONLY)),
+  ...['discovery.pain', 'discovery.stakeholders', 'discovery.journey-dropoff', 'discovery.segment-dropoff', 'discovery.detection-speed',
+    'identity.tp-tools', 'identity.id-stitch-method', 'identity.identity-current', 'roles.budget-source', 'strategy-adoption.strategy-model',
+    'strategy-adoption.strategy-change'].map((path) => at(path, 'text', VARIES))
+]
+
 const AEM = [
   ...both('business-drivers.q1-version', `people don't see this as a question. The page fills it in with the version chosen at the start or in the link. The names of the versions on the page are ${FIXED}.`, 'text', 'layout', 'rule'),
   ...[['q1-v1', 'Approved but stuck'], ['q1-v2', 'Cost under pressure'], ['q1-v3', 'Not sold yet'], ['q1-v4', 'Underused']].flatMap(([key, version]) =>
-    both(`business-drivers.${key}`, `it is only asked when the version "${version}" is chosen, and always at the end of the Discovery step.`, 'text', 'order')),
+    both(`business-drivers.${key}`, `it is only asked when the version "${version}" is chosen, and then it is always the first question of the Discovery step.`, 'text', 'order')),
   // the "Needs another owner" checkbox under each question
   ...['estate', 'business-drivers', 'current-platform', 'cloud-readiness', 'content-authoring',
     'performance-delivery', 'edge-delivery', 'integrations-compliance', 'team-operations', 'migration-approach'].flatMap((section, n) =>
@@ -111,10 +230,16 @@ const AEM = [
   ].map(([path, names]) => signal(path, names))
 ]
 
+// What holds for every question of an assessment, for tools to say when an edit runs into it:
+// `notSure` is the text of the button the page adds below every question itself.
+const PAGE_RULES = {
+  'aem-sites': { notSure: 'Not sure yet' }
+}
+
 const CODE_CONTROLLED = [
   ...SHARED.map((entry) => ({ assessment: 'self-guided', ...entry })),
-  ...[...SHARED, ...FACILITATOR].map((entry) => ({ assessment: 'facilitator-led', ...entry })),
+  ...[...SHARED, ...FACILITATOR, ...ATTENDEES].map((entry) => ({ assessment: 'facilitator-led', ...entry })),
   ...AEM.map((entry) => ({ assessment: 'aem-sites', ...entry }))
 ]
 
-module.exports = { CODE_CONTROLLED }
+module.exports = { CODE_CONTROLLED, ATTENDEES_PAGE_ONLY, PAGE_RULES }
