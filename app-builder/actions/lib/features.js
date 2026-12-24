@@ -4,8 +4,9 @@ const { featureEnabledForNamespace } = require('../../environments')
 
 const ATTENDEES = 'facilitator-attendees'
 const CONTENT_MCP = 'content-mcp'
+const SHARED_QUESTIONS = 'shared-questions' // one set of questions per assessment, for all its audiences (question-sets.js)
 
 /** Whether a feature is on for the org this action is deployed to. */
 const enabled = (name, namespace = process.env.__OW_NAMESPACE) => featureEnabledForNamespace(namespace, name)
 
-module.exports = { ATTENDEES, CONTENT_MCP, enabled }
+module.exports = { ATTENDEES, CONTENT_MCP, SHARED_QUESTIONS, enabled }

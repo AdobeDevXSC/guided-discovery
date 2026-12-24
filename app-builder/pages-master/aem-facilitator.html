@@ -5716,6 +5716,401 @@ $('ab-check').addEventListener('click',async()=>{
  }catch(e){status('Read-back failed: '+e.message,true);}
 });
 window.addEventListener('beforeunload',e=>{if(state.responseId&&pending){e.preventDefault();e.returnValue='';}if(state.responseId)backgroundSave({keepalive:true});});
+/* >>> app-builder live questions: managed by scripts/build-pages.js, do not edit here (source: web-src/live-questions-aem.snippet.js) */
+/* The live questions of the AEM Sites page: shows the question bank's published wording, order and new questions.
+ * The assessment-page action (and the download) fill LIVE when they serve the page. Without it, e.g. on
+ * landing.adobe.com or the static file, nothing below runs and the page keeps its built-in questions.
+ *
+ * - Questions and options are matched by KEY. BASELINE is what the page was built with: only what differs
+ *   from it is changed, so an unedited bank gives exactly today's page.
+ * - The page keeps answers, sliders and signals by its own option texts. Those stay; only the text shown changes.
+ *   A new option's value is its key. A new question has the id live_<section>_<question>.
+ * - Questions keep their numbers (2.1 belongs to section 2), so a section keeps its number when it moves. New
+ *   sections are numbered 10, 11, ... Section 0 is the Discovery step and always comes first.
+ * - Each change is made on its own (attempt): one that fails is logged and the others still happen.
+ * - LIVE.preview shows a draft: a banner, and no API call is ever made. */
+{
+const LIVE=/*live-questions-data*/null/*end-live-questions-data*/;
+const BASELINE={"sections":[{"section":"estate","title":"Current estate","questions":[{"question":"q0-1","text":"Which organization, brands, sites, or business units are in scope?","help":"Optional: Names in scope (for example: Acme Retail, the US and EU sites)","display":"text","required":false,"options":[]},{"question":"q0-2","text":"Which industry are you in?","help":"","display":"chips-single","required":false,"options":[{"key":"financial-services","label":"Financial services"},{"key":"healthcare-and-life-sciences","label":"Healthcare and life sciences"},{"key":"public-sector","label":"Public sector"},{"key":"retail-and-consumer-goods","label":"Retail and consumer goods"},{"key":"media-and-entertainment","label":"Media and entertainment"},{"key":"technology-and-software","label":"Technology and software"},{"key":"manufacturing-and-industrial","label":"Manufacturing and industrial"},{"key":"travel-and-hospitality","label":"Travel and hospitality"},{"key":"other","label":"Other"}]},{"question":"q0-3","text":"Which Adobe Experience Manager version runs in production today?","help":"","display":"chips-single","required":false,"options":[{"key":"experience-manager-6-3-or-older","label":"Experience Manager 6.3 or older"},{"key":"experience-manager-6-4","label":"Experience Manager 6.4"},{"key":"experience-manager-6-5","label":"Experience Manager 6.5"},{"key":"already-on-experience-manager-as-a-cloud","label":"Already on Experience Manager as a Cloud Service"}]},{"question":"q0-4","text":"How is Experience Manager deployed today?","help":"","display":"chips-single","required":false,"options":[{"key":"on-premise","label":"On-premise"},{"key":"adobe-managed-services","label":"Adobe Managed Services"},{"key":"hosted-by-a-partner-or-another-provider","label":"Hosted by a partner or another provider"},{"key":"a-mix-of-these","label":"A mix of these"}]},{"question":"q0-5","text":"How many sites and domains run on Experience Manager?","help":"","display":"chips-single","required":false,"options":[{"key":"one-site","label":"One site"},{"key":"2-to-5-sites","label":"2 to 5 sites"},{"key":"6-to-20-sites","label":"6 to 20 sites"},{"key":"more-than-20-sites","label":"More than 20 sites"}]},{"question":"q0-6","text":"How many locales and languages do those sites serve?","help":"","display":"chips-single","required":false,"options":[{"key":"one-locale","label":"One locale"},{"key":"2-to-5-locales","label":"2 to 5 locales"},{"key":"6-to-15-locales","label":"6 to 15 locales"},{"key":"more-than-15-locales","label":"More than 15 locales"}]},{"question":"q0-7","text":"Is Multi Site Manager (MSM) in use, including live copies, blueprints, and rollout configurations?","help":"","display":"chips-single","required":false,"options":[{"key":"not-used","label":"Not used"},{"key":"used-on-a-few-sites","label":"Used on a few sites"},{"key":"used-heavily-across-many-sites","label":"Used heavily across many sites"}]},{"question":"q0-8","text":"Roughly how large is the repository and content volume?","help":"","display":"chips-single","required":false,"options":[{"key":"under-100-gb","label":"Under 100 GB"},{"key":"100-gb-to-1-tb","label":"100 GB to 1 TB"},{"key":"1-tb-to-5-tb","label":"1 TB to 5 TB"},{"key":"more-than-5-tb","label":"More than 5 TB"}]},{"question":"q0-9","text":"Who owns the Experience Manager estate today?","help":"Optional: Name the owning team or partner (for example: Digital Platform team, Partner Co)","display":"chips-single","required":false,"options":[{"key":"an-in-house-team","label":"An in-house team"},{"key":"a-systems-integrator-or-partner","label":"A systems integrator or partner"},{"key":"adobe-managed-services","label":"Adobe Managed Services"},{"key":"shared-between-in-house-and-a-partner","label":"Shared between in-house and a partner"}]},{"question":"q0-9-name","text":"Name the owning team or partner","help":"Optional. For example: Digital Platform team, Partner Co","display":"text","required":false,"options":[]},{"question":"q0-10","text":"What is prompting this now?","help":"","display":"chips-multi","required":false,"options":[{"key":"an-end-of-support-timeline","label":"An end-of-support timeline"},{"key":"a-renewal-or-contract-event","label":"A renewal or contract event"},{"key":"slow-site-performance","label":"Slow site performance"},{"key":"infrastructure-or-operating-cost","label":"Infrastructure or operating cost pressure"},{"key":"a-security-or-compliance-driver","label":"A security or compliance driver"},{"key":"a-roadmap-stalled-by-technical-debt","label":"A roadmap stalled by technical debt"},{"key":"other","label":"Other"}]},{"question":"q0-11","text":"Does the hosting platform, or any connected system, need to meet FedRAMP or a comparable framework?","help":"","display":"chips-single","required":false,"options":[{"key":"yes-fedramp","label":"Yes, FedRAMP"},{"key":"yes-a-comparable-framework-for-example","label":"Yes, a comparable framework (for example, StateRAMP, data residency rules, or a sector mandate)"},{"key":"no","label":"No"}]},{"question":"flags-0","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q0-1","label":"Which organization, brands, sites, or business units are in scope?"},{"key":"q0-2","label":"Which industry are you in?"},{"key":"q0-3","label":"Which Adobe Experience Manager version runs in production today?"},{"key":"q0-4","label":"How is Experience Manager deployed today?"},{"key":"q0-5","label":"How many sites and domains run on Experience Manager?"},{"key":"q0-6","label":"How many locales and languages do those sites serve?"},{"key":"q0-7","label":"Is Multi Site Manager (MSM) in use, including live copies, blueprints, and rollout configurations?"},{"key":"q0-8","label":"Roughly how large is the repository and content volume?"},{"key":"q0-9","label":"Who owns the Experience Manager estate today?"},{"key":"q0-10","label":"What is prompting this now?"},{"key":"q0-11","label":"Does the hosting platform, or any connected system, need to meet FedRAMP or a comparable framework?"}]}]},{"section":"business-drivers","title":"Business drivers","questions":[{"question":"q1-version","text":"Which version of the session ran?","help":"Records which session version ran (the page's ?version= setting). Set by the page, not asked.","display":"chips-single","required":false,"options":[{"key":"neutral","label":"Neutral"},{"key":"approved-but-stuck","label":"Approved but stuck"},{"key":"cost-under-pressure","label":"Cost under pressure"},{"key":"not-sold-yet","label":"Not sold yet"},{"key":"underused","label":"Underused"}]},{"question":"q1-v1","text":"If the value is clear but you haven't moved yet, what's holding it back?","help":"Asked only in the \"Approved but stuck\" version.","display":"chips-multi","required":false,"options":[{"key":"effort-and-cost","label":"Effort and cost"},{"key":"team-capacity","label":"Team capacity"},{"key":"integrations","label":"Integrations"},{"key":"custom-code","label":"Custom code"},{"key":"content-volume","label":"Content volume"},{"key":"cutover-risk","label":"Cutover risk"},{"key":"timing","label":"Timing"},{"key":"change-management","label":"Change management"},{"key":"nothing-were-ready-to-move","label":"Nothing, we're ready to move"}]},{"question":"q1-v2","text":"If the platform isn't the issue, what's putting the spend under pressure?","help":"Asked only in the \"Cost under pressure\" version.","display":"chips-multi","required":false,"options":[{"key":"budget-cuts-or-cost-scrutiny","label":"Budget cuts or cost scrutiny"},{"key":"leadership-questioning-the-spend","label":"Leadership questioning the spend"},{"key":"a-lower-services-or-hosting-quote","label":"A lower services or hosting quote"},{"key":"renewal-or-infrastructure-cost-pressure","label":"Renewal or infrastructure cost pressure"},{"key":"upgrade-work-keeps-consuming-budget","label":"Upgrade work keeps consuming budget"},{"key":"stretched-team-with-no-capacity-to","label":"Stretched team with no capacity to change"},{"key":"pressure-to-prove-value-before-expanding","label":"Pressure to prove value before expanding"},{"key":"we-see-the-value-but-cost-is-the-issue","label":"We see the value, but cost is the issue"}]},{"question":"q1-v3","text":"What's holding back the case for modernizing?","help":"Asked only in the \"Not sold yet\" version.","display":"chips-multi","required":false,"options":[{"key":"the-current-site-works-well-enough","label":"The current site works well enough"},{"key":"worried-about-cost-and-disruption","label":"Worried about cost and disruption"},{"key":"past-upgrades-were-painful","label":"Past upgrades were painful"},{"key":"not-sure-what-we-would-gain","label":"Not sure what we would gain"},{"key":"no-clear-business-case-yet","label":"No clear business case yet"},{"key":"other-priorities-come-first","label":"Other priorities come first"},{"key":"nothing-were-ready-to-move","label":"Nothing, we're ready to move"}]},{"question":"q1-v4","text":"Where are you getting the least out of what you already have?","help":"Asked only in the \"Underused\" version.","display":"chips-multi","required":false,"options":[{"key":"templates-are-one-off-not-reusable","label":"Templates are one-off, not reusable"},{"key":"content-fragments-barely-used","label":"Content fragments barely used"},{"key":"experience-fragments-barely-used","label":"Experience fragments barely used"},{"key":"authoring-still-slow-and-manual","label":"Authoring still slow and manual"},{"key":"governance-and-release-process","label":"Governance and release process inconsistent"},{"key":"delivery-velocity-lags-what-we-expect","label":"Delivery velocity lags what we expect"},{"key":"assets-and-dynamic-media-underused","label":"Assets and Dynamic Media underused"},{"key":"not-sure-what-we-are-missing","label":"Not sure what we are missing"}]},{"question":"q1-1","text":"What are the biggest pain points with your current platform today?","help":"","display":"chips-multi","required":false,"options":[{"key":"slow-releases","label":"Slow releases"},{"key":"site-performance","label":"Site performance"},{"key":"high-operating-cost","label":"High operating cost"},{"key":"upgrade-effort","label":"Upgrade effort"},{"key":"slow-or-manual-authoring","label":"Slow or manual authoring"},{"key":"security-and-patching-burden","label":"Security and patching burden"},{"key":"hard-to-integrate-with-other-systems","label":"Hard to integrate with other systems"},{"key":"technical-debt-blocking-the-roadmap","label":"Technical debt blocking the roadmap"}]},{"question":"q1-2","text":"What would solving those pain points let you do that you cannot do now?","help":"","display":"chips-multi","required":false,"options":[{"key":"launch-campaigns-and-pages-faster","label":"Launch campaigns and pages faster"},{"key":"reuse-content-across-brands-and-channels","label":"Reuse content across brands and channels"},{"key":"personalize-at-scale","label":"Personalize at scale"},{"key":"adopt-ai-in-authoring","label":"Adopt AI in authoring"},{"key":"release-on-a-faster-cadence","label":"Release on a faster cadence"},{"key":"free-the-team-from-maintenance-work","label":"Free the team from maintenance work"},{"key":"other","label":"Other"}]},{"question":"q1-3","text":"Which matters most?","help":"","display":"chips-single","required":false,"options":[{"key":"site-performance-and-seo","label":"Site performance and SEO"},{"key":"faster-content-velocity","label":"Faster content velocity"},{"key":"lower-operational-and-infrastructure","label":"Lower operational and infrastructure burden"},{"key":"always-current-software","label":"Always-current software"},{"key":"new-authoring-and-ai-capabilities","label":"New authoring and AI capabilities"}]},{"question":"q1-4","text":"Has the current platform made any launches or experiences too slow or too costly to attempt?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q1-5","text":"What would make this program a clear win for the business?","help":"","display":"chips-single","required":false,"options":[{"key":"hitting-a-firm-launch-date","label":"Hitting a firm launch date"},{"key":"a-measurable-performance-gain","label":"A measurable performance gain"},{"key":"lower-run-cost","label":"Lower run cost"},{"key":"faster-release-and-authoring-cycles","label":"Faster release and authoring cycles"},{"key":"removing-end-of-support-risk","label":"Removing end-of-support risk"},{"key":"other","label":"Other"}]},{"question":"q1-6","text":"Where do your stakeholders expect the biggest gains from moving to the cloud?","help":"","display":"chips-multi","required":false,"options":[{"key":"lower-operational-burden","label":"Lower operational burden"},{"key":"always-current-software","label":"Always-current software"},{"key":"simpler-integrations-with-other-adobe","label":"Simpler integrations with other Adobe and third-party systems"},{"key":"ai-adoption","label":"AI adoption"},{"key":"familiar-authoring-with-little","label":"Familiar authoring with little retraining"}]},{"question":"q1-7","text":"Beyond licensing, which internal policies, regulations, or approvals would shape how quickly you could adopt AI capabilities in authoring?","help":"","display":"chips-multi","required":false,"options":[{"key":"legal-or-privacy-review","label":"Legal or privacy review"},{"key":"security-review","label":"Security review"},{"key":"data-residency-rules","label":"Data residency rules"},{"key":"brand-or-content-governance-approval","label":"Brand or content governance approval"},{"key":"model-or-vendor-approval-process","label":"Model or vendor approval process"},{"key":"none-that-we-know-of","label":"None that we know of"},{"key":"other","label":"Other"}]},{"question":"flags-1","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q1-v1","label":"If the value is clear but you haven't moved yet, what's holding it back?"},{"key":"q1-v2","label":"If the platform isn't the issue, what's putting the spend under pressure?"},{"key":"q1-v3","label":"What's holding back the case for modernizing?"},{"key":"q1-v4","label":"Where are you getting the least out of what you already have?"},{"key":"q1-1","label":"What are the biggest pain points with your current platform today?"},{"key":"q1-2","label":"What would solving those pain points let you do that you cannot do now?"},{"key":"q1-3","label":"Which matters most?"},{"key":"q1-4","label":"Has the current platform made any launches or experiences too slow or too costly to attempt?"},{"key":"q1-5","label":"What would make this program a clear win for the business?"},{"key":"q1-6","label":"Where do your stakeholders expect the biggest gains from moving to the cloud?"},{"key":"q1-7","label":"Beyond licensing, which internal policies, regulations, or approvals would shape how quickly you could adopt AI capabilities in authoring?"}]}]},{"section":"current-platform","title":"Current platform","questions":[{"question":"q2-1","text":"How customized is your current Adobe Experience Manager implementation?","help":"","display":"chips-single","required":false,"options":[{"key":"mostly-out-of-the-box","label":"Mostly out of the box"},{"key":"moderately-customized","label":"Moderately customized"},{"key":"heavily-customized","label":"Heavily customized"}]},{"question":"q2-2","text":"How much custom code do you maintain?","help":"","display":"chips-single","required":false,"options":[{"key":"a-little","label":"A little"},{"key":"a-moderate-amount","label":"A moderate amount"},{"key":"a-large-amount","label":"A large amount"}]},{"question":"q2-3","text":"Are your templates static or editable?","help":"","display":"chips-single","required":false,"options":[{"key":"mostly-static","label":"Mostly static"},{"key":"a-mix-of-both","label":"A mix of both"},{"key":"mostly-editable","label":"Mostly editable"}]},{"question":"q2-4","text":"Do authors work in the classic UI or the touch-enabled UI?","help":"","display":"chips-single","required":false,"options":[{"key":"mostly-classic-ui","label":"Mostly classic UI"},{"key":"a-mix-of-both","label":"A mix of both"},{"key":"mostly-touch-enabled-ui","label":"Mostly touch-enabled UI"}]},{"question":"q2-5","text":"Do you mostly use foundation components or core components?","help":"","display":"chips-single","required":false,"options":[{"key":"mostly-foundation-components","label":"Mostly foundation components"},{"key":"a-mix-of-both","label":"A mix of both"},{"key":"mostly-core-components","label":"Mostly core components"}]},{"question":"q2-6","text":"How is deployment handled today?","help":"","display":"chips-single","required":false,"options":[{"key":"manual-package-installs","label":"Manual package installs"},{"key":"scripted-deployments","label":"Scripted deployments"},{"key":"an-automated-ci-cd-pipeline","label":"An automated CI/CD pipeline"},{"key":"cloud-manager","label":"Cloud Manager"}]},{"question":"q2-7","text":"How long does a release take from commit to production?","help":"","display":"chips-single","required":false,"options":[{"key":"under-a-day","label":"Under a day"},{"key":"a-few-days","label":"A few days"},{"key":"one-to-two-weeks","label":"One to two weeks"},{"key":"more-than-two-weeks","label":"More than two weeks"}]},{"question":"q2-8","text":"How many separate teams or vendors work in your AEM environment?","help":"","display":"chips-single","required":false,"options":[{"key":"one-team","label":"One team"},{"key":"two-or-three-teams","label":"Two or three teams"},{"key":"four-or-more-teams","label":"Four or more teams"}]},{"question":"q2-9","text":"Does each team or vendor maintain its own code base? Experience Manager as a Cloud Service generally expects one consolidated Maven code base, so merging several projects can affect team autonomy and needs planning.","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q2-10","text":"Where does the platform hurt today?","help":"","display":"chips-multi","required":false,"options":[{"key":"performance","label":"Performance"},{"key":"stability","label":"Stability"},{"key":"upgrade-effort","label":"Upgrade effort"},{"key":"infrastructure-cost","label":"Infrastructure cost"},{"key":"slow-content-delivery","label":"Slow content delivery"},{"key":"nothing-major","label":"Nothing major"}]},{"question":"q2-11","text":"How current is your Experience Manager version?","help":"","display":"chips-single","required":false,"options":[{"key":"current-version","label":"Current version"},{"key":"one-version-behind","label":"One version behind"},{"key":"several-versions-behind","label":"Several versions behind"},{"key":"out-of-support","label":"Out of support"}]},{"question":"q2-12","text":"How painful has upgrading been historically?","help":"","display":"chips-single","required":false,"options":[{"key":"smooth","label":"Smooth"},{"key":"manageable","label":"Manageable"},{"key":"painful-and-slow","label":"Painful and slow"},{"key":"we-have-avoided-upgrading","label":"We have avoided upgrading"}]},{"question":"q2-13","text":"Are there known security, patching, or compliance gaps tied to the current deployment?","help":"","display":"chips-multi","required":false,"options":[{"key":"delayed-security-patching","label":"Delayed security patching"},{"key":"compliance-findings","label":"Compliance findings"},{"key":"unsupported-components-or-libraries","label":"Unsupported components or libraries"},{"key":"none-that-we-know-of","label":"None that we know of"}]},{"question":"flags-2","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q2-1","label":"How customized is your current Adobe Experience Manager implementation?"},{"key":"q2-2","label":"How much custom code do you maintain?"},{"key":"q2-3","label":"Are your templates static or editable?"},{"key":"q2-4","label":"Do authors work in the classic UI or the touch-enabled UI?"},{"key":"q2-5","label":"Do you mostly use foundation components or core components?"},{"key":"q2-6","label":"How is deployment handled today?"},{"key":"q2-7","label":"How long does a release take from commit to production?"},{"key":"q2-8","label":"How many separate teams or vendors work in your AEM environment?"},{"key":"q2-9","label":"Does each team or vendor maintain its own code base? Experience Manager as a Cloud Service generally expects one consolidated Maven code base, so merging several projects can affect team autonomy and…"},{"key":"q2-10","label":"Where does the platform hurt today?"},{"key":"q2-11","label":"How current is your Experience Manager version?"},{"key":"q2-12","label":"How painful has upgrading been historically?"},{"key":"q2-13","label":"Are there known security, patching, or compliance gaps tied to the current deployment?"}]}]},{"section":"cloud-readiness","title":"Cloud readiness","questions":[{"question":"q3-1","text":"Have you run Best Practices Analyzer (BPA) on your current implementation? It’s worth running whatever the target.","help":"","display":"chips-single","required":false,"options":[{"key":"not-run-yet","label":"Not run yet"},{"key":"run-with-few-findings","label":"Run, with few findings"},{"key":"run-with-significant-findings","label":"Run, with significant findings"},{"key":"run-a-while-ago-and-not-reviewed","label":"Run a while ago and not reviewed"}]},{"question":"q3-2","text":"Is code separated into mutable and immutable content today, or is customization mixed into read-only areas such as apps and libs?","help":"","display":"chips-single","required":false,"options":[{"key":"cleanly-separated","label":"Cleanly separated"},{"key":"some-mixing","label":"Some mixing"},{"key":"heavily-mixed","label":"Heavily mixed"}]},{"question":"q3-3","text":"Which of these cloud-incompatible patterns exist today?","help":"","display":"chips-multi","required":false,"options":[{"key":"custom-run-modes","label":"Custom run modes"},{"key":"long-running-jobs","label":"Long-running jobs"},{"key":"custom-schedulers","label":"Custom schedulers"},{"key":"file-system-dependencies","label":"File-system dependencies"},{"key":"none-that-we-know-of","label":"None that we know of"}]},{"question":"q3-4","text":"How heavily do you use custom workflows (for example custom workflow steps)? Workflows have changed significantly in Experience Manager as a Cloud Service.","help":"","display":"chips-single","required":false,"options":[{"key":"not-used","label":"Not used"},{"key":"a-few-simple-ones","label":"A few simple ones"},{"key":"many-or-complex-ones","label":"Many or complex ones"}]},{"question":"q3-5","text":"How heavily do you use digital asset management (DAM) APIs and custom asset processing? These have also changed significantly in Experience Manager as a Cloud Service.","help":"","display":"chips-single","required":false,"options":[{"key":"not-used","label":"Not used"},{"key":"a-few-simple-uses","label":"A few simple uses"},{"key":"many-or-complex-uses","label":"Many or complex uses"}]},{"question":"q3-6","text":"How many custom Oak index definitions exist?","help":"","display":"chips-single","required":false,"options":[{"key":"none","label":"None"},{"key":"a-few","label":"A few"},{"key":"many","label":"Many"}]},{"question":"q3-7","text":"How healthy are those Oak indexes?","help":"","display":"chips-single","required":false,"options":[{"key":"reviewed-and-documented","label":"Reviewed and documented"},{"key":"partly-reviewed","label":"Partly reviewed"},{"key":"not-reviewed","label":"Not reviewed"}]},{"question":"q3-8","text":"What does the Dispatcher and content delivery network (CDN) configuration look like today?","help":"","display":"chips-single","required":false,"options":[{"key":"standard-and-close-to-the-archetype","label":"Standard and close to the archetype"},{"key":"customized-but-documented","label":"Customized but documented"},{"key":"heavily-customized-or-poorly-understood","label":"Heavily customized or poorly understood"}]},{"question":"q3-9","text":"Is the project structured to the current cloud archetype, or is it a legacy Maven structure?","help":"","display":"chips-single","required":false,"options":[{"key":"current-cloud-archetype","label":"Current cloud archetype"},{"key":"partly-aligned","label":"Partly aligned"},{"key":"legacy-maven-structure","label":"Legacy Maven structure"}]},{"question":"q3-10","text":"How are users, groups, and permissions structured today?","help":"","display":"chips-single","required":false,"options":[{"key":"simple-and-documented","label":"Simple and documented"},{"key":"complex-but-documented","label":"Complex but documented"},{"key":"complex-and-undocumented","label":"Complex and undocumented"}]},{"question":"q3-11","text":"Experience Manager as a Cloud Service builds access control lists (ACLs) at runtime through Repo Init. Is the permission structure ready to be codified up front?","help":"","display":"chips-single","required":false,"options":[{"key":"yes-it-is-understood-and-ready","label":"Yes, it is understood and ready"},{"key":"it-needs-analysis-first","label":"It needs analysis first"},{"key":"we-have-not-looked-at-this","label":"We have not looked at this"}]},{"question":"q3-12","text":"How confident is the team in the code base?","help":"","display":"chips-single","required":false,"options":[{"key":"well-understood-and-documented","label":"Well understood and documented"},{"key":"mostly-understood","label":"Mostly understood"},{"key":"fragile-and-inherited","label":"Fragile and inherited"}]},{"question":"flags-3","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q3-1","label":"Have you run Best Practices Analyzer (BPA) on your current implementation? It’s worth running whatever the target."},{"key":"q3-2","label":"Is code separated into mutable and immutable content today, or is customization mixed into read-only areas such as apps and libs?"},{"key":"q3-3","label":"Which of these cloud-incompatible patterns exist today?"},{"key":"q3-4","label":"How heavily do you use custom workflows (for example custom workflow steps)? Workflows have changed significantly in Experience Manager as a Cloud Service."},{"key":"q3-5","label":"How heavily do you use digital asset management (DAM) APIs and custom asset processing? These have also changed significantly in Experience Manager as a Cloud Service."},{"key":"q3-6","label":"How many custom Oak index definitions exist?"},{"key":"q3-7","label":"How healthy are those Oak indexes?"},{"key":"q3-8","label":"What does the Dispatcher and content delivery network (CDN) configuration look like today?"},{"key":"q3-9","label":"Is the project structured to the current cloud archetype, or is it a legacy Maven structure?"},{"key":"q3-10","label":"How are users, groups, and permissions structured today?"},{"key":"q3-11","label":"Experience Manager as a Cloud Service builds access control lists (ACLs) at runtime through Repo Init. Is the permission structure ready to be codified up front?"},{"key":"q3-12","label":"How confident is the team in the code base?"}]}]},{"section":"content-authoring","title":"Content and authoring","questions":[{"question":"q4-1","text":"Where does content start before it reaches an author?","help":"","display":"chips-multi","required":false,"options":[{"key":"a-word-or-google-document","label":"A Word or Google document"},{"key":"figma","label":"Figma"},{"key":"email-or-text","label":"Email or text"},{"key":"written-directly-in-experience-manager","label":"Written directly in Experience Manager"},{"key":"other","label":"Other"}]},{"question":"q4-2","text":"How efficient is the authoring experience today?","help":"","display":"chips-single","required":false,"options":[{"key":"very-inefficient","label":"Very inefficient"},{"key":"inefficient","label":"Inefficient"},{"key":"workable","label":"Workable"},{"key":"efficient","label":"Efficient"},{"key":"very-efficient","label":"Very efficient"}]},{"question":"q4-3","text":"Which of these do you use today?","help":"","display":"chips-multi","required":false,"options":[{"key":"content-fragments","label":"Content Fragments"},{"key":"experience-fragments","label":"Experience Fragments"},{"key":"headless-delivery","label":"Headless delivery"},{"key":"none-of-these","label":"None of these"}]},{"question":"q4-4","text":"How asset-heavy is your content?","help":"","display":"chips-single","required":false,"options":[{"key":"light","label":"Light"},{"key":"moderate","label":"Moderate"},{"key":"very-asset-heavy","label":"Very asset-heavy"}]},{"question":"q4-5","text":"Are large volumes of assets slowing down authoring or system performance today?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q4-6","text":"How are localization and translation handled today?","help":"","display":"chips-multi","required":false,"options":[{"key":"manual-copy-and-edit","label":"Manual copy and edit"},{"key":"a-translation-service-integration","label":"A translation service integration"},{"key":"multi-site-manager-rollouts","label":"Multi Site Manager rollouts"},{"key":"handled-outside-experience-manager","label":"Handled outside Experience Manager"},{"key":"not-applicable","label":"Not applicable"}]},{"question":"q4-7","text":"How are launches and multi-site management handled?","help":"","display":"chips-single","required":false,"options":[{"key":"experience-manager-launches","label":"Experience Manager launches"},{"key":"manual-coordination","label":"Manual coordination"},{"key":"handled-by-a-partner-or-another-tool","label":"Handled by a partner or another tool"},{"key":"not-applicable","label":"Not applicable"}]},{"question":"q4-8","text":"How much content needs to move?","help":"","display":"chips-single","required":false,"options":[{"key":"a-small-amount","label":"A small amount"},{"key":"a-moderate-amount","label":"A moderate amount"},{"key":"a-large-amount","label":"A large amount"}]},{"question":"q4-9","text":"How much of that content is stale and could be retired rather than migrated?","help":"","display":"chips-single","required":false,"options":[{"key":"very-little","label":"Very little"},{"key":"some","label":"Some"},{"key":"a-lot","label":"A lot"}]},{"question":"q4-10","text":"Where do authors lose the most time today?","help":"","display":"chips-multi","required":false,"options":[{"key":"creating-pages","label":"Creating pages"},{"key":"reviews-and-approvals","label":"Reviews and approvals"},{"key":"finding-and-reusing-assets","label":"Finding and reusing assets"},{"key":"translation-and-localization","label":"Translation and localization"},{"key":"publishing-and-cache-delays","label":"Publishing and cache delays"},{"key":"fixing-broken-or-inconsistent-content","label":"Fixing broken or inconsistent content"}]},{"question":"flags-4","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q4-1","label":"Where does content start before it reaches an author?"},{"key":"q4-2","label":"How efficient is the authoring experience today?"},{"key":"q4-3","label":"Which of these do you use today?"},{"key":"q4-4","label":"How asset-heavy is your content?"},{"key":"q4-5","label":"Are large volumes of assets slowing down authoring or system performance today?"},{"key":"q4-6","label":"How are localization and translation handled today?"},{"key":"q4-7","label":"How are launches and multi-site management handled?"},{"key":"q4-8","label":"How much content needs to move?"},{"key":"q4-9","label":"How much of that content is stale and could be retired rather than migrated?"},{"key":"q4-10","label":"Where do authors lose the most time today?"}]}]},{"section":"performance-delivery","title":"Performance and delivery","questions":[{"question":"q5-1","text":"How does your site perform today on Core Web Vitals and page speed?","help":"","display":"chips-single","required":false,"options":[{"key":"passing-on-most-pages","label":"Passing on most pages"},{"key":"mixed-results","label":"Mixed results"},{"key":"failing-on-many-pages","label":"Failing on many pages"},{"key":"we-do-not-measure-it","label":"We do not measure it"}]},{"question":"q5-2","text":"How much does site performance affect SEO and conversion today?","help":"","display":"chips-single","required":false,"options":[{"key":"not-at-all","label":"Not at all"},{"key":"a-little","label":"A little"},{"key":"somewhat","label":"Somewhat"},{"key":"quite-a-bit","label":"Quite a bit"},{"key":"very-much","label":"Very much"}]},{"question":"q5-3","text":"Is site performance a known business problem, for example, in bounce rate, conversion, or search ranking?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q5-4","text":"How are caching and delivery handled today?","help":"","display":"chips-multi","required":false,"options":[{"key":"dispatcher","label":"Dispatcher"},{"key":"a-content-delivery-network-cdn-in-front","label":"A content delivery network (CDN) in front of Dispatcher"},{"key":"a-custom-caching-layer","label":"A custom caching layer"},{"key":"not-sure-how-it-is-configured","label":"Not sure how it is configured"}]},{"question":"q5-5","text":"Where are the delivery bottlenecks today?","help":"","display":"chips-multi","required":false,"options":[{"key":"cache-misses","label":"Cache misses"},{"key":"slow-publish-or-invalidation","label":"Slow publish or invalidation"},{"key":"heavy-pages-and-scripts","label":"Heavy pages and scripts"},{"key":"origin-response-time","label":"Origin response time"},{"key":"no-clear-bottleneck","label":"No clear bottleneck"}]},{"question":"q5-6","text":"Do you have visibility into real user performance today?","help":"","display":"chips-single","required":false,"options":[{"key":"real-user-monitoring","label":"Real user monitoring"},{"key":"synthetic-tests-only","label":"Synthetic tests only"},{"key":"neither","label":"Neither"}]},{"question":"q5-7","text":"Do you check how your pages appear to search crawlers and AI-driven search today?","help":"","display":"chips-single","required":false,"options":[{"key":"regularly","label":"Regularly"},{"key":"occasionally","label":"Occasionally"},{"key":"never","label":"Never"}]},{"question":"q5-8","text":"Is any page content loaded by third-party scripts after the page renders?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"flags-5","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q5-1","label":"How does your site perform today on Core Web Vitals and page speed?"},{"key":"q5-2","label":"How much does site performance affect SEO and conversion today?"},{"key":"q5-3","label":"Is site performance a known business problem, for example, in bounce rate, conversion, or search ranking?"},{"key":"q5-4","label":"How are caching and delivery handled today?"},{"key":"q5-5","label":"Where are the delivery bottlenecks today?"},{"key":"q5-6","label":"Do you have visibility into real user performance today?"},{"key":"q5-7","label":"Do you check how your pages appear to search crawlers and AI-driven search today?"},{"key":"q5-8","label":"Is any page content loaded by third-party scripts after the page renders?"}]}]},{"section":"edge-delivery","title":"Edge Delivery Services fit","questions":[{"question":"q6-1","text":"How valuable would faster publishing and page performance be, compared with your current publish-and-cache cycle?","help":"","display":"chips-single","required":false,"options":[{"key":"not-valuable","label":"Not valuable"},{"key":"slightly-valuable","label":"Slightly valuable"},{"key":"valuable","label":"Valuable"},{"key":"very-valuable","label":"Very valuable"},{"key":"essential","label":"Essential"}]},{"question":"q6-2","text":"Which authoring model fits your teams better: document-based authoring in Word or Google Docs for non-technical authors, or the Universal Editor for in-context editing?","help":"","display":"chips-single","required":false,"options":[{"key":"document-based-authoring","label":"Document-based authoring"},{"key":"universal-editor","label":"Universal Editor"},{"key":"a-mix-of-both","label":"A mix of both"}]},{"question":"q6-3","text":"Is your front end a candidate for a plain-JavaScript rebuild for maximum performance?","help":"","display":"chips-single","required":false,"options":[{"key":"yes-it-is-a-good-candidate","label":"Yes, it is a good candidate"},{"key":"partly","label":"Partly"},{"key":"no-it-is-too-tied-to-server-side","label":"No, it is too tied to server-side rendering"}]},{"question":"q6-4","text":"Would you adopt a GitHub-based deploy model and real user monitoring as part of this?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q6-5","text":"Where would Edge Delivery Services fit first?","help":"","display":"chips-single","required":false,"options":[{"key":"a-new-or-high-traffic-marketing-site","label":"A new or high-traffic marketing site"},{"key":"the-whole-estate-at-once","label":"The whole estate at once"},{"key":"only-specific-sections","label":"Only specific sections"},{"key":"we-are-not-considering-it","label":"We are not considering it"}]},{"question":"q6-6","text":"Are you looking to simplify your code base and reduce the amount of custom code your team maintains?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q6-7","text":"How much weight does the business put on Lighthouse and page-speed scores compared with other priorities?","help":"","display":"chips-single","required":false,"options":[{"key":"no-weight","label":"No weight"},{"key":"little-weight","label":"Little weight"},{"key":"some-weight","label":"Some weight"},{"key":"a-lot-of-weight","label":"A lot of weight"},{"key":"the-top-priority","label":"The top priority"}]},{"question":"q6-8","text":"Do you have heavy back-end processing today, for example, Java services that prepare or merge data before a page renders? Moving that work to the front end is a significant, higher-risk change.","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q6-9","text":"Is any page content sourced from third-party scripts or APIs and loaded in the browser after the page renders? Content added client-side can be invisible to search crawlers.","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q6-10","text":"Could a combined model work, with the digital asset management (DAM) and content fragments staying on Experience Manager as a Cloud Service while Edge Delivery Services renders the pages?","help":"","display":"chips-single","required":false,"options":[{"key":"yes-it-could-work","label":"Yes, it could work"},{"key":"possibly","label":"Possibly"},{"key":"no-it-would-not-fit","label":"No, it would not fit"},{"key":"we-need-to-learn-more","label":"We need to learn more"}]},{"question":"q6-11","text":"Which direction do you lean today?","help":"","display":"chips-single","required":false,"options":[{"key":"experience-manager-as-a-cloud-service","label":"Experience Manager as a Cloud Service with the traditional publish tier"},{"key":"experience-manager-as-a-cloud-service-2","label":"Experience Manager as a Cloud Service with Edge Delivery Services for some sites"},{"key":"edge-delivery-services-for-most-sites","label":"Edge Delivery Services for most sites"}]},{"question":"flags-6","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q6-1","label":"How valuable would faster publishing and page performance be, compared with your current publish-and-cache cycle?"},{"key":"q6-2","label":"Which authoring model fits your teams better: document-based authoring in Word or Google Docs for non-technical authors, or the Universal Editor for in-context editing?"},{"key":"q6-3","label":"Is your front end a candidate for a plain-JavaScript rebuild for maximum performance?"},{"key":"q6-4","label":"Would you adopt a GitHub-based deploy model and real user monitoring as part of this?"},{"key":"q6-5","label":"Where would Edge Delivery Services fit first?"},{"key":"q6-6","label":"Are you looking to simplify your code base and reduce the amount of custom code your team maintains?"},{"key":"q6-7","label":"How much weight does the business put on Lighthouse and page-speed scores compared with other priorities?"},{"key":"q6-8","label":"Do you have heavy back-end processing today, for example, Java services that prepare or merge data before a page renders? Moving that work to the front end is a significant, higher-risk change."},{"key":"q6-9","label":"Is any page content sourced from third-party scripts or APIs and loaded in the browser after the page renders? Content added client-side can be invisible to search crawlers."},{"key":"q6-10","label":"Could a combined model work, with the digital asset management (DAM) and content fragments staying on Experience Manager as a Cloud Service while Edge Delivery Services renders the pages?"},{"key":"q6-11","label":"Which direction do you lean today?"}]}]},{"section":"integrations-compliance","title":"Integrations and compliance","questions":[{"question":"q7-1","text":"What systems does Adobe Experience Manager integrate with today?","help":"","display":"chips-multi","required":false,"options":[{"key":"analytics","label":"Analytics"},{"key":"adobe-target-or-personalization","label":"Adobe Target or personalization"},{"key":"commerce","label":"Commerce"},{"key":"crm","label":"CRM"},{"key":"dam","label":"DAM"},{"key":"search","label":"Search"},{"key":"external-services-and-apis","label":"External services and APIs"},{"key":"other","label":"Other"}]},{"question":"q7-2","text":"Which integrations are business-critical and must work from day one?","help":"","display":"chips-multi","required":false,"options":[{"key":"analytics","label":"Analytics"},{"key":"adobe-target-or-personalization","label":"Adobe Target or personalization"},{"key":"commerce","label":"Commerce"},{"key":"customer-relationship-management-crm","label":"Customer relationship management (CRM)"},{"key":"a-separate-digital-asset-management-dam","label":"A separate digital asset management (DAM) system"},{"key":"search","label":"Search"},{"key":"external-services-and-apis","label":"External services and APIs"},{"key":"other","label":"Other"}]},{"question":"q7-3","text":"Which other Adobe Experience Cloud applications are in use or planned?","help":"","display":"chips-multi","required":false,"options":[{"key":"adobe-analytics","label":"Adobe Analytics"},{"key":"customer-journey-analytics","label":"Customer Journey Analytics"},{"key":"adobe-target","label":"Adobe Target"},{"key":"adobe-campaign","label":"Adobe Campaign"},{"key":"adobe-journey-optimizer","label":"Adobe Journey Optimizer"},{"key":"adobe-experience-platform","label":"Adobe Experience Platform"},{"key":"other","label":"Other"},{"key":"none","label":"None"}]},{"question":"q7-4","text":"How joined-up are those Adobe applications today?","help":"","display":"chips-single","required":false,"options":[{"key":"not-connected","label":"Not connected"},{"key":"barely-connected","label":"Barely connected"},{"key":"partly-connected","label":"Partly connected"},{"key":"mostly-connected","label":"Mostly connected"},{"key":"fully-connected","label":"Fully connected"}]},{"question":"q7-5","text":"How central are Adobe Target and personalization to your roadmap? Experience Manager as a Cloud Service sits in the cloud alongside Target and Adobe Journey Optimizer, which can simplify those connections.","help":"","display":"chips-single","required":false,"options":[{"key":"not-central","label":"Not central"},{"key":"slightly-central","label":"Slightly central"},{"key":"somewhat-central","label":"Somewhat central"},{"key":"quite-central","label":"Quite central"},{"key":"core-to-the-roadmap","label":"Core to the roadmap"}]},{"question":"q7-6","text":"Are there custom integrations or middleware that will need rework for the cloud model?","help":"","display":"chips-single","required":false,"options":[{"key":"none","label":"None"},{"key":"a-few","label":"A few"},{"key":"many","label":"Many"}]},{"question":"q7-7","text":"Does your security or procurement team require the hosting platform itself to hold a formal authorization, for example, FedRAMP or equivalent?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q7-8","text":"Has a cloud security architecture review been completed?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"in-progress","label":"In progress"},{"key":"not-yet","label":"Not yet"},{"key":"not-required","label":"Not required"}]},{"question":"q7-9","text":"Which connected Adobe applications fall inside that same compliance boundary?","help":"","display":"chips-multi","required":false,"options":[{"key":"analytics","label":"Analytics"},{"key":"campaign","label":"Campaign"},{"key":"journey-optimizer","label":"Journey Optimizer"},{"key":"target","label":"Target"},{"key":"other","label":"Other"},{"key":"none","label":"None"}]},{"question":"flags-7","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q7-1","label":"What systems does Adobe Experience Manager integrate with today?"},{"key":"q7-2","label":"Which integrations are business-critical and must work from day one?"},{"key":"q7-3","label":"Which other Adobe Experience Cloud applications are in use or planned?"},{"key":"q7-4","label":"How joined-up are those Adobe applications today?"},{"key":"q7-5","label":"How central are Adobe Target and personalization to your roadmap? Experience Manager as a Cloud Service sits in the cloud alongside Target and Adobe Journey Optimizer, which can simplify those connec…"},{"key":"q7-6","label":"Are there custom integrations or middleware that will need rework for the cloud model?"},{"key":"q7-7","label":"Does your security or procurement team require the hosting platform itself to hold a formal authorization, for example, FedRAMP or equivalent?"},{"key":"q7-8","label":"Has a cloud security architecture review been completed?"},{"key":"q7-9","label":"Which connected Adobe applications fall inside that same compliance boundary?"}]}]},{"section":"team-operations","title":"Team and operations","questions":[{"question":"q8-1","text":"Who develops and operates Adobe Experience Manager today?","help":"Optional: Name the team or partner (for example: Platform Engineering, Partner Co)","display":"chips-single","required":false,"options":[{"key":"an-in-house-team","label":"An in-house team"},{"key":"a-partner","label":"A partner"},{"key":"adobe-managed-services","label":"Adobe Managed Services"},{"key":"a-mix-of-these","label":"A mix of these"}]},{"question":"q8-1-name","text":"Name the team or partner","help":"Optional. For example: Platform Engineering, Partner Co","display":"text","required":false,"options":[]},{"question":"q8-2","text":"How large is the Experience Manager development team?","help":"","display":"chips-single","required":false,"options":[{"key":"fewer-than-5-people","label":"Fewer than 5 people"},{"key":"5-to-15-people","label":"5 to 15 people"},{"key":"more-than-15-people","label":"More than 15 people"}]},{"question":"q8-3","text":"Which skills does the team have in depth?","help":"","display":"chips-multi","required":false,"options":[{"key":"experience-manager-java-development","label":"Experience Manager Java development"},{"key":"front-end-development","label":"Front-end development"},{"key":"devops-and-ci-cd","label":"DevOps and CI/CD"},{"key":"cloud-platform-operations","label":"Cloud platform operations"},{"key":"testing-and-quality-engineering","label":"Testing and quality engineering"}]},{"question":"q8-4","text":"How strong are the team's DevOps and cloud skills?","help":"","display":"chips-single","required":false,"options":[{"key":"strong","label":"Strong"},{"key":"moderate","label":"Moderate"},{"key":"limited","label":"Limited"}]},{"question":"q8-5","text":"What is your current CI/CD and release process?","help":"","display":"chips-single","required":false,"options":[{"key":"mostly-manual","label":"Mostly manual"},{"key":"partly-automated","label":"Partly automated"},{"key":"fully-automated","label":"Fully automated"}]},{"question":"q8-6","text":"Is the team ready for mandatory Cloud Manager pipelines and code quality gates?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q8-7","text":"Would granular Cloud Manager pipelines (for example, dispatcher-only, front-end-only, or CDN-only builds) help you release more efficiently?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q8-8","text":"How often do you release today?","help":"","display":"chips-single","required":false,"options":[{"key":"daily-or-more-often","label":"Daily or more often"},{"key":"weekly","label":"Weekly"},{"key":"monthly","label":"Monthly"},{"key":"quarterly","label":"Quarterly"},{"key":"less-often-than-quarterly","label":"Less often than quarterly"}]},{"question":"q8-9","text":"How often would you want to release?","help":"","display":"chips-single","required":false,"options":[{"key":"daily-or-more-often","label":"Daily or more often"},{"key":"weekly","label":"Weekly"},{"key":"monthly","label":"Monthly"},{"key":"quarterly","label":"Quarterly"},{"key":"less-often-than-quarterly","label":"Less often than quarterly"}]},{"question":"q8-10","text":"Is build or deployment downtime a problem for your teams?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q8-11","text":"What internal capacity exists for the migration?","help":"","display":"chips-single","required":false,"options":[{"key":"mostly-internal","label":"Mostly internal"},{"key":"a-mix-of-internal-and-partner-or-adobe","label":"A mix of internal and partner or Adobe services"},{"key":"mostly-partner-or-adobe-services","label":"Mostly partner or Adobe services"},{"key":"not-decided-yet","label":"Not decided yet"}]},{"question":"flags-8","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q8-1","label":"Who develops and operates Adobe Experience Manager today?"},{"key":"q8-2","label":"How large is the Experience Manager development team?"},{"key":"q8-3","label":"Which skills does the team have in depth?"},{"key":"q8-4","label":"How strong are the team's DevOps and cloud skills?"},{"key":"q8-5","label":"What is your current CI/CD and release process?"},{"key":"q8-6","label":"Is the team ready for mandatory Cloud Manager pipelines and code quality gates?"},{"key":"q8-7","label":"Would granular Cloud Manager pipelines (for example, dispatcher-only, front-end-only, or CDN-only builds) help you release more efficiently?"},{"key":"q8-8","label":"How often do you release today?"},{"key":"q8-9","label":"How often would you want to release?"},{"key":"q8-10","label":"Is build or deployment downtime a problem for your teams?"},{"key":"q8-11","label":"What internal capacity exists for the migration?"}]}]},{"section":"migration-approach","title":"Migration approach and timeline","questions":[{"question":"q9-1","text":"What deadline, if any, is driving the timeline?","help":"","display":"chips-multi","required":false,"options":[{"key":"end-of-support","label":"End of support"},{"key":"a-contract-event","label":"A contract event"},{"key":"a-peak-season-to-protect","label":"A peak season to protect"},{"key":"no-firm-deadline","label":"No firm deadline"}]},{"question":"q9-2","text":"Would you prefer a phased approach or a single cutover?","help":"","display":"chips-single","required":false,"options":[{"key":"phased-site-by-site","label":"Phased, site by site"},{"key":"phased-component-by-component","label":"Phased, component by component"},{"key":"a-single-cutover","label":"A single cutover"}]},{"question":"q9-3","text":"Which sites are the safest first candidates?","help":"","display":"chips-single","required":false,"options":[{"key":"low-traffic-or-microsites","label":"Low-traffic or microsites"},{"key":"a-single-brand-or-region","label":"A single brand or region"},{"key":"internal-sites","label":"Internal sites"},{"key":"a-new-site","label":"A new site"}]},{"question":"q9-4","text":"Which sites are too critical to move early?","help":"","display":"chips-multi","required":false,"options":[{"key":"the-main-revenue-site","label":"The main revenue site"},{"key":"regulated-or-compliance-sensitive-sites","label":"Regulated or compliance-sensitive sites"},{"key":"the-highest-traffic-sites","label":"The highest-traffic sites"},{"key":"sites-with-many-integrations","label":"Sites with many integrations"},{"key":"none","label":"None"}]},{"question":"q9-5","text":"Are you open to AI-assisted code migration to accelerate refactoring, alongside expert review?","help":"","display":"chips-single","required":false,"options":[{"key":"yes","label":"Yes"},{"key":"no","label":"No"}]},{"question":"q9-6","text":"How will you run user acceptance testing before decommissioning the old environment?","help":"","display":"chips-single","required":false,"options":[{"key":"a-dedicated-test-team","label":"A dedicated test team"},{"key":"business-users-in-a-test-window","label":"Business users in a test window"},{"key":"a-partner","label":"A partner"},{"key":"not-planned-yet","label":"Not planned yet"}]},{"question":"q9-7","text":"How will you validate parity before cutover?","help":"","display":"chips-multi","required":false,"options":[{"key":"visual-comparison","label":"Visual comparison"},{"key":"content-comparison","label":"Content comparison"},{"key":"performance-comparison","label":"Performance comparison"},{"key":"redirect-and-seo-checks","label":"Redirect and SEO checks"},{"key":"integration-testing","label":"Integration testing"}]},{"question":"q9-8","text":"What does “done” look like for phase one?","help":"","display":"chips-multi","required":false,"options":[{"key":"a-pilot-site-live","label":"A pilot site live"},{"key":"content-migrated","label":"Content migrated"},{"key":"team-trained","label":"Team trained"},{"key":"old-environment-retired","label":"Old environment retired"},{"key":"a-repeatable-pattern-for-the-next-wave","label":"A repeatable pattern for the next wave"}]},{"question":"q9-9","text":"How soon do you want phase one live?","help":"","display":"chips-single","required":false,"options":[{"key":"within-a-quarter","label":"Within a quarter"},{"key":"within-six-months","label":"Within six months"},{"key":"within-a-year","label":"Within a year"},{"key":"no-set-date","label":"No set date"}]},{"question":"flags-9","text":"Questions flagged as needing another owner","help":"The questions in this section the facilitator flagged for another owner to answer.","display":"chips-multi","required":false,"options":[{"key":"q9-1","label":"What deadline, if any, is driving the timeline?"},{"key":"q9-2","label":"Would you prefer a phased approach or a single cutover?"},{"key":"q9-3","label":"Which sites are the safest first candidates?"},{"key":"q9-4","label":"Which sites are too critical to move early?"},{"key":"q9-5","label":"Are you open to AI-assisted code migration to accelerate refactoring, alongside expert review?"},{"key":"q9-6","label":"How will you run user acceptance testing before decommissioning the old environment?"},{"key":"q9-7","label":"How will you validate parity before cutover?"},{"key":"q9-8","label":"What does “done” look like for phase one?"},{"key":"q9-9","label":"How soon do you want phase one live?"}]}]}]};
+
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+// Replace a page function; every call in the page (onclick too) goes through window, so all of them see it.
+const wrap=(name,fn)=>{const base=window[name];if(typeof base!=='function')throw Error('no page function '+name);window[name]=function(...args){return fn(base,...args);};};
+const css=rule=>{const s=el('style','',rule);document.head.append(s);};
+// a very long word in edited text breaks instead of running off the page
+const LONG_WORD=/\S{30,}/;
+const breakLongWords=(baseline,live)=>{
+ const texts=sections=>sections.flatMap(s=>[s.title,...s.questions.flatMap(q=>[q.text,q.help,...q.options.map(o=>o.label)])]),known=new Set(texts(baseline));
+ if(texts(live).some(t=>LONG_WORD.test(t||'')&&!known.has(t)))css('body,.answer-tile{overflow-wrap:anywhere}.answer-tile{min-width:0}');
+};
+const attempt=(what,fn)=>{try{return fn();}catch(err){console.error('Live questions: could not show '+what,err);}};
+// what a summary reads instead of a question's Set of answers; two chosen options can have the same text, and both are shown
+const asShown=(values,texts)=>({size:texts.length,has:v=>values.has(v)||texts.includes(v),[Symbol.iterator]:()=>texts[Symbol.iterator]()});
+const HELP_STYLE='font-size:15px;color:var(--c-text-soft);margin:6px 0 0;line-height:1.5';
+
+/* A question or an answer can be retired while someone has the page open. The API then refuses it as a new answer,
+ * but keeps one it has already saved. So when it refuses something, the published questions are read again: what is
+ * gone is left out, unless it was saved before, and the rest is saved. */
+const keepSaving=()=>{
+ const pageCollect=collect,pageSave=save;
+ const isSaved=(a,v)=>JSON.parse(state.sent.get(sig(a))||'[]').includes(v);
+ const isOffered=(a,v)=>{
+  const q=questionOf(a.section,a.question);if(!q||q.gone)return false;
+  const from=q.itemsFrom?questionOf(a.section,q.itemsFrom):q,options=(from&&from.options)||[];
+  if(q.type==='text'||!options.length)return true;
+  const option=options.find(o=>o.key===v.split(/[:=]/)[0]);return !!option&&!option.gone;
+ };
+ // what the new catalog lacks stays in it, marked, so that saved answers are still found
+ const markGone=(before,now)=>{
+  let found=false;const mark=x=>{if(!x.gone)found=true;return {...x,gone:true};};
+  for(const s of before.sections){
+   let to=now.sections.find(x=>x.section===s.section);if(!to){to={...s,questions:[]};now.sections.push(to);}
+   for(const q of s.questions||[]){
+    const same=to.questions.find(x=>x.question===q.question);
+    if(!same)to.questions.push(mark(q));
+    else same.options=[...(same.options||[]),...(q.options||[]).filter(o=>!(same.options||[]).some(x=>x.key===o.key)).map(mark)];
+   }
+  }
+  return found;
+ };
+ collect=()=>{
+  const {answers,problems}=pageCollect();
+  return {problems,answers:answers.filter(a=>{const q=questionOf(a.section,a.question);return q&&!q.gone;}).map(a=>({...a,value:a.value.filter(v=>isOffered(a,v)||isSaved(a,v))}))};
+ };
+ save=async opts=>{
+  try{return await pageSave(opts);}catch(err){
+   if(err.status||err instanceof TypeError)throw err; // the connection or the server: nothing about an answer
+   const before=state.catalog;
+   try{await fetchCatalog();}catch(e){throw err;}
+   if(!before||!markGone(before,state.catalog))throw err;
+   const saved=await pageSave(opts);
+   showToast('An answer you picked is no longer offered, so it was not saved. Everything else is saved.');
+   return saved;
+  }
+ };
+ return isOffered;
+};
+
+function draftPreview(){
+ const refuse=()=>Promise.reject(Error('Draft preview: nothing is saved'));
+ api=refuse;save=refuse;saveProgress=()=>Promise.resolve();backgroundSave=()=>{};complete=()=>Promise.resolve();
+ state.responseId=null;CONFIG.submitEndpoint='';
+ initProfile=async()=>{status('Draft preview: nothing is saved.');originalGate();};
+ const banner=el('div','','Draft: these questions are not published. Nothing you enter is saved.');
+ banner.id='live-draft-banner';banner.setAttribute('role','status');
+ banner.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:1400;padding:10px 16px;text-align:center;font-weight:600;background:#ffd666;color:#3a2a00;box-shadow:0 -2px 8px rgb(0 0 0 / 18%)';
+ document.body.append(banner);
+}
+
+function applyLiveQuestions(){
+ const ID=/^[a-z0-9][a-z0-9-]{0,63}$/;
+ const path=(section,question)=>section+'.'+question;
+ const BUILT_IN=SECTIONS.length;
+ const baseSections=new Map(BASELINE.sections.map(s=>[s.section,s]));
+ const liveSections=new Map(LIVE.sections.filter(s=>ID.test(s.section)).map(s=>[s.section,{...s,questions:s.questions.filter(q=>ID.test(q.question))}]));
+ const indexed=sections=>{const m=new Map();for(const s of sections.values())for(const q of s.questions)m.set(path(s.section,q.question),q);return m;};
+ const baseQ=indexed(baseSections),liveQ=indexed(liveSections);
+ // an answer to a question the bank doesn't have can't be saved, so it isn't asked either
+ const retired=new Set(LIVE.retired||[]);
+ for(const at of baseQ.keys())if(!liveQ.has(at))retired.add(at);
+ const isMulti=display=>/-multi$/.test(display);
+
+ const labels=new Map();     // question id -> Map(value the page stores -> text shown), only where they differ
+ const looks=new Map();      // question id -> what questionHTML adds: {help, required, noFlag, text}
+ const valueKeys=new Map();  // question key -> Map(norm(page option text) -> option key)
+ const stops=new Map();      // slider id -> how many of its original stops are left
+ const shownLabel=(qid,value)=>labels.has(qid)&&labels.get(qid).has(value)?labels.get(qid).get(value):value;
+
+ /* ---- questions the page has ---- */
+ const canFlag=(n,key)=>{const q=liveQ.get(path(API_SECTIONS[n],'flags-'+n));return Boolean(q&&q.options.some(o=>o.key===key));};
+ function options(q,at,live,base){
+  const pageText=new Map(q.options.map(text=>[(base.options.find(o=>norm(o.label)===norm(text))||{}).key,text]));
+  valueKeys.set(apiQuestion(q),new Map([...pageText].map(([key,text])=>[norm(text),key])));
+  const liveKeys=live.options.map(o=>o.key);
+  const kept=(q.type==='slider'?[...pageText.keys()]:liveKeys).filter(key=>pageText.has(key)&&liveKeys.includes(key));
+  const added=liveKeys.filter(key=>!pageText.has(key));
+  const shown=new Map();
+  for(const o of live.options){
+   const before=base.options.find(b=>b.key===o.key);
+   if(!pageText.has(o.key))shown.set(o.key,o.label);
+   else if(before.label!==o.label)shown.set(pageText.get(o.key),o.label);
+  }
+  if(shown.size)labels.set(q.qid,shown);
+  // a slider's points have a fixed order; an added answer is a button under it, like "Not sure yet"
+  q.options=q.type==='slider'?[...kept,...added].map(key=>pageText.get(key)||key):liveKeys.map(key=>pageText.get(key)||key);
+  if(q.type==='slider'){if(kept.length>1)stops.set(q.qid,kept.length);else q.type='single';}
+  if(q.type==='yesno'&&!(q.options.includes('Yes')&&q.options.includes('No')))q.type='single';
+  if(isMulti(live.display)!==isMulti(base.display))q.type=isMulti(live.display)?'multi':'single';
+ }
+ function existing(q,n){
+  const key=apiQuestion(q),at=path(API_SECTIONS[n],key),live=liveQ.get(at),base=baseQ.get(at);
+  if(!live||!base)return;
+  if(live.text!==base.text)q.q=live.text;
+  const look={required:live.required,noFlag:!canFlag(n,key)};
+  const newHelp=(live.help||'')!==(base.help||'');
+  if(q.type==='text'){if(newHelp)q.optText={label:live.help||'Your answer',placeholder:''};}
+  else{
+   if(newHelp)look.help=live.help;
+   options(q,at,live,base);
+   const name=at+'-name';
+   if(q.optText&&retired.has(name))delete q.optText;
+   else if(q.optText&&liveQ.has(name)){
+    const a=liveQ.get(name),b=baseQ.get(name);
+    q.optText={label:a.text!==b.text?a.text:q.optText.label,placeholder:(a.help||'')!==(b.help||'')?a.help:q.optText.placeholder};
+   }
+  }
+  looks.set(q.qid,look);
+ }
+ SECTIONS.forEach((s,n)=>{
+  s.qs=s.qs.filter(q=>!retired.has(path(API_SECTIONS[n],apiQuestion(q))));
+  for(const q of s.qs)attempt('question '+q.id,()=>existing(q,n));
+ });
+
+ /* ---- questions the page doesn't have ---- */
+ function added(section,live,n){
+  const qid='live_'+section+'_'+live.question;
+  const text=live.display==='text';
+  if(!text&&!live.options.length)return null;
+  looks.set(qid,{required:live.required,noFlag:n>=BUILT_IN||!canFlag(n,live.question),help:live.help,text});
+  labels.set(qid,new Map(live.options.map(o=>[o.key,o.label])));
+  return {qid,id:'',tag:'All',type:text?'text':isMulti(live.display)?'multi':'single',q:live.text,
+   options:live.options.map(o=>o.key),live:{section,question:live.question},...(text?{optText:{label:'Your answer',placeholder:''}}:{})};
+ }
+ const newQuestions=(section,n)=>(liveSections.get(section)||{questions:[]}).questions
+  .filter(q=>!baseQ.has(path(section,q.question)))
+  .map(q=>attempt('question '+path(section,q.question),()=>added(section,q,n))).filter(Boolean);
+ const keyOf=q=>q.live?q.live.question:apiQuestion(q);
+ SECTIONS.forEach((s,n)=>attempt('section '+n,()=>{
+  const section=API_SECTIONS[n],live=liveSections.get(section);
+  if(!live)return;
+  s.qs.push(...newQuestions(section,n));
+  const order=live.questions.map(q=>q.question);
+  s.qs.sort((a,b)=>order.indexOf(keyOf(a))-order.indexOf(keyOf(b)));
+  const base=baseSections.get(section);
+  if(base&&live.title&&base.title!==live.title)s.title=live.title;
+ }));
+
+ /* ---- new sections: a page like the others, after the last one the page has ---- */
+ for(const live of liveSections.values()){
+  if(API_SECTIONS.includes(live.section))continue;
+  attempt('section '+live.section,()=>{
+   const n=SECTIONS.length,qs=newQuestions(live.section,n);
+   if(!qs.length)return;
+   const page=el('div','page'),inner=el('div','page-inner');
+   page.id='page-s'+n;inner.id='s'+n+'-inner';page.append(inner);
+   document.getElementById('page-s'+(n-1)).after(page);
+   SECTIONS.push({n,title:live.title||live.section,why:'',qs});
+   API_SECTIONS[n]=live.section;PAGE_SECTIONS.push('s'+n);
+   TALKING['s'+n]={talk:['No facilitator notes for this section yet.'],deep:qs.map(q=>q.q)};
+  });
+ }
+
+ /* ---- the order of the sections; one with nothing left to ask is left out, the Discovery step too ---- */
+ const pageOrder=HUB.join();
+ const hub=[...liveSections.keys()].map(section=>API_SECTIONS.indexOf(section)).filter(n=>n>0&&SECTIONS[n].qs.some(q=>!q.version));
+ HUB.splice(0,HUB.length,...hub);
+ const custom=HUB.join()!==pageOrder||!sectionQuestions(0).length;
+ const isAdded=id=>/^s\d\d+$/.test(id||'');
+ const goTo=id=>window.showPage(id);
+ // the session focus question is asked in the Discovery step too, and depends on the version chosen
+ wrap('hasDiscovery',base=>base()&&discoveryQuestions().length>0);
+ wrap('workflowPages',base=>base().filter(id=>id!=='discovery'||window.hasDiscovery()));
+ const steps=()=>window.workflowPages();
+ if(custom){
+  // a section keeps its number; its place is added where that differs
+  COPY.sectionEyebrow=n=>{const place=n===0?0:HUB.indexOf(n)+1;return 'Section '+n+(place===n?' of '+HUB.length:' ('+place+' of '+HUB.length+')');};
+  const count=(sectionQuestions(0).length?1:0)+HUB.length;
+  if(count!==BUILT_IN){
+   const counted=v=>typeof v==='string'?v.replace(/\b(ten|10)(?= (short )?sections\b)/gi,count):Array.isArray(v)?v.map(counted):v;
+   COPY.gate.lede=counted(COPY.gate.lede);
+   document.getElementById('gate-lede').textContent=COPY.gate.lede;
+   COPY.welcome.lede=counted(COPY.welcome.lede);
+   COPY.welcome.stats=COPY.welcome.stats.map(([n,text])=>[/^short sections\b/.test(text)?String(count):n,text]);
+   COPY.overview.cards=counted(COPY.overview.cards);
+   for(const notes of Object.values(TALKING))for(const key of Object.keys(notes))notes[key]=counted(notes[key]);
+  }
+ }
+
+ /* ---- what is shown for a question ---- */
+ function dressed(html,q){
+  const look=looks.get(q.qid)||{};
+  if(!look.help&&!look.required&&!look.noFlag&&!look.text&&!labels.has(q.qid))return html;
+  const holder=document.createElement('template');
+  holder.innerHTML=html;
+  const root=holder.content;
+  for(const button of root.querySelectorAll('button[data-val]')){
+   const value=button.dataset.val,text=shownLabel(q.qid,value);
+   if(text!==value)button.lastChild.textContent=text;
+  }
+  if(q.type==='slider'){
+   const texts=q.options.map(value=>shownLabel(q.qid,value));
+   root.querySelectorAll('.cslider-labels-inner > span').forEach((span,i)=>{span.textContent=texts[i];});
+   const caption=root.querySelector('.cslider-caption');
+   if(caption&&caption.textContent)caption.textContent=shownLabel(q.qid,caption.textContent);
+  }
+  const prompt=root.querySelector('.prompt-q');
+  if(look.required){const mark=el('span','live-required',' (required)');mark.style.fontWeight='400';prompt.append(mark);}
+  if(look.help){const help=el('div','live-help',look.help);help.style.cssText=HELP_STYLE;prompt.after(help);}
+  if(look.noFlag)root.querySelector('.q-flag').remove();
+  if(look.text){
+   const input=root.querySelector('.q-text .input'),area=el('textarea','input',TEXT[q.qid]||'');
+   area.setAttribute('maxlength','500');area.setAttribute('rows','3');
+   area.setAttribute('oninput',input.getAttribute('oninput'));
+   input.replaceWith(area);
+  }
+  return holder.innerHTML;
+ }
+ wrap('questionHTML',(base,q,...rest)=>{const html=base(q,...rest);return attempt('question '+q.qid,()=>dressed(html,q))||html;});
+ wrap('discPromptById',(base,qid)=>{
+  const p=base(qid);
+  if(p&&stops.has(qid)){p.sliderStops=stops.get(qid);p.sliderCaptions=p.options.slice(0,p.sliderStops).map(value=>shownLabel(qid,value));}
+  return p;
+ });
+ // summaries, copies and downloads show the texts people saw
+ const withShown=(qids,fn)=>{
+  const kept=new Map();
+  for(const qid of qids)if(ANS[qid]&&labels.has(qid)){kept.set(qid,ANS[qid]);ANS[qid]=asShown(ANS[qid],[...ANS[qid]].map(value=>shownLabel(qid,value)));}
+  try{return fn();}finally{for(const [qid,answers] of kept)ANS[qid]=answers;}
+ };
+ wrap('answerText',(base,q)=>withShown([q.qid],()=>base(q)));
+ const hasNew=SECTIONS.some(s=>s.qs.some(q=>q.live));
+ wrap('answersPayload',base=>{
+  const out=withShown(Object.keys(ANS),()=>base());
+  if(custom)out.sections=[0,...HUB].map(n=>out.sections[n]).filter(s=>s.answers.length);
+  if(hasNew)for(const s of out.sections)s.answers=s.answers.map(({id,...answer})=>id?{id,...answer}:answer);
+  return out;
+ });
+ wrap('answersAsText',base=>{
+  if(!custom&&!hasNew)return base();
+  const vq=versionQuestion(),lines=(q,id)=>(id?id+' ':'')+q.q+'\n  '+(answerText(q)||COPY.summary.noAnswer);
+  return [...(vq?['Discovery\n'+lines(vq)]:[]),...[0,...HUB].filter(n=>sectionQuestions(n).length)
+   .map(n=>n+'. '+SECTIONS[n].title+'\n'+sectionQuestions(n).map(q=>lines(q,q.id)+(FLAGS.has(q.qid)?' ['+COPY.flag+']':'')).join('\n'))].join('\n\n');
+ });
+ wrap('detectSignals',base=>base().map(s=>({...s,matched:s.matched.map(ref=>{
+  const at=ref.indexOf(' '),qid=ref.slice(0,at),text=ref.slice(at+1).toLowerCase();
+  const value=[...(labels.get(qid)||new Map()).keys()].find(v=>v.toLowerCase()===text);
+  return value===undefined?ref:qid+' '+shownLabel(qid,value);
+ })})));
+ wrap('openSwipeMode',(base,title,items,opts)=>{
+  if(opts&&opts.flowKey==='yesno')opts={...opts,getStatusLabel:it=>ANS[it.id]?esc([...ANS[it.id]].map(value=>shownLabel(it.id,value)).join(', ')):''};
+  return base(title,items,opts);
+ });
+
+ /* ---- sections with two digits, and moving between sections in the bank's order ---- */
+ wrap('showPage',(base,id)=>{
+  if((id==='discovery'||id==='s0')&&!window.hasDiscovery())id='hub';
+  if(isAdded(id))renderSection(+id.slice(1));
+  return base(id);
+ });
+ wrap('answersChanged',base=>{base();if(isAdded(window.CURRENT_PAGE_ID))renderSection(+window.CURRENT_PAGE_ID.slice(1));});
+ wrap('maybeAutoOpenModal',(base,id)=>{if(isAdded(id)){if(!GUIDED_MODAL)openGuidedSection(id);}else base(id);});
+ wrap('notesKeyForPage',(base,id)=>isAdded(id)?id:base(id));
+ wrap('renderGlobalStepper',(base,id)=>{
+  if(!isAdded(id))return base(id);
+  base('s1');
+  const meta=document.getElementById('global-stepper-meta');
+  if(meta)meta.textContent=COPY.sectionEyebrow(+id.slice(1));
+ });
+ wrap('renderSection',(base,n)=>{
+  base(n);
+  if(!custom)return;
+  attempt('the buttons of section '+n,()=>{
+   const host=document.getElementById(n===0?'discovery-inner':'s'+n+'-inner'),bar=host.querySelector('.section-complete');
+   const order=steps(),i=order.indexOf(n===0?'discovery':'s'+n),next=order[i+1];
+   const back=bar.querySelector('button[onclick^="showPage(\'s"]');
+   if(back&&i>0)back.setAttribute('onclick',"showPage('"+order[i-1]+"')");
+   bar.querySelector('button[onclick*="\'next\'"]').textContent=next?COPY.navNext(+next.slice(1)):COPY.navSummary;
+   if(!SECTIONS[n].why)host.querySelector('.gd-lede').remove();
+  });
+ });
+ function finish(pageId,mode){
+  COMPLETED.add(pageId);
+  if(pageId==='discovery')COMPLETED.add('s0');
+  const order=steps(),next=order[order.indexOf(pageId)+1];
+  if(mode==='next'){if(next)goTo(next);else beginFinalization();return;}
+  const n=+pageId.slice(1);
+  if(pageId!=='discovery')showToast(n+'. '+SECTIONS[n].title+' connected - '+hubDoneCount()+' of '+HUB.length);
+  goTo('hub');
+ }
+ wrap('markComplete',(base,pageId,mode)=>{
+  const asked=(pageId==='discovery'?discoveryQuestions():sectionQuestions(+pageId.slice(1))).filter(audienceMatch);
+  const open=asked.find(q=>(looks.get(q.qid)||{}).required&&!isAnswered(q));
+  if(open){
+   showToast('Please answer before continuing: "'+open.q+'"');
+   const card=document.querySelector('.page.active #q-'+open.qid.replace('.','-'));
+   if(card)card.scrollIntoView({block:'center'});
+   return;
+  }
+  if(!custom)return base(pageId,mode);
+  if(!state.responseId)return finish(pageId,mode);
+  whileSaving('Saving your answers…',async()=>{
+   const was=COMPLETED.has(pageId);
+   if(PAGE_SECTIONS.includes(pageId))COMPLETED.add(pageId);
+   try{await save();}catch(err){if(!was)COMPLETED.delete(pageId);throw err;}
+   finish(pageId,mode);
+  });
+ });
+ wrap('renderSummary',base=>{
+  base();
+  attempt('the summary',()=>{
+   const summary=document.getElementById('print-summary');
+   const blocks=[...summary.children].filter(node=>node.classList.contains('sum-block')).slice(-SECTIONS.length);
+   if(custom)for(const n of [0,...HUB])summary.append(blocks[n]);
+   for(const block of blocks)if(!block.querySelector('.sum-row'))block.remove();
+   // the answer to a new text question can be long
+   if(SECTIONS.some(s=>s.qs.some(q=>q.live&&q.type==='text')))for(const value of summary.querySelectorAll('.sum-row-value'))value.style.overflowWrap='anywhere';
+  });
+ });
+
+ /* ---- saving: the page's own answers go through its own code, by the option texts it was built with ---- */
+ const pageKeyFor=keyFor;
+ keyFor=(q,value)=>{
+  const known=valueKeys.get(q.question),has=key=>(q.options||[]).some(o=>o.key===key);
+  if(!known)return pageKeyFor(q,value);
+  if(has(value))return value;
+  // the page's own "Not sure yet" button is no option, whatever the options are called now
+  const key=known.get(norm(value));
+  return key&&has(key)?key:null;
+ };
+ const pageCollect=collect;
+ collect=()=>{
+  const all=SECTIONS.map(s=>s.qs),extra=SECTIONS.splice(BUILT_IN);
+  let result;
+  SECTIONS.forEach(s=>{s.qs=s.qs.filter(q=>!q.live);});
+  try{result=pageCollect();}
+  finally{SECTIONS.push(...extra);SECTIONS.forEach((s,n)=>{s.qs=all[n];});}
+  const answers=result.answers.filter(a=>!retired.has(path(a.section,a.question)));
+  const problems=result.problems.filter(p=>!retired.has(p.split(':')[0]));
+  SECTIONS.forEach((s,n)=>{
+   for(const q of s.qs.filter(x=>x.live)){
+    const {section,question}=q.live,at=path(section,question),known=questionOf(section,question);
+    if(!known){problems.push(at+': not in the published questions');continue;}
+    const value=[];
+    if(q.type==='text'){const text=String(TEXT[q.qid]||'').trim().slice(0,500);if(text)value.push(text);}
+    else for(const v of ANS[q.qid]||[]){
+     if((known.options||[]).some(o=>o.key===v))value.push(v);
+     else problems.push(at+': no option for "'+v+'"');
+    }
+    answers.push({section,question,value});
+    if(FLAGS.has(q.qid)){const flags=answers.find(a=>a.section===section&&a.question==='flags-'+n);if(flags)flags.value.push(question);}
+   }
+  });
+  return {answers,problems};
+ };
+ keepSaving();
+
+ breakLongWords(BASELINE.sections,LIVE.sections);
+ attempt('the start page',()=>{renderOverview();window.answersChanged();});
+}
+
+if(LIVE&&LIVE.preview)draftPreview();
+if(LIVE&&BASELINE){
+ try{applyLiveQuestions();}
+ catch(err){console.error('The live questions could not be shown',err);}
+}
+}
+/* <<< app-builder live questions */
 /* >>> app-builder wrap-up: managed by scripts/build-pages.js, do not edit here (source: web-src/wrapup-guide.snippet.js) */
 /* ---- wrap-up guide (Finish & Wrap Up): the guide is written by Claude, not simulated ----
    Source of truth for the block that goes at the END of the App Builder sync IIFE in the page

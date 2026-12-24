@@ -3,6 +3,8 @@ const assessments = require('../assessments/schema')
 const responses = require('../guided-discovery/schema')
 const { withDb, isNotFound, findOneOrNull, ensureIndexes } = require('../lib/db')
 const questions = require('../lib/questions')
+const { audiencesOf, questionSetOf, enabled: sharesQuestions } = require('../lib/question-sets')
+const { askedSectionsOf } = require('../lib/asked-questions')
 const { labelResult } = require('../lib/result')
 const settings = require('../lib/settings')
 const ai = require('../lib/ai')
@@ -11,6 +13,8 @@ const profileQuestions = require('../lib/profile-questions')
 const answerErrors = require('../lib/answer-errors')
 const features = require('../lib/features')
 const access = require('../lib/access')
+const { shownQuestions } = require('../lib/versions-current')
+const content = require('./content')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -36,7 +40,7 @@ const DATASETS = {
 //        &assessment=self-guided filters either dataset
 //        profiles (dataset=assessments) carry `run`: their latest linked response's
 //        { responseId, status, answered, totalQuestions, completedSections, totalSections, updatedAt },
-//        or null if none (answered = bank questions with at least one value)
+//        or null if none (answered = bank questions with at least one value; retired questions count only when answered)
 //   POST {op:'delete', dataset, id} -> { ok, deleted: 1 } permanently removes one record (404 if absent)
 //   POST {op:'delete', dataset, ids:[...]} -> { ok, deleted, notFound } removes up to 100 records
 //        deleting profiles (dataset assessments) also deletes their LLM log entries -> + { analysesDeleted,
@@ -86,6 +90,33 @@ const DATASETS = {
 //         type, required, options:[{key, label}]}, editor?} -> { ok, question, created }
 //        creates a question, or updates one with question.update:true; keys are fixed once saved
 //        (see lib/questions.js)
+//
+// Drafts and history (lib/versions.js, collection content_versions), only for an org with the content-mcp feature, else 404.
+// There, question-save, skill-save, template-save, prompt-save and prompt-delete also record a version; they can then
+// reply 409 (someone else is changing or changed the same content) or 500 (not saved, the content was put back) with
+// { error, code, details }. kind = questions|skill|template|prompt. assessment is required for questions, left out for the
+// shared skill and template, and ignored for the prompt (every assessment uses the same one: shared: true).
+//   GET ?dataset=content-history &assessment= &kind= &limit=1..100 &offset=
+//        -> { ok, assessment, kind, shared, items, nextOffset } versions, failed publishes and discarded drafts, newest
+//        first, without their content: { versionId, version, status, source, editor, note, summary, recordedAt, ... }
+//   GET ?dataset=content-history &assessment= &kind= &version=<number or versionId>
+//        -> { ok, version (with content, or contentTooLarge), changes (from the version before it), diff (what restoring it
+//        would change now), warnings, live: { version, hash } }; live.version is null when the live content was changed
+//        outside the store since. In a reply near 1 MB, changes and diffs are cut short: truncated: true, summary is complete
+//   GET ?dataset=content-draft &assessment= &kind= -> { ok, assessment, kind, shared, live, draft, publishing, diff,
+//        comparedWith, conflict, warnings, liveChanges, sharedHash }; draft is null when there is none. sharedHash is the hash
+//        of the shared skill or template in use now, else null. A draft that began as a copy of the shared one has
+//        baseSharedHash, and sharedChanged: true when the shared one is different now
+//   POST {op:'content-publish', assessment, kind, versionId, revision, note?, overwrite?:{version, hash}, seenShared?, editor?}
+//        -> { ok, version, diff, warnings } makes that draft live. 409 when the draft or the live content changed; for the
+//        live content, details has { liveVersion, liveHash, diff }: send them as overwrite to publish anyway.
+//        seenShared is the sharedHash seen with the draft: 409 with details { reason: 'shared_changed', sharedHash } when the
+//        shared one is different now; without it that isn't checked. 400 with errors.seenShared when it isn't a hash
+//   POST {op:'content-discard', assessment, kind, versionId, revision, editor?} -> { ok, discarded }
+//   POST {op:'content-restore', assessment, kind, version, note?, seen?:{version, hash}, editor?}
+//        -> { ok, version, diff, warnings } publishes an earlier version again as a new one. Questions added since are
+//        retired and options added since are kept. 409 when the live content is no longer `seen`: send `live` from the GET as
+//        it is, also when its version is null (the hash is then what counts)
 async function main (params) {
   if (params.op === 'question-save' || params.dataset === 'questions') return questionBank(params)
   if (params.op === 'profile-question-save' || params.dataset === 'profile-questions') return profileQuestionBank(params)
@@ -97,6 +128,7 @@ async function main (params) {
   if (params.op === 'llm-rerun') return llmRerun(params)
   if (params.dataset === 'answer-errors') return answerErrorList(params)
   if (params.op === 'answer-error-delete') return answerErrorDelete(params)
+  if (content.isContentRequest(params)) return content.contentHistory(params, editorOf(params))
   if (params.dataset === 'mcp-access' || params.op === 'mcp-access-save') return mcpAccess(params)
   if (params.dataset === 'settings' || ['settings-save', 'prompt-save', 'prompt-delete', 'skill-save', 'template-save', 'template-preview'].includes(params.op)) return appSettings(params)
   const dataset = params.dataset || 'assessments'
@@ -144,6 +176,24 @@ async function attachProfiles (client, items) {
   })
 }
 
+// Whether an analysis of this response is queued or running. A list can miss one that was just queued, so that is asked
+// for as well: first without old ones, because one that got stuck counts as failed and could be found instead. The
+// second time is for a database that can't compare times.
+async function isRunning (col, responseId) {
+  const listed = await col.find({ responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray()
+  const running = (d) => Boolean(d) && ['queued', 'running'].includes(ai.publicAnalysis(d).status)
+  for (const d of listed.filter(running)) if (running(await findOneOrNull(col, { analysisId: d.analysisId }))) return true
+  const recent = { createdAt: { $gte: new Date(Date.now() - ai.STALE_MS).toISOString() } }
+  for (const status of ['queued', 'running']) {
+    const found = await findOneOrNull(col, { responseId, status, ...recent }).catch((e) => {
+      console.error('could not look for recent analyses only:', e.name, e.httpStatusCode, e.message)
+      return null
+    })
+    if (running(found) || running(await findOneOrNull(col, { responseId, status }))) return true
+  }
+  return false
+}
+
 // AI analyses of one response: list them, or queue a new one and start the ai-analysis action.
 async function aiAnalyses (params) {
   const method = (params.__ow_method || 'get').toLowerCase()
@@ -167,9 +217,7 @@ async function aiAnalyses (params) {
       if (!settings.hasKey(saved)) return reply(400, { ok: false, error: 'no API key is saved; add one on the Settings page' })
       const configuration = await guide.loadConfiguration(client, response.assessment)
       if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: `no wrap-up skill is configured for ${response.assessment || 'this assessment'}` })
-      const pending = (await col.find({ responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray())
-        .map((d) => ai.publicAnalysis(d)).filter((d) => d.status !== 'failed')
-      if (pending.length) return reply(409, { ok: false, error: 'an analysis of this assessment is already running' })
+      if (await isRunning(col, responseId)) return reply(409, { ok: false, error: 'an analysis of this assessment is already running' })
 
       const profile = response.submissionId
         ? await findOneOrNull(client.collection(assessments.COLLECTION), { submissionId: response.submissionId })
@@ -178,7 +226,7 @@ async function aiAnalyses (params) {
         assessment: response.assessment,
         response,
         profile: profile && profile.profile,
-        sections: await questions.sectionsOf(client, response.assessment),
+        sections: await askedSectionsOf(client, response),
         ...configuration
       })
       const now = new Date().toISOString()
@@ -228,9 +276,7 @@ async function llmRerun (params) {
       if (!old.input || !old.promptText) return reply(400, { ok: false, error: 'this query has nothing to send again' })
       const store = client.collection(settings.SETTINGS_COLLECTION)
       if (!settings.hasKey(await findOneOrNull(store, { key: settings.AI_KEY }))) return reply(400, { ok: false, error: 'no API key is saved; add one on the Settings page' })
-      const pending = (await col.find({ responseId: old.responseId, status: { $in: ['queued', 'running'] } }).limit(10).toArray())
-        .map((d) => ai.publicAnalysis(d)).filter((d) => d.status !== 'failed')
-      if (pending.length) return reply(409, { ok: false, error: 'a query for this assessment is already running' })
+      if (await isRunning(col, old.responseId)) return reply(409, { ok: false, error: 'a query for this assessment is already running' })
 
       let systemText = old.systemText
       let templateText = old.templateText || null
@@ -433,26 +479,30 @@ async function attachRuns (client, items) {
     const prev = latest.get(r.submissionId)
     if (!prev || String(r.updatedAt || r.createdAt) > String(prev.updatedAt || prev.createdAt)) latest.set(r.submissionId, r)
   }
-  const banks = new Map()
   for (const i of items) {
     const r = latest.get(i.submissionId)
     if (!r) { i.run = null; continue }
-    if (!banks.has(r.assessment)) banks.set(r.assessment, await questions.sectionsOf(client, r.assessment))
-    const bank = banks.get(r.assessment)
+    const bank = await askedSectionsOf(client, r)
     let answered = 0
     let totalQuestions = 0
+    let totalSections = 0
+    const completed = (r.progress || {}).completed || []
     for (const [sectionId, { data }] of bank) {
       const given = ((r.sections || {})[sectionId] || {}).answers || {}
-      totalQuestions += data.questions.length
-      answered += data.questions.filter((q) => (given[q.id] || []).length > 0).length
+      const isAnswered = (q) => (given[q.id] || []).length > 0
+      // a retired question counts only for someone who answered it before
+      const asked = data.questions.filter((q) => !q.retired || isAnswered(q))
+      if (asked.length || completed.includes(sectionId)) totalSections += 1
+      totalQuestions += asked.length
+      answered += asked.filter(isAnswered).length
     }
     i.run = {
       responseId: r.responseId,
       status: r.status,
       answered,
       totalQuestions,
-      completedSections: ((r.progress || {}).completed || []).length,
-      totalSections: bank.size,
+      completedSections: completed.length,
+      totalSections,
       updatedAt: r.updatedAt || r.createdAt
     }
   }
@@ -460,19 +510,25 @@ async function attachRuns (client, items) {
 
 // The question bank: list in page order, or create/update one question.
 async function questionBank (params) {
-  const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  const key = params.assessment || assessments.DEFAULT_ASSESSMENT
+  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(key)) return reply(400, { ok: false, error: 'invalid assessment' })
+  const assessment = questionSetOf(key)
   const method = (params.__ow_method || 'get').toLowerCase()
   try {
     return await withDb(params, async (client) => {
       const col = client.collection(questions.COLLECTION)
       await ensureIndexes(col, questions.INDEXES)
       if (method === 'get') {
-        const items = await col.find({ assessment }).limit(1000).toArray()
+        // the form saves what this shows, so after a publish or a restore it must not be a moment old
+        const items = content.enabled()
+          ? await shownQuestions(client, assessment)
+          : await col.find({ assessment }).limit(1000).toArray()
         items.sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
-        return reply(200, { ok: true, dataset: 'questions', total: items.length, count: items.length, items })
+        const audiences = audiencesOf(assessment)
+        return reply(200, { ok: true, dataset: 'questions', total: items.length, count: items.length, items, ...(audiences.length > 1 && { audiences }) })
       }
       if (method !== 'post' || params.op !== 'question-save') return reply(400, { ok: false, error: 'op must be question-save' })
+      if (content.enabled()) return content.saveQuestion(client, assessment, params.question || {}, editorOf(params))
       return saveQuestion(col, assessment, params)
     })
   } catch (e) {
@@ -495,7 +551,10 @@ async function profileQuestionBank (params) {
       await ensureIndexes(col, profileQuestions.INDEXES)
       await profileQuestions.seedMissing(col)
       if (method === 'get') {
-        const items = await col.find({}).limit(100).toArray()
+        // a list can be a moment old, and the form saves what this shows; there are only a few, with fixed ids
+        const list = await col.find({}).limit(100).toArray()
+        const ids = [...new Set([...profileQuestions.defaults(), ...list].map((q) => q.questionId))]
+        const items = (await Promise.all(ids.map((questionId) => findOneOrNull(col, { questionId })))).filter(Boolean)
         items.sort((a, b) => a.order - b.order)
         return reply(200, {
           ok: true,
@@ -555,7 +614,7 @@ async function profileAnswers (params) {
           updatedAt: r.updatedAt,
           completedAt: r.completedAt || null,
           ...(Array.isArray(r.attendees) && r.attendees.length ? { attendees: r.attendees } : {}),
-          sections: questions.answerSheet(banks.get(r.assessment), r.sections)
+          sections: questions.answerSheet(await askedSectionsOf(client, r), r.sections)
         })
       }
       // the initial form (profile, consent, source) as stored, without internal fields
@@ -598,7 +657,12 @@ async function answersExport (params) {
         const answers = {}
         for (const s of questions.answerSheet(bank, r.sections)) {
           for (const q of s.questions) {
-            if (q.values.length) answers[`${s.section}.${q.question}`] = q.values.map(questions.valueText).join('; ')
+            const key = `${s.section}.${q.question}`
+            if (q.values.length) answers[key] = q.values.map(questions.valueText).join('; ')
+            // an answer from the time an audience had its own questions, to one that isn't in the shared set
+            if (s.unknown && q.values.length && sharesQuestions() && !columns.some((c) => c.key === key)) {
+              columns.push({ key, section: s.section, sectionTitle: s.title, question: q.question, text: `${q.question} (not in the current questions)` })
+            }
           }
         }
         const res = r.result || {}
@@ -670,7 +734,7 @@ async function appSettings (params) {
 
       if (method === 'get') {
         const ai = await findOneOrNull(store, { key: settings.AI_KEY })
-        const list = await prompts.find({}).limit(500).toArray()
+        const list = await guide.currentPrompts(client, [], { lenient: true })
         list.sort(guide.comparePrompts)
         const skill = await findOneOrNull(store, { key: skillKey })
         const template = await findOneOrNull(store, { key: templateKey })
@@ -701,15 +765,25 @@ async function appSettings (params) {
 
       if (params.op === 'template-save') {
         if (params.clear === true) {
-          await store.deleteOne({ key: templateKey })
+          if (content.enabled()) {
+            const refused = await content.saveSetting(client, assessment, 'template', null, editor)
+            if (refused) return refused
+          } else {
+            await store.deleteOne({ key: templateKey })
+          }
           return reply(200, { ok: true, assessment: assessment || null, template: null })
         }
         const { text, errors } = settings.validateTemplate(params.template)
         if (Object.keys(errors).length) return reply(400, { ok: false, errors })
-        const existing = await findOneOrNull(store, { key: templateKey })
-        const fields = { text, updatedAt: now, updatedBy: editor }
-        if (existing) await store.updateOne({ key: templateKey }, { $set: fields })
-        else await store.insertOne({ key: templateKey, ...fields, createdAt: now })
+        if (content.enabled()) {
+          const refused = await content.saveSetting(client, assessment, 'template', { text }, editor)
+          if (refused) return refused
+        } else {
+          const existing = await findOneOrNull(store, { key: templateKey })
+          const fields = { text, updatedAt: now, updatedBy: editor }
+          if (existing) await store.updateOne({ key: templateKey }, { $set: fields })
+          else await store.insertOne({ key: templateKey, ...fields, createdAt: now })
+        }
         console.log('assessments-admin saved the wrap-up template', templateKey + ',', text.length, 'characters')
         return reply(200, { ok: true, assessment: assessment || null, template: settings.publicTemplate(await findOneOrNull(store, { key: templateKey })) })
       }
@@ -717,10 +791,15 @@ async function appSettings (params) {
       if (params.op === 'skill-save') {
         const { name, text, files, errors } = settings.validateSkill(params.skill)
         if (Object.keys(errors).length) return reply(400, { ok: false, errors })
-        const existing = await findOneOrNull(store, { key: skillKey })
-        const fields = { name, text, files, updatedAt: now, updatedBy: editor }
-        if (existing) await store.updateOne({ key: skillKey }, { $set: fields })
-        else await store.insertOne({ key: skillKey, ...fields, createdAt: now })
+        if (content.enabled()) {
+          const refused = await content.saveSetting(client, assessment, 'skill', { name, text, files }, editor)
+          if (refused) return refused
+        } else {
+          const existing = await findOneOrNull(store, { key: skillKey })
+          const fields = { name, text, files, updatedAt: now, updatedBy: editor }
+          if (existing) await store.updateOne({ key: skillKey }, { $set: fields })
+          else await store.insertOne({ key: skillKey, ...fields, createdAt: now })
+        }
         console.log('assessments-admin saved the wrap-up skill', skillKey, name)
         return reply(200, { ok: true, assessment: assessment || null, skill: settings.publicSkill(await findOneOrNull(store, { key: skillKey })) })
       }
@@ -742,6 +821,7 @@ async function appSettings (params) {
       if (params.op === 'prompt-save') {
         const { promptId, name, text, errors } = settings.validatePrompt(params.prompt)
         if (Object.keys(errors).length) return reply(400, { ok: false, errors })
+        if (content.enabled()) return content.savePrompt(client, { promptId, name, text }, editor)
         if (promptId) {
           const existing = await findOneOrNull(prompts, { promptId })
           if (!existing) return reply(404, { ok: false, errors: { promptId: 'not found' } })
@@ -755,6 +835,7 @@ async function appSettings (params) {
 
       // prompt-delete
       if (!settings.PROMPT_ID_RE.test(String(params.promptId || ''))) return reply(400, { ok: false, error: 'invalid promptId' })
+      if (content.enabled()) return content.deletePrompt(client, params.promptId, editor)
       const res = await prompts.deleteOne({ promptId: params.promptId })
       if (!res || !res.deletedCount) return reply(404, { ok: false, error: 'not found' })
       return reply(200, { ok: true, deleted: 1 })

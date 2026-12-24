@@ -160,8 +160,10 @@ function buildInput ({ assessment, response, sections }) {
   ]
   for (const s of sheet) {
     if (s.unknown) continue // answers to questions no longer in the bank
+    const asked = s.questions.filter((q) => !q.retired || q.values.length) // nobody is asked a retired question
+    if (!asked.length) continue
     out.push(`## ${s.title}`, '')
-    for (const q of s.questions) {
+    for (const q of asked) {
       out.push(`Question: ${q.text || q.question}`)
       if (q.help) out.push(`Help text: ${q.help}`)
       if (!q.values.length) out.push('Answer: Not answered')
@@ -278,6 +280,7 @@ function publicAnalysis (d, now = Date.now()) {
 }
 
 module.exports = {
+  STALE_MS,
   ANALYSES_COLLECTION,
   ANALYSES_INDEXES,
   STATUSES,

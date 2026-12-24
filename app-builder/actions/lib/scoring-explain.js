@@ -195,6 +195,9 @@ function signalModel (rules, bank) {
   return { overview, questionLines }
 }
 
+/** The other assessments scored with the same rules. */
+const sameRules = (assessment) => Object.keys(RULES).filter((id) => id !== assessment && RULES[id] === RULES[assessment])
+
 /**
  * The scoring of an assessment, given its saved question documents: { overview(), questionLines(question), sameAs }.
  * questionLines is empty for a question that doesn't count; sameAs lists the assessments scored with the same rules.
@@ -203,8 +206,7 @@ function signalModel (rules, bank) {
 function explain (assessment, bank) {
   const rules = RULES[assessment]
   if (!rules) return null
-  const sameAs = Object.keys(RULES).filter((id) => id !== assessment && RULES[id] === rules)
-  return { sameAs, ...(rules.model === 'signals' ? signalModel(rules, bank) : capabilityModel(rules, bank)) }
+  return { sameAs: sameRules(assessment), ...(rules.model === 'signals' ? signalModel(rules, bank) : capabilityModel(rules, bank)) }
 }
 
-module.exports = { explain, isScored: (assessment) => Boolean(RULES[assessment]) }
+module.exports = { explain, sameRules, isScored: (assessment) => Boolean(RULES[assessment]) }

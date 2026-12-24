@@ -11,7 +11,7 @@ const { questionTable, templateTable } = require('../lib/question-csv')
 const { toCsv, fileText } = require('../lib/csv')
 const { hostOf } = require('../../environments')
 const { ENDPOINT } = require('./endpoint')
-const { ADMIN_ASSESSMENT_IDS, loadQuestions } = require('./content')
+const { ADMIN_ASSESSMENT_IDS, showQuestions } = require('./content')
 
 const TEMPLATE = 'new-assessment-template'
 const LIFETIME_S = 15 * 60
@@ -60,7 +60,7 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
     if (file === TEMPLATE) return csv(`${TEMPLATE}.csv`, templateTable())
     if (!ADMIN_ASSESSMENT_IDS.includes(file)) return reply(404, 'This assessment no longer exists.')
     let docs
-    await withDb(params, async (client) => { docs = await loadQuestions(client, file) })
+    await withDb(params, async (client) => { docs = await showQuestions(client, file) })
     return csv(`${file}-questions-${new Date().toISOString().slice(0, 10)}.csv`, questionTable(docs))
   } catch (error) {
     console.error('mcp download failed:', error.name, error.httpStatusCode || error.code || '')

@@ -1,6 +1,7 @@
 jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db'), withDb: jest.fn() }))
 const fs = require('fs')
 const path = require('path')
+require('./fixtures/features') // separate sets; test/shared-questions.test.js has the shared ones
 const { withDb } = require('../actions/lib/db')
 const { main } = require('../actions/mcp')
 const tools = require('../actions/mcp/tools')
@@ -12,6 +13,8 @@ const { toCsv } = require('../actions/lib/csv')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { fakeClient } = require('./fixtures/fake-settings-db')
 const { SECRET, TEMPLATE, contentData } = require('./fixtures/content-db')
+const { assessments } = require('../actions/assessments/catalog.json')
+const { pageOf } = require('../actions/lib/assessment-pages')
 const { environments, hasFeature, hostOf } = require('../environments')
 
 const EMAIL = 'ada@example.com'
@@ -61,11 +64,14 @@ const setting = (key) => data.app_settings.find((d) => d.key === key)
 const drop = (key) => { data.app_settings = data.app_settings.filter((d) => d.key !== key) }
 const question = (assessment, id) => data.assessment_questions.find((q) => q.assessment === assessment && q.questionId === id)
 
-describe('every tool', () => {
+// the ones that show what is live; test/mcp-edit-tools.test.js has the others
+const READ_TOOLS = tools.slice(0, tools.findIndex((t) => t.name === 'add_questions'))
+
+describe('every tool that shows live content', () => {
   test('is read-only, and all but who_am_i are refused to someone not on the access list', async () => {
     email = 'stranger@example.com'
-    expect(tools).toHaveLength(8)
-    for (const tool of tools) {
+    expect(READ_TOOLS).toHaveLength(8)
+    for (const tool of READ_TOOLS) {
       expect(tool.annotations.readOnlyHint).toBe(true)
       if (tool.name === 'who_am_i') continue
       const r = await call(tool.name, about(tool)[0])
@@ -81,14 +87,16 @@ describe('every tool', () => {
       const client = fakeClient(data)
       return fn({ ...client, collection: (name) => { touched.add(name); return client.collection(name) } })
     })
-    for (const tool of tools) {
+    for (const tool of READ_TOOLS) {
       for (const args of about(tool)) {
         const text = await read(tool.name, args)
         expect(text).not.toContain(SECRET)
         expect(Buffer.byteLength(text)).toBeLessThan(200000)
       }
     }
-    expect([...touched].sort()).toEqual(['ai_prompts', 'app_settings', 'assessment_questions'])
+    // the history says what is live; reading it leaves nothing there
+    expect([...touched].sort()).toEqual(['ai_prompts', 'app_settings', 'assessment_questions', 'content_versions'])
+    expect(data.content_versions).toEqual([])
   })
 })
 
@@ -104,7 +112,16 @@ describe('list_assessments', () => {
     expect(entry(text, 'facilitator-led')).toContain('Questions: 22 in 6 sections, plus 1 retired')
   })
 
-  test.each([[NS], [NS_OFF]])('links to the pages the landing page links to (%s)', async (namespace) => {
+  test('groups the assessments by product, and says that AEM Sites has no self-guided one', async () => {
+    expect(assessments.flatMap((p) => p.audiences.map((a) => a.id)).sort()).toEqual([...ADMIN_ASSESSMENT_IDS].sort())
+    const text = await read('list_assessments')
+    const order = ['CJA: 2 assessments (Customer Journey Analytics)', 'CJA self-guided assessment (self-guided)\n- Type: self-guided', 'CJA facilitator-led assessment (facilitator-led)\n- Type: facilitator-led', 'AEM Sites: 1 assessment', 'AEM Sites facilitator-led assessment (aem-sites)\n- Type: facilitator-led'].map((part) => text.indexOf(part))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(text).toContain('AEM Sites has no self-guided assessment in this app yet')
+  })
+
+  test.each([[NS], [NS_OFF]])('links to the page with the published questions, or else to the one the landing page links to (%s)', async (namespace) => {
     process.env.__OW_NAMESPACE = namespace
     const tool = tools.find((t) => t.name === 'list_assessments')
     const links = (await tool.handler({ client: fakeClient(data) })).match(/https:\S+/g)
@@ -112,8 +129,11 @@ describe('list_assessments', () => {
     expect(links).toHaveLength(5)
     for (const link of links) {
       expect(link.startsWith(`${hostOf(namespace)}/`)).toBe(true)
-      expect(landing).toContain(`"${link}"`)
+      const [, form] = /assessment-page\?assessment=([\w-]+)/.exec(link) || []
+      if (form) expect(pageOf(form)).toMatchObject({ form })
+      else expect(landing).toContain(`"${link}"`)
     }
+    expect(links.some((l) => l.endsWith('/assessment-page?assessment=self-guided'))).toBe(true)
   })
 })
 
@@ -148,30 +168,30 @@ describe('show_questions', () => {
     expect(text.match(/^SECTION/gm)).toEqual(['SECTION'])
   })
 
-  test('shows all the wording saved with the real self-guided questions, or names the field it is in', async () => {
+  test('shows all the wording saved with the real self-guided questions, and no technical names of settings', async () => {
     const pages = [await read('show_questions', { assessment: 'self-guided' })]
     const total = Number(/Page 1 of (\d+)/.exec(pages[0])[1])
     for (let page = 2; page <= total; page++) pages.push(await read('show_questions', { assessment: 'self-guided', page }))
     const all = pages.map((p) => blockOf('QUESTIONS', p)).join('\n\n')
-    // settings of the page and the scoring, which are named instead of shown
-    const NAMED = ['bucket', 'capabilities', 'differentFrom', 'filterByQuestion', 'firstForFocus', 'gauge', 'upgradeCapabilities', 'upgradeFrom']
+    // settings of the page and the scoring, which one sentence at the end covers
+    const SETTINGS = ['bucket', 'capabilities', 'differentFrom', 'filterByQuestion', 'firstForFocus', 'gauge', 'upgradeCapabilities', 'upgradeFrom']
     const NOT_WORDING = ['assessment', 'display', 'createdAt', 'updatedAt', 'updatedBy']
     const texts = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : [])
     const seen = new Set()
     for (const q of data.assessment_questions.filter((x) => x.assessment === 'self-guided')) {
       const part = all.split(/\n\n(?=\d+\. |SECTION)/).find((p) => p.includes(`Key: ${q.questionId}\n`))
-      const [, named = ''] = /Other saved fields, not shown here: (.*)/.exec(part) || []
+      expect(part).not.toMatch(/saved as:|sourceId/)
       const { options = [], choices = [], section, sectionTitle, ...own } = q
       for (const from of [own, ...options, ...choices]) {
         for (const [key, value] of Object.entries(from)) {
           if (NOT_WORDING.includes(key) || !texts(value).length) continue
           seen.add(key)
-          if (NAMED.includes(key)) expect(named.split(/[^\w.]+/)).toContain(key)
-          else for (const t of texts(value).filter(Boolean)) expect(part).toContain(t)
+          if (!SETTINGS.includes(key)) for (const t of texts(value).filter(Boolean)) expect(part).toContain(t)
         }
       }
     }
-    expect([...seen]).toEqual(expect.arrayContaining(['groupHeading', 'outsideTitle', 'outsideMessage', 'guidedTitle', 'noteLabel', 'mapping', ...NAMED]))
+    expect([...seen]).toEqual(expect.arrayContaining(['groupHeading', 'outsideTitle', 'outsideMessage', 'guidedTitle', 'noteLabel', 'mapping', ...SETTINGS]))
+    expect(pages[0]).toContain('Settings for the scoring and the page aren\'t listed either')
     expect(all).toContain('Heading above the question: A few questions to start')
     expect(all).toContain('Mapping field: productListItems.SKU')
   })
@@ -184,14 +204,15 @@ describe('show_questions', () => {
     q.options[1].mapping = { target: 'T', extra: 'E' }
     q.options[2].note = { html: 'Not plain text' }
     const text = await read('show_questions', { assessment: 'aem-sites', question: 'q2-1' })
-    expect(text).toMatch(/not shown here: (sourceId, )?footnote; hint, mapping\.extra, note \(on options\)\n/)
+    expect(text).toMatch(/text that isn't shown here, saved as: footnote; hint, mapping\.extra, note \(on options\)\n/)
   })
 
   test('names the valid sections and questions', async () => {
     const section = await call('show_questions', { assessment: 'self-guided', section: 'nope' })
     expect(section).toMatchObject({ isError: true, text: expect.stringContaining('identity (Identity & Stitching)') })
     const q = await call('show_questions', { assessment: 'self-guided', section: 'identity', question: 'nope' })
-    expect(q).toMatchObject({ isError: true, text: expect.stringContaining('The question keys are: identity-current, identity-target.') })
+    expect(q.isError).toBe(true)
+    expect(blockOf('KEYS', q.text)).toBe('identity-current, identity-target')
     const assessment = await call('show_questions', { assessment: 'nope' })
     expect(assessment.isError).toBe(true)
     for (const id of ADMIN_ASSESSMENT_IDS) expect(assessment.text).toContain(id)
@@ -205,7 +226,9 @@ describe('show_skill, show_prompt and show_template', () => {
     expect(text).toContain('This is the shared skill.')
     expect(text).toContain('- resources/tone.md: 8 characters')
     expect(blockOf('FILE', await read('show_skill', { assessment: 'self-guided', file: 'resources/tone.md' }))).toBe('Be kind.')
-    expect(await call('show_skill', { assessment: 'self-guided', file: 'x' })).toEqual({ isError: true, text: 'The skill has no file "x". Its files are: resources/tone.md.' })
+    const unknown = await call('show_skill', { assessment: 'self-guided', file: 'x' })
+    expect(unknown.isError).toBe(true)
+    expect(blockOf('FILES', unknown.text)).toBe('resources/tone.md')
   })
 
   test('show an assessment\'s own skill, or that it has none', async () => {
@@ -354,8 +377,8 @@ describe('question downloads', () => {
   test('retired questions are counted apart and marked in the file', async () => {
     question('aem-sites', 'q0-1').retired = true
     const text = await read('list_question_downloads')
-    expect(text).toContain('[AEM Sites assessment (aem-sites), 117 questions in use, plus 1 retired]')
-    expect(text).toContain('[Self-guided assessment (self-guided), 23 questions]')
+    expect(text).toContain('[AEM Sites facilitator-led assessment (aem-sites), 117 questions in use, plus 1 retired]')
+    expect(text).toContain('[CJA self-guided assessment (self-guided), 23 questions]')
     const [header, first, second] = (await open((await links())['aem-sites'])).body.split('\r\n')
     expect(header.endsWith(',"Retired"')).toBe(true)
     expect([first.endsWith(',"Yes"'), second.endsWith(',"No"')]).toEqual([true, true])

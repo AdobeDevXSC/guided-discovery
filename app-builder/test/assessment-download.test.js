@@ -1,3 +1,6 @@
+// Without a database the live questions are left out (they are tested in assessment-page.test.js).
+jest.mock('../actions/lib/db', () => ({ ...jest.requireActual('../actions/lib/db'), withDb: jest.fn(async () => { throw new Error('no database') }) }))
+const { SHARED } = require('./fixtures/features')
 const { main } = require('../actions/assessment-download')
 const { environments, hasFeature } = require('../environments')
 
@@ -10,11 +13,12 @@ describe('assessment download action', () => {
   const savedFetch = global.fetch
   let consoleError
 
+  beforeEach(() => { consoleError = jest.spyOn(console, 'error').mockImplementation(() => {}) })
   afterEach(() => {
     if (savedNamespace === undefined) delete process.env.__OW_NAMESPACE
     else process.env.__OW_NAMESPACE = savedNamespace
     global.fetch = savedFetch
-    if (consoleError) consoleError.mockRestore()
+    consoleError.mockRestore()
   })
 
   test.each([
@@ -30,7 +34,7 @@ describe('assessment download action', () => {
 
     const result = await main({ form })
 
-    expect(global.fetch).toHaveBeenCalledWith(`https://${PROD}.adobeio-static.net/${file}`)
+    expect(global.fetch).toHaveBeenCalledWith(`https://${PROD}.adobeio-static.net/${file}`, expect.anything())
     expect(result.statusCode).toBe(200)
     expect(result.headers['Content-Disposition']).toBe(`attachment; filename="${name}"`)
     expect(result.body).toContain(`const API_HOST_OUTSIDE_APP_BUILDER='https://${PROD}.adobeio-static.net';`)
@@ -49,8 +53,6 @@ describe('assessment download action', () => {
 
   test('returns an error when the environment cannot be determined', async () => {
     delete process.env.__OW_NAMESPACE
-    consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
-
     const result = await main({ form: 'self-guided' })
 
     expect(result.statusCode).toBe(500)
@@ -63,7 +65,7 @@ describe('assessment download action', () => {
       text: async () => `<script>const API_HOST_OUTSIDE_APP_BUILDER = 'https://stage.example';</script>`
     })
     const result = await main({ form: 'self-guided' })
-    expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/self-guided.html`)
+    expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/${SHARED ? 'self-guided-shared' : 'self-guided'}.html`, expect.anything())
     expect(result.body).toContain(`const API_HOST_OUTSIDE_APP_BUILDER='https://${ns}.adobeio-static.net';`)
   })
 
@@ -75,7 +77,7 @@ describe('assessment download action', () => {
     })
     const result = await main({ form: 'facilitator-attendees' })
     if (on) {
-      expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/facilitator-attendees.html`)
+      expect(global.fetch).toHaveBeenCalledWith(`https://${ns}.adobeio-static.net/facilitator-attendees.html`, expect.anything())
       expect(result.statusCode).toBe(200)
       expect(result.headers['Content-Disposition']).toBe('attachment; filename="aa-to-cja-facilitator-attendees.html"')
     } else {

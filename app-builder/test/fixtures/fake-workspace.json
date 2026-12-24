@@ -1,0 +1,4 @@
+{ "project": { "org": { "name": "Example", "ims_org_id": "example@AdobeOrg" }, "workspace": { "name": "Stage", "details": {
+  "runtime": { "namespaces": [{ "name": "example-stage" }] },
+  "credentials": [{ "oauth_server_to_server": { "client_id": "example", "client_secrets": ["example"], "scopes": [] } }]
+} } } }

@@ -1,4 +1,3 @@
-const settings = require('../../lib/settings')
 const guide = require('../../lib/guide')
 const { WRAPUP_PROMPT } = require('../../lib/ai')
 const { errorResult } = require('../messages')
@@ -14,7 +13,7 @@ module.exports = {
   inputSchema: { type: 'object', properties: { page: pageArgument }, additionalProperties: false },
   annotations: { readOnlyHint: true },
   async handler ({ client, args }) {
-    const prompts = await client.collection(settings.PROMPTS_COLLECTION).find({}).limit(500).toArray()
+    const prompts = await guide.currentPrompts(client, [], { lenient: true })
     const used = guide.sharedPrompt(prompts)
     const others = prompts.filter((p) => p !== used).sort(guide.comparePrompts)
     const page = pick(splitText((used && used.text) || WRAPUP_PROMPT), args.page)
@@ -22,9 +21,9 @@ module.exports = {
     return paragraphs(
       `This prompt is shared by every assessment. ${page.label}`.trim(),
       used
-        ? [`Prompt in use: ${label(used)}.`, changedLine(used)].filter(Boolean).join('\n')
+        ? [block('name', `Prompt in use: ${label(used)}`), changedLine(used)].filter(Boolean).join('\n')
         : 'No prompt is saved, so the built-in one is used.',
-      others.length > 0 && `Also saved, but not used: ${others.map(label).join(', ')}. The first prompt by name is the one used.`,
+      others.length > 0 && `${block('other prompts', `Also saved, but not used: ${others.map(label).join(', ')}`)}\nThe first prompt by name is the one used.`,
       block('prompt', page.text),
       page.more
     )

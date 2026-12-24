@@ -16,8 +16,12 @@ function valueText(v) {
 }
 
 function Run({ run, open, auth }) {
-  const total = run.sections.reduce((n, s) => n + s.questions.length, 0);
-  const answered = run.sections.reduce((n, s) => n + s.questions.filter((q) => q.values.length).length, 0);
+  // retired questions are no longer asked, so they only show where someone answered them
+  const sections = run.sections
+    .map((s) => ({ ...s, questions: s.questions.filter((q) => !q.retired || q.values.length) }))
+    .filter((s) => s.questions.length);
+  const total = sections.reduce((n, s) => n + s.questions.length, 0);
+  const answered = sections.reduce((n, s) => n + s.questions.filter((q) => q.values.length).length, 0);
   const r = run.result;
   return (
     <section className="run">
@@ -45,7 +49,7 @@ function Run({ run, open, auth }) {
         </div>
       )}
       {run.status === 'completed' && <AiAnalyses responseId={run.responseId} auth={auth} />}
-      {run.sections.map((s) => {
+      {sections.map((s) => {
         const done = s.questions.filter((q) => q.values.length).length;
         return (
           <details key={s.section} className="qa-section" open={open && done > 0}>
@@ -59,6 +63,7 @@ function Run({ run, open, auth }) {
                   <dt>
                     {q.text || q.question}
                     <span className="muted small"> <code>{q.question}</code></span>
+                    {q.retired && <> <span className="pill">Retired</span></>}
                   </dt>
                   <dd className={q.values.length ? '' : 'muted'}>
                     {q.values.length

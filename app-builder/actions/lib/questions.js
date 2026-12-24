@@ -5,8 +5,12 @@
 // (guided-discovery-section) so validation and scoring read it unchanged:
 //   { assessment, questionId, section, sectionTitle, sectionOrder, order,
 //     title, help, display, required, options:[{id, label, ...}], choices, itemsFrom, ...,
-//     createdAt, updatedAt, updatedBy }
+//     retired?, createdAt, updatedAt, updatedBy }
+// A question with `retired: true` is no longer asked: it is left out of what the pages are given
+// (publicSections) but stays in the bank, so saved answers keep their labels and scores, and answers
+// from pages that still show it are accepted.
 const crypto = require('crypto')
+const { questionSetOf } = require('./question-sets')
 
 const COLLECTION = 'assessment_questions'
 const INDEXES = [
@@ -42,21 +46,28 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '')
 // Sections per assessment, rebuilt from the bank at most every 30 seconds per warm container.
 const TTL_MS = 30 * 1000
 const cache = new Map()
-function forget (assessment) { cache.delete(assessment) }
+function forget (assessment) { cache.delete(assessment); cache.delete(questionSetOf(assessment)) }
 
-/** Map sectionId -> { data: { sectionId, eyebrow, questions:[{ id, ... }] }, hash } in page order. */
-async function sectionsOf (client, assessment) {
+/** Map sectionId -> { data: { sectionId, eyebrow, questions:[{ id, ... }] } } in page order, from stored questions. */
+function sectionsFrom (docs) {
+  const sections = new Map()
+  for (const d of [...docs].sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))) {
+    if (!sections.has(d.section)) sections.set(d.section, { data: { sectionId: d.section, eyebrow: d.sectionTitle, questions: [] } })
+    sections.get(d.section).data.questions.push(asQuestion(d))
+  }
+  return sections
+}
+
+/** The same for the live questions an assessment uses (see question-sets.js), with a `hash` of each section. */
+const sectionsOf = (client, key) => storedSectionsOf(client, questionSetOf(key))
+
+/** The same for the set stored under exactly this key, even when no assessment uses it any more. */
+async function storedSectionsOf (client, assessment) {
   const hit = cache.get(assessment)
   if (hit && Date.now() - hit.at < TTL_MS) return hit.sections
   const docs = await client.collection(COLLECTION).find({ assessment }).limit(1000).toArray()
-  docs.sort((a, b) => (a.sectionOrder - b.sectionOrder) || (a.order - b.order))
-  const sections = new Map()
-  for (const d of docs) {
-    if (!sections.has(d.section)) sections.set(d.section, { sectionId: d.section, eyebrow: d.sectionTitle, questions: [] })
-    sections.get(d.section).questions.push(asQuestion(d))
-  }
   const out = new Map()
-  for (const [id, data] of sections) {
+  for (const [id, { data }] of sectionsFrom(docs)) {
     const hash = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16)
     out.set(id, { data, hash })
   }
@@ -67,14 +78,18 @@ async function sectionsOf (client, assessment) {
 // The stored document in section-schema shape (id instead of questionId, bookkeeping dropped).
 function asQuestion (d) {
   const {
-    _id, assessment, questionId, section, sectionTitle, sectionOrder, order, createdAt, updatedAt, updatedBy, ...rest
+    _id, assessment, questionId, section, sectionTitle, sectionOrder, order, createdAt, updatedAt, updatedBy, retired, ...rest
   } = d
-  return { id: questionId, ...rest }
+  return { id: questionId, ...rest, ...(retired === true ? { retired: true } : {}) }
 }
 
-/** What a caller needs to show the questions and post answers (public, no bookkeeping). */
+/**
+ * What a caller needs to show the questions and post answers (public, no bookkeeping). Retired
+ * questions are left out, and so is a section with nothing else in it.
+ */
 function publicSections (sections) {
-  return [...sections.values()].map(({ data }) => ({
+  const asked = [...sections.values()].map(({ data }) => ({ ...data, questions: data.questions.filter((q) => !q.retired) }))
+  return asked.filter((data) => data.questions.length).map((data) => ({
     section: data.sectionId,
     title: data.eyebrow || data.sectionId,
     questions: data.questions.map((q) => ({
@@ -152,9 +167,15 @@ function validateEdit (input, existing, now, user) {
   return { doc, errors }
 }
 
+/** A key as words, for an answer whose option is no longer in the bank: "data-is-siloed" is "Data is siloed". */
+const wordsOf = (key) => {
+  const words = String(key).replace(/-/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 // One stored value with its labels: option keys, "item:choice", "option=owner" and free text.
 function labelValue (q, value, questionsOfSection) {
-  const label = (list, id) => ((list || []).find((o) => o.id === id) || {}).label || id
+  const label = (list, id) => ((list || []).find((o) => o.id === id) || {}).label || wordsOf(id)
   if (!q) return { value }
   if (q.display === 'text') return { value, label: value }
   const owner = /^([a-z0-9][a-z0-9-]*)=(.*)$/.exec(value)
@@ -190,6 +211,7 @@ function notSelected (q, raw, questionsOfSection, sectionAnswers) {
 /**
  * One response's answers laid out against the whole bank: every section and question in page order,
  * with its labelled values (empty when unanswered), plus answers to questions no longer in the bank.
+ * A retired question is marked `retired: true`.
  */
 function answerSheet (sections, responseSections) {
   const out = []
@@ -205,7 +227,8 @@ function answerSheet (sections, responseSections) {
         help: q.help || '',
         type: TYPE_OF_DISPLAY[q.display] || q.display,
         values: (given[q.id] || []).map((v) => labelValue(q, v, data.questions)),
-        notSelected: notSelected(q, given[q.id], data.questions, given)
+        notSelected: notSelected(q, given[q.id], data.questions, given),
+        ...(q.retired ? { retired: true } : {})
       }))
     })
   }
@@ -229,6 +252,6 @@ function valueText (v) {
 }
 
 module.exports = {
-  COLLECTION, INDEXES, NEW_TYPES, TYPE_OF_DISPLAY, sectionsOf, publicSections, validateEdit, forget, asQuestion,
+  COLLECTION, INDEXES, ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY, sectionsFrom, sectionsOf, storedSectionsOf, publicSections, validateEdit, forget, asQuestion,
   labelValue, notSelected, answerSheet, valueText
 }

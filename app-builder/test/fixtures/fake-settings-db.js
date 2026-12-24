@@ -13,9 +13,12 @@ function fakeClient (data, updates = 'count') {
           const doc = rows.find((d) => match(d, filter))
           return doc ? JSON.parse(JSON.stringify(doc)) : null
         },
-        find: (filter = {}) => ({
-          limit: () => ({ toArray: async () => JSON.parse(JSON.stringify(rows.filter((d) => match(d, filter)))) })
-        }),
+        find: (filter = {}) => {
+          // in the order they were saved: nothing kept here needs another one
+          const cursor = { toArray: async () => JSON.parse(JSON.stringify(rows.filter((d) => match(d, filter)))) }
+          for (const how of ['sort', 'skip', 'limit', 'project']) cursor[how] = () => cursor
+          return cursor
+        },
         insertOne: async (doc) => {
           if (rows.some((d) => d.key === doc.key)) throw new Error('duplicate key')
           rows.push({ ...doc })

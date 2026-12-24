@@ -4,6 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const { plan } = require('../../scripts/seed-questions')
 const AEM = require('../../scripts/aem-sites-questions.json')
+const FEEDBACK = require('../../scripts/facilitator-feedback-questions.json')
 const CJA = require('./self-guided-questions.json')
 
 const SECRET = 'PRIVATE-MARKER'
@@ -13,6 +14,12 @@ const saved = (updatedAt, updatedBy = 'grace@example.com') => ({ updatedAt, upda
 const cjaQuestions = (assessment) => Object.values(CJA).flatMap((s, sectionOrder) => s.questions.map(({ id, ...q }, order) => ({
   assessment, questionId: id, section: s.sectionId, sectionTitle: s.eyebrow, sectionOrder, order, ...q, ...saved('2026-02-01T10:00:00.000Z', 'seed-questions')
 })))
+
+// The facilitator-only questions, in the sections there are, as seed-questions.js places them.
+const feedbackQuestions = (now = '2026-03-01T10:00:00.000Z') => {
+  const at = new Map(cjaQuestions('facilitator-led').map((q) => [q.section, q.sectionOrder]))
+  return plan(FEEDBACK, now).map((q) => ({ ...q, sectionOrder: at.get(q.section) }))
+}
 
 const contentData = (email) => ({
   assessment_questions: [
@@ -34,4 +41,4 @@ const contentData = (email) => ({
   ...Object.fromEntries(['assessment_responses', 'cja_assessments', 'cja_users', 'ai_analyses', 'answer_errors'].map((name) => [name, [{ assessment: 'aem-sites', email: SECRET, text: SECRET }]]))
 })
 
-module.exports = { SECRET, TEMPLATE, contentData }
+module.exports = { SECRET, TEMPLATE, contentData, feedbackQuestions }

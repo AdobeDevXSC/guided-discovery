@@ -10,13 +10,16 @@
 // is deployed with the same AI_KEY_PUBLIC / AI_KEY_PRIVATE pair as the source (every environment uses one pair).
 //
 //   node scripts/copy-settings.js --target-file 157OchreTakin-20409-Production.json --dry-run
-//   node scripts/copy-settings.js --source-file 157OchreTakin-20409-Stage.json --target-file 575DarkUrial-4441287-Stage.json --questions --update --dry-run
+//   node scripts/copy-settings.js --source-file 157OchreTakin-20409-Stage.json --target-file 575DarkUrial-4441287-Stage.json --update --dry-run
 //   options: --source-file  the source workspace file (default: the workspace in .env, or --env-file)
 //            --target-file  the target workspace file (--prod-file is the older name)
 //            --provision    create the target database first if it does not exist
 //            --update       overwrite documents that already exist in the target with the source's values
 //                           (--overwrite is an alias; default: leave them alone)
 //            --questions    also copy the question bank and the RFI intake definitions
+//            --overwrite-shared-questions
+//                           needed for --questions with --update when the target has the "shared-questions" feature:
+//                           its questions were published there, and this replaces them with the source's
 //            --dry-run      list what would change and write nothing
 //
 // Workspace files are downloaded from Developer Console; each needs the OAuth Server-to-Server credential with the
@@ -24,6 +27,7 @@
 // deletes anything, and it prints names and counts, never values.
 const { KEY: ACCESS_KEY } = require('../actions/lib/access')
 const { fromWorkspaceFile, fromEnvFile, dbOf, all } = require('./lib/workspace-db')
+const { checkQuestionCopy } = require('./lib/question-set')
 
 const args = process.argv.slice(2)
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d }
@@ -32,7 +36,7 @@ const update = args.includes('--update') || args.includes('--overwrite')
 const sourceFile = opt('--source-file')
 const targetFile = opt('--target-file', opt('--prod-file'))
 if (!targetFile) {
-  console.error('usage: node scripts/copy-settings.js [--source-file <workspace json>] --target-file <workspace json> [--dry-run] [--provision] [--update] [--questions]')
+  console.error('usage: node scripts/copy-settings.js [--source-file <workspace json>] --target-file <workspace json> [--dry-run] [--provision] [--update] [--questions] [--overwrite-shared-questions]')
   process.exit(1)
 }
 
@@ -65,6 +69,7 @@ async function ensureProvisioned (db, label) {
 }
 
 async function main () {
+  checkQuestionCopy({ questions: args.includes('--questions'), update, overwriteShared: args.includes('--overwrite-shared-questions') }, target.namespace)
   console.log(`source ${source.label} (${source.namespace})  ->  target ${target.label} (${target.namespace})${dry ? '   (dry run)' : ''}${update ? '   (--update)' : ''}`)
   const fromBase = await dbOf(source)
   const toBase = await dbOf(target)

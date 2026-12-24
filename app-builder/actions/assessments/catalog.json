@@ -1,0 +1,23 @@
+{
+  "assessments": [
+    {
+      "id": "cja",
+      "name": "CJA",
+      "fullName": "Customer Journey Analytics",
+      "questions": "facilitator-led",
+      "audiences": [
+        { "id": "self-guided", "type": "self-guided", "title": "CJA self-guided assessment" },
+        { "id": "facilitator-led", "type": "facilitator-led", "title": "CJA facilitator-led assessment" }
+      ]
+    },
+    {
+      "id": "aem",
+      "name": "AEM Sites",
+      "fullName": "Adobe Experience Manager Sites",
+      "questions": "aem-sites",
+      "audiences": [
+        { "id": "aem-sites", "type": "facilitator-led", "title": "AEM Sites facilitator-led assessment" }
+      ]
+    }
+  ]
+}

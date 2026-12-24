@@ -1,5 +1,7 @@
 application:
   web: web-src
+  hooks:
+    post-app-build: scripts/check-built-pages.js
   runtimeManifest:
     database:
       auto-provision: true
@@ -12,6 +14,26 @@ application:
             function: actions/assessment-download/index.js
             web: 'yes'
             runtime: nodejs:22
+            # The question bank's questions go into the file, so it needs the database (see guided-discovery).
+            inputs:
+              clientId: $ADMIN_IMS_CLIENT_ID
+              clientSecret: $ADMIN_IMS_CLIENT_SECRET
+              orgId: $ADMIN_IMS_ORG_ID
+              scopes: $ADMIN_IMS_SCOPES
+            annotations:
+              web-custom-options: true
+              require-adobe-auth: false
+              final: true
+          # The public assessment page with the current questions of the bank (orgs with the content-mcp feature).
+          assessment-page:
+            function: actions/assessment-page/index.js
+            web: 'yes'
+            runtime: nodejs:22
+            inputs:
+              clientId: $ADMIN_IMS_CLIENT_ID
+              clientSecret: $ADMIN_IMS_CLIENT_SECRET
+              orgId: $ADMIN_IMS_ORG_ID
+              scopes: $ADMIN_IMS_SCOPES
             annotations:
               web-custom-options: true
               require-adobe-auth: false
@@ -69,7 +91,7 @@ application:
             function: actions/ai-analysis/index.js
             web: 'no'
             runtime: nodejs:22
-            # started (non-blocking) by assessments-admin; the only action given the private key that
+            # started (non-blocking) by assessments-admin, guided-discovery and mcp; the only action given the private key that
             # decrypts the Amazon Bedrock API key (see actions/lib/settings.js)
             inputs:
               clientId: $ADMIN_IMS_CLIENT_ID

@@ -17,6 +17,7 @@ const { checkSchema, validate } = require('./validate')
 const { textResult, errorResult, refusal } = require('./messages')
 
 const FAILED = 'Something went wrong, and the request may not have been completed. Try again in a few minutes.'
+const FAILED_READING = 'Something went wrong and I couldn\'t read that. Nothing was changed. Try again in a few minutes.'
 
 // Error messages can quote content or credentials, so only the kind of error is logged.
 const logError = (what, error) => {
@@ -34,17 +35,25 @@ function check (tool) {
   if (tool.inputSchema.type !== 'object') throw new Error(`MCP tool ${tool.name}: inputSchema must be an object`)
 }
 
+// A safety net: tools page what is long, and stay far below this. The end is kept because codes are there.
+const MAX_REPLY = 150000
+const KEPT_END = 2000
+const cut = (text) => (text.length <= MAX_REPLY
+  ? text
+  : `${text.slice(0, MAX_REPLY - KEPT_END)}\n\n[This reply was too long, so a part of it was left out here.]\n\n${text.slice(-KEPT_END)}`)
+const fitting = (reply) => ({ ...reply, content: reply.content.map((c) => (typeof c.text === 'string' ? { ...c, text: cut(c.text) } : c)) })
+
 async function run (tool, context) {
   const problems = validate(tool.inputSchema, context.args)
-  if (problems.length) return errorResult(problems.slice(0, 10).join('\n'))
+  if (problems.length) return fitting(errorResult(problems.slice(0, 10).join('\n')))
   try {
     const reply = await tool.handler(context)
-    if (typeof reply === 'string') return textResult(reply)
-    if (reply && Array.isArray(reply.content)) return reply
+    if (typeof reply === 'string') return fitting(textResult(reply))
+    if (reply && Array.isArray(reply.content)) return fitting(reply)
     throw new TypeError('the handler returned no result')
   } catch (error) {
     logError(tool.name, error)
-    return errorResult(FAILED)
+    return errorResult(tool.annotations.readOnlyHint ? FAILED_READING : FAILED)
   }
 }
 

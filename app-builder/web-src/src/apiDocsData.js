@@ -201,7 +201,7 @@ const profileApi = {
         ['op', '"create"', 'yes', ''],
         ['profile', 'object', 'yes', 'The fields in the next table.'],
         ['consent', 'boolean', 'yes', 'Must be `true` (marketing contact consent). Anything else fails with `errors.consent`.'],
-        ['assessment', 'string', 'no', 'Which assessment: `self-guided` (default) or `facilitator-led`. Unknown values fail with `errors.assessment`. Start the response with the same value, or it won\'t link to this profile.'],
+        ['assessment', 'string', 'no', 'Which assessment: `self-guided` (default), `facilitator-led` or `aem-sites`. Unknown values fail with `errors.assessment`. Start the response with the same value, or it won\'t link to this profile.'],
         ['source', 'object | string', 'no', '`{ source, pageUrl, referrer, utm: { source, medium, campaign, term, content } }`. A plain string is taken as `source.source`. `source.source` must match `[\\w.:/\\- ]{0,100}` or it is stored empty; other values are truncated (500 / 100 characters).'],
         ['website', 'string', 'no', 'Honeypot. Leave it out.'],
       ],
@@ -322,7 +322,7 @@ const responsesApi = {
   action: 'guided-discovery',
   intro: [
     'The person\'s answers to an assessment run. Collection `assessment_responses`, one document per run. A response stores only a reference to the profile (`submissionId` and `userId`), never the profile itself.',
-    'Two assessments share this API: `self-guided` (the public page) and `facilitator-led` (a facilitator runs it with the client, as an executive or a practitioner session). Each run records its `assessment`, and facilitator-led runs also record their `view`. Both have the same questions and scoring rules today, but each has its own question bank, edited separately.',
+    'Three assessments share this API. CJA has two audiences and AEM Sites one: `self-guided` is the CJA self-guided assessment (the public page), `facilitator-led` the CJA facilitator-led assessment, and `aem-sites` the AEM Sites facilitator-led assessment. A facilitator runs the last two with the client, as an executive or a practitioner session. Each run records its `assessment`, and `facilitator-led` and `aem-sites` runs also record their `view`. Each has its own stored questions, except where the `shared-questions` feature is on (in no environment yet): there both CJA audiences use one set. Those two use the same scoring rules.',
     'Answers are checked against the question bank for that assessment (sections discovery, data-foundations, segmentation, identity, governance, roles, strategy-adoption; list them with `GET ?op=questions`). Every answer value is an array of strings; see Answer value formats.',
     'Responses carry `Cache-Control: no-store`. A POST may also be sent as `text/plain` (for example `navigator.sendBeacon` on tab close); the body is still parsed as JSON.',
   ],
@@ -337,8 +337,8 @@ const responsesApi = {
       summary: '`op: "start"`. Creates a response with status `started` and returns its `responseId`. Pass the profile\'s `submissionId` as `leadRef` to link them.',
       fields: [
         ['op', '"start"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`. Unknown values fail with `errors.assessment`.'],
-        ['view', 'string', 'facilitator-led only', 'Which session ran: `executive` or `practitioner`. Required for `facilitator-led`, not accepted for `self-guided`. Stored on the response and returned by resume, `op=answers`, admin `profile-answers`, and the Send to AI input.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`. Unknown values fail with `errors.assessment`.'],
+        ['view', 'string', 'facilitator-led and aem-sites only', 'Which session ran: `executive` or `practitioner`. Required for `facilitator-led` and `aem-sites`, not accepted for `self-guided`. Stored on the response and returned by resume, `op=answers`, admin `profile-answers`, and the Send to AI input.'],
         ['leadRef', 'uuid | { submissionId }', 'no', 'The profile\'s `submissionId`. Linked only if that profile exists and belongs to the same assessment; otherwise the response starts unlinked (`linked: false`, no error).'],
         ['source', 'object | string', 'no', 'Same shape and cleaning as the profile `source`.'],
         ['contentVersion', 'string', 'no', 'Free-form label for the content the client rendered, up to 40 characters.'],
@@ -520,7 +520,7 @@ const responsesApi = {
         ['op', '"answers"', 'yes', ''],
         ['userId', 'uuid', 'yes', 'From the profile `create` response.'],
         ['responseId', 'uuid', 'yes', 'Any response of this person (the resume token their browser keeps). Proves the caller is that person.'],
-        ['assessment', 'string', 'no', 'Only runs of this assessment: `self-guided` or `facilitator-led`.'],
+        ['assessment', 'string', 'no', 'Only runs of this assessment: `self-guided`, `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -637,7 +637,7 @@ const questionsApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['op', '"questions"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -665,7 +665,7 @@ const questionsApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['dataset', '"questions"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -683,7 +683,10 @@ const questionsApi = {
       ],
       curl: curlGet('assessments-admin', 'dataset=questions&assessment=self-guided', ADMIN_CURL_HEADERS),
       fetch: fetchGet('assessments-admin', 'dataset=questions&assessment=self-guided', ADMIN_FETCH_HEADERS),
-      notes: ['Stored options use `id` (the key) and may carry seeded extras such as `capabilities`, which saving keeps.'],
+      notes: [
+        'Stored options use `id` (the key) and may carry seeded extras such as `capabilities`, which saving keeps.',
+        'Where the two CJA audiences share their questions (the `shared-questions` feature, on in no environment yet), `self-guided` and `facilitator-led` return the same questions, stored under `facilitator-led`, plus `audiences`: the assessment keys that share them. `question-save` under either key changes them for both.',
+      ],
     },
     {
       id: 'questions-save',
@@ -692,7 +695,7 @@ const questionsApi = {
       summary: '`op: "question-save"` on `assessments-admin`. Creates a question, or updates a saved one when `question.update` is true. Requires an Adobe IMS user token.',
       fields: [
         ['op', '"question-save"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
         ['question.questionId', 'string', 'yes', 'The key: lowercase letters, numbers and hyphens, up to 64. Fixed once saved.'],
         ['question.update', 'boolean', 'for updates', '`true` to update a saved question (404 if it does not exist). Without it the call creates, and a key that is already used is rejected.'],
         ['question.section', 'string', 'new only', 'Section key. An existing section, or a new one (then `sectionTitle` is required). Ignored on update.'],
@@ -711,10 +714,15 @@ const questionsApi = {
         { status: 400, when: 'Changing a saved question\'s type', body: json({ ok: false, errors: { type: 'the answer type of a saved question cannot change' } }) },
         { status: 404, when: '`update: true` but no such question', body: json({ ok: false, errors: { questionId: 'not found' } }) },
         { status: 400, when: 'Creating with a key that is already used', body: json({ ok: false, errors: { questionId: 'this key is already used' } }) },
+        { status: 409, when: 'Only with the `content-mcp` feature: someone else is changing the same content right now. Nothing was saved', body: json({ ok: false, error: '…', code: 'busy' }) },
+        { status: 500, when: 'Only with the `content-mcp` feature: the change could not be stored. `details.restored` tells whether the content was put back as it was', body: json({ ok: false, error: '…', code: 'publish_failed', details: { restored: true } }) },
       ],
       curl: [curlPost('assessments-admin', saveExisting, ADMIN_CURL_HEADERS), '', '# add a question', curlPost('assessments-admin', saveNew, ADMIN_CURL_HEADERS)].join('\n'),
       fetch: fetchPost('assessments-admin', saveNew, ADMIN_FETCH_HEADERS + ', '),
-      notes: ['There is no delete: stored answers reference question and option keys.'],
+      notes: [
+        'There is no delete: stored answers reference question and option keys. A question can be retired instead (`retired: true`, set by drafts and by restoring a version): it is no longer asked, and its answers are kept.',
+        'With the `content-mcp` feature every save is also recorded as a version. See Content history and drafts.',
+      ],
     },
     {
       id: 'rfi-questions-list',
@@ -801,7 +809,7 @@ const adminApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['dataset', '"assessments" | "responses"', 'no', 'Defaults to `assessments`.'],
-        ['assessment', 'string', 'no', 'Filter by assessment: `self-guided` or `facilitator-led`.'],
+        ['assessment', 'string', 'no', 'Filter by assessment: `self-guided`, `facilitator-led` or `aem-sites`.'],
         ['status', '"started" | "in_progress" | "completed"', 'no', 'Filter by status.'],
         ['limit', 'integer', 'no', '1 to 500, default 200.'],
         ['skip', 'integer', 'no', 'Records to skip, for paging. Default 0.'],
@@ -881,7 +889,7 @@ const adminApi = {
       fieldsLabel: 'Query parameters',
       fields: [
         ['dataset', '"answers-export"', 'yes', ''],
-        ['assessment', 'string', 'no', '`self-guided` (default) or `facilitator-led`.'],
+        ['assessment', 'string', 'no', '`self-guided` (default), `facilitator-led` or `aem-sites`.'],
       ],
       success: {
         status: 200,
@@ -950,6 +958,8 @@ const adminApi = {
         { status: 400, when: 'Unknown assessment', body: json({ ok: false, error: 'invalid assessment' }) },
         { status: 400, when: 'The server has no encryption key (the API key is refused, never stored in plain text)', body: json({ ok: false, errors: { apiKey: 'the server has no encryption key configured; the key was not saved' } }) },
         { status: 404, when: 'prompt-save or prompt-delete with an unknown promptId', body: json({ ok: false, error: 'not found' }) },
+        { status: 409, when: 'Only with the `content-mcp` feature: someone else is changing the same content right now. Nothing was saved', body: json({ ok: false, error: '…', code: 'busy' }) },
+        { status: 500, when: 'Only with the `content-mcp` feature: the change could not be stored. `details.restored` tells whether the content was put back as it was', body: json({ ok: false, error: '…', code: 'publish_failed', details: { restored: true } }) },
       ],
       curl: [curlGet('assessments-admin', 'dataset=settings', ADMIN_CURL_HEADERS), '', '# save the API key', curlPost('assessments-admin', { op: 'settings-save', ai: { apiKey: '<ABSK…>' } }, ADMIN_CURL_HEADERS), '', '# add a prompt', curlPost('assessments-admin', { op: 'prompt-save', prompt: { name: 'Executive summary', text: 'Summarize these assessment results…' } }, ADMIN_CURL_HEADERS), '', '# the AEM Sites wrap-up skill', curlGet('assessments-admin', 'dataset=settings&assessment=aem-sites', ADMIN_CURL_HEADERS), curlPost('assessments-admin', { op: 'skill-save', assessment: 'aem-sites', skill: { name: 'AEM Sites wrap-up', text: 'You write the wrap-up…' } }, ADMIN_CURL_HEADERS)].join('\n'),
       fetch: fetchPost('assessments-admin', { op: 'prompt-save', prompt: { name: 'Executive summary', text: 'Summarize these assessment results…' } }, ADMIN_FETCH_HEADERS + ', '),
@@ -1008,6 +1018,43 @@ const adminApi = {
       ],
       curl: [curlGet('assessments-admin', 'dataset=mcp-access', ADMIN_CURL_HEADERS), '', '# add a person', curlPost('assessments-admin', { op: 'mcp-access-save', add: { email: 'jordan.rivera@example.com' } }, ADMIN_CURL_HEADERS), '', '# remove a person', curlPost('assessments-admin', { op: 'mcp-access-save', remove: { email: 'jordan.rivera@example.com' } }, ADMIN_CURL_HEADERS)].join('\n'),
       fetch: fetchPost('assessments-admin', { op: 'mcp-access-save', add: { email: 'jordan.rivera@example.com' } }, ADMIN_FETCH_HEADERS + ', '),
+    },
+    {
+      id: 'admin-content-history',
+      title: 'Content history and drafts',
+      method: 'GET / POST',
+      summary: 'The versions of a content item and its one shared draft. `kind` is `questions`, `skill`, `template` or `prompt`. `GET ?dataset=content-history` lists versions, failed publishes and discarded drafts, newest first and without their content; with `version` it returns that one in full, with `changes` (from the version before it) and `diff` (what restoring it would change now). `GET ?dataset=content-draft` returns the open draft and its changes. `content-publish` makes the draft live, `content-discard` drops it, and `content-restore` publishes an earlier version again as a new one. Restoring questions retires those added since and keeps options added since. Only in orgs with the `content-mcp` feature.',
+      fields: [
+        ['op', '"content-publish" | "content-discard" | "content-restore"', 'POST', ''],
+        ['kind', '"questions" | "skill" | "template" | "prompt"', 'yes', ''],
+        ['assessment', 'string', 'questions', 'Omit for the shared skill and template. The prompt is the same for every assessment, so it is ignored there (`shared: true` in the reply).'],
+        ['version', 'number or uuid', 'content-restore', 'The version number, or a `versionId`. With `GET ?dataset=content-history` it returns that one version.'],
+        ['limit, offset', 'number', 'no', 'Paging of the list: 20 at a time, up to 100. `nextOffset` is null on the last page.'],
+        ['versionId, revision', 'uuid, number', 'content-publish, content-discard', 'The draft and the revision of it you have seen, so that nobody\u2019s newer changes are lost.'],
+        ['overwrite', '{ version, hash }', 'no', '`content-publish`: confirms that you have seen what changed live. Send `details.liveVersion` and `details.liveHash` from the 409.'],
+        ['seenShared', 'string', 'no', '`content-publish`: the `sharedHash` you got with the draft, for a draft that began as a copy of the shared skill or template (it has `baseSharedHash`). Refuses with 409 when the shared one is different now. Without it, that isn\u2019t checked.'],
+        ['seen', '{ version, hash }', 'no', '`content-restore`: refuses with 409 when the live content is no longer this. Send `live` from the reply for one version as it is, also when its `version` is null (changed outside the content tools; the hash is then what counts).'],
+        ['note', 'string', 'no', 'Up to 500 characters, shown in the history.'],
+        ['editor', 'string', 'no', 'Who made the change; the viewer sends the signed-in email.'],
+      ],
+      success: {
+        status: 200,
+        body: json({
+          ok: true, assessment: 'self-guided', kind: 'questions', shared: false, items: [{ versionId: '<versionId>', version: 4, status: 'published', source: 'save', editor: 'jordan.rivera@example.com', note: '', summary: '1 question changed', recordedAt: NOW, publishedAt: NOW, '...': '...' }], nextOffset: null,
+        }),
+      },
+      errors: [
+        { status: 200, when: '`dataset=content-draft`. `draft` and `diff` are null when there is no draft. `sharedHash` is the hash of the shared skill or template in use now, else null; `draft.sharedChanged` is true when it changed after the draft was made from it', body: json({ ok: true, live: { version: 4, hash: '<hash>', '...': '...' }, draft: { versionId: '<versionId>', revision: 2, editor: 'sam.patel@example.com', '...': '...' }, diff: { kind: 'questions', summary: '1 question added', '...': '...' }, conflict: false, liveChanges: null, warnings: [], publishing: null, sharedHash: null }) },
+        { status: 200, when: '`content-publish` and `content-restore`', body: json({ ok: true, version: { version: 5, '...': '...' }, diff: { '...': '...' }, warnings: [] }) },
+        { status: 409, when: 'The live content changed after the draft was started (`details.diff` shows how), the draft changed, or someone else is publishing (`code: "busy"`)', body: json({ ok: false, error: '…', code: 'conflict', details: { reason: 'live_changed', liveVersion: 5, liveHash: '<hash>', diff: { '...': '...' } } }) },
+        { status: 409, when: '`content-publish` with `seenShared`: the shared skill or template is different now. Get the draft again, look at its changes and send the new `sharedHash`', body: json({ ok: false, error: '…', code: 'conflict', details: { reason: 'shared_changed', sharedHash: '<hash>' } }) },
+        { status: 400, when: 'Unknown kind or assessment, missing versionId or revision, a `seenShared` that isn\u2019t a hash, content that is no longer valid, or nothing to change', body: json({ ok: false, error: '…', code: 'invalid' }) },
+        { status: 404, when: 'No such version or no draft, or the org doesn\u2019t have the content-mcp feature', body: json({ ok: false, error: 'content history is not available in this environment' }) },
+        { status: 500, when: 'The content could not be stored. `details.restored` tells whether it was put back as it was', body: json({ ok: false, error: '…', code: 'publish_failed', details: { restored: true } }) },
+      ],
+      curl: [curlGet('assessments-admin', 'dataset=content-history&assessment=self-guided&kind=questions', ADMIN_CURL_HEADERS), '', '# the open draft', curlGet('assessments-admin', 'dataset=content-draft&assessment=self-guided&kind=questions', ADMIN_CURL_HEADERS), '', '# publish it', curlPost('assessments-admin', { op: 'content-publish', assessment: 'self-guided', kind: 'questions', versionId: '<versionId>', revision: 2 }, ADMIN_CURL_HEADERS), '', '# restore version 3', curlPost('assessments-admin', { op: 'content-restore', assessment: 'self-guided', kind: 'questions', version: 3 }, ADMIN_CURL_HEADERS)].join('\n'),
+      fetch: fetchPost('assessments-admin', { op: 'content-restore', assessment: 'self-guided', kind: 'questions', version: 3 }, ADMIN_FETCH_HEADERS + ', '),
+      notes: ['A reply too large to send leaves out the version\u2019s content (`contentTooLarge: true`), then the listed lines of the changes, then more and more of the changed questions (`truncated: true`). `summary` always has the full counts.'],
     },
     {
       id: 'admin-answer-errors',
@@ -1116,7 +1163,7 @@ export const WALKTHROUGH = {
 // ---------- answer value formats ----------
 
 export const ANSWER_FORMATS = {
-  intro: 'Every question stores an array of strings. What each string looks like depends on the question display (the `display` field of `GET ?op=questions`). `-single` displays and sliders take at most one value; unknown questions, options or choices are rejected. With `answer`, a single string is the same as a one-item array.',
+  intro: 'Every question stores an array of strings. What each string looks like depends on the question display (the `display` field of `GET ?op=questions`). `-single` displays and sliders take at most one value; unknown questions, options or choices are rejected, except a value already stored for that question of the same response whose option is no longer in the question bank. With `answer`, a single string is the same as a one-item array.',
   rows: [
     ['cards, chips, swipe, inventory, slider', 'option ID', '`"activation"` (discovery / focus), `"unified-graph"` (identity / identity-target)'],
     ['text (free text)', 'the text, at most one value', '`"We plan to migrate in Q3"`'],
