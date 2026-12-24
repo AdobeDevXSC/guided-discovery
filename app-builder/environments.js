@@ -43,6 +43,15 @@ function environments (config = CONFIG) {
 // the environment served from this hostname (<namespace>.adobeio-static.net), or undefined
 const environmentForHost = (hostname, config = CONFIG) => environments(config).find((e) => `${e.namespace}.adobeio-static.net` === hostname)
 
+// the environment an action runs in, by its namespace, or undefined
+const environmentOf = (namespace, config = CONFIG) => environments(config).find((e) => e.namespace === namespace)
+
+// the Stage of the same org, for its Production only; null anywhere else
+function stageFor (namespace, config = CONFIG) {
+  const here = environmentOf(namespace, config)
+  return here && here.target === 'production' ? environments(config).find((e) => e.org === here.org && e.target === 'stage') : null
+}
+
 // the Experience Cloud Shell org of the environment serving the admin app; the primary org anywhere else
 const shellOrgFor = (hostname, config = CONFIG) => (environmentForHost(hostname, config) || environments(config)[0]).shellOrg
 
@@ -86,6 +95,8 @@ module.exports = {
   orgKeys,
   environments,
   environmentForHost,
+  environmentOf,
+  stageFor,
   shellOrgFor,
   apiHostOutsideAppBuilder,
   hasFeature,

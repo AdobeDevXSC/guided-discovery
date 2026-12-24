@@ -53,6 +53,7 @@ const CATALOG_KINDS = ['assessment', 'availability']
 const KINDS = Object.keys(kinds).filter((k) => !CATALOG_KINDS.includes(k))
 
 const MAX_NOTE = 500
+const SAME_ENVIRONMENTS = 'same_environments' // a value of keepKeys, see reserve
 // the database takes documents up to 16 MB, and a publish in progress holds two snapshots
 const MAX_BYTES = 4 * 1024 * 1024
 const MAX_PAGE = 100
@@ -659,6 +660,9 @@ function createStore (client, options = {}) {
    * Makes sure no question or option gets a key that anything in the history had, failed publishes and discarded
    * drafts included: answers may be stored under it. Such a key is replaced, with a warning, or refused with
    * `keepKeys`. The same question again (a second try of a failed save, or the same draft) keeps its key.
+   * With keepKeys SAME_ENVIRONMENTS (content copied from Stage, where the key is the question's own already), a question
+   * that was only ever in a draft that was thrown away here is also the same when its wording changed since: nobody could
+   * answer it.
    */
   async function reserve (ctx, content, { draft, keepKeys } = {}) {
     const { item, live } = ctx
@@ -673,7 +677,8 @@ function createStore (client, options = {}) {
       for (const key of fresh.filter((k) => had.has(k) && !clash.has(k))) {
         if (!loaded.has(r._id)) loaded.set(r._id, await readOne(col, { _id: r._id }))
         const old = loaded.get(r._id)
-        if (!old || !item.adapter.sameKey(key, contentOf(old), content)) clash.add(key)
+        const same = (keepKeys === SAME_ENVIRONMENTS || (draft && draft.fromStage)) && r.status === 'discarded' ? item.adapter.sameThing : item.adapter.sameKey
+        if (!old || !same(key, contentOf(old), content)) clash.add(key)
       }
     }
     if (!clash.size) return { content, warnings: [] }
@@ -902,9 +907,9 @@ function createStore (client, options = {}) {
    * Starts the shared draft from the live content (or from what is used instead while nothing is saved), or from
    * `content`. `moved` is what people asked to move, as [{ question, title } | { section, title }]: the content only shows
    * that some changed places. It is kept with the draft and with the version it becomes. When there is a draft already, returns it with created: false; with `content`, that is a conflict.
-   * Returns { draft, created, warnings }.
+   * `keepKeys` refuses a key that was used before instead of replacing it (see reserve). Returns { draft, created, warnings }.
    */
-  async function startDraft (assessment, kind, { editor, note, content, moved } = {}) {
+  async function startDraft (assessment, kind, { editor, note, content, moved, keepKeys } = {}) {
     const text = noteOf(note)
     return change(assessment, kind, async (ctx) => {
       const { item, live, latest, draft } = ctx
@@ -920,7 +925,7 @@ function createStore (client, options = {}) {
       let start = live.content
       let warnings = []
       if (content !== undefined) {
-        ;({ content: start, warnings } = await reserve(ctx, checked(item, content, { ref: live.content, live })))
+        ;({ content: start, warnings } = await reserve(ctx, checked(item, content, { ref: live.content, live }), { keepKeys }))
       } else if (start === null) {
         const fallback = await item.adapter.fallback(client, item.assessment)
         start = fallback ? fallback.content : null
@@ -942,6 +947,7 @@ function createStore (client, options = {}) {
         editor: editorOf(editor),
         note: text,
         ...(moved && moved.length ? { moved } : {}),
+        ...(keepKeys === SAME_ENVIRONMENTS ? { fromStage: true } : {}), // for reserve, on every later save
         createdAt: at,
         updatedAt: at
       }
@@ -1401,4 +1407,4 @@ function createStore (client, options = {}) {
   return { getState, startDraft, saveDraft, discardDraft, withdrawUnpublished, diffDraft, publish, restore, saveLive, aside, history, getVersion, explain, compare, recover }
 }
 
-module.exports = { createStore, ContentError, COLLECTION, INDEXES, KINDS, CATALOG_KINDS, SHARED, MAX_NOTE, MAX_BYTES, NO_CONTENT_HASH, hashOf }
+module.exports = { createStore, ContentError, COLLECTION, INDEXES, KINDS, CATALOG_KINDS, SHARED, MAX_NOTE, MAX_BYTES, NO_CONTENT_HASH, SAME_ENVIRONMENTS, hashOf }

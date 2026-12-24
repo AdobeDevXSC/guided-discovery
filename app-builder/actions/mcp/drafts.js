@@ -244,8 +244,9 @@ function movesToKeep (start, content, diff, earlier, moved = []) {
  *               content. problems: sentences; any problem means that nothing is saved. warnings: what to tell the
  *               person about the content. notes: sentences for the reply itself. moved: what the person asked to move, as
  *               [{ question } | { section }]; the content alone only shows which ones ended up in another place.
+ *   keepKeys    for a new draft: refuse a question or option key that was used before, instead of giving it another one
  */
-async function edit ({ client, user }, { kind, assessment, code, change }) {
+async function edit ({ client, user }, { kind, assessment, code, change, keepKeys }) {
   const store = createStore(client)
   const editor = normalizeEmail(user.email)
   const seen = code === undefined ? null : readDraftCode(code)
@@ -275,7 +276,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
   try {
     saved = draft
       ? await store.saveDraft(assessment, kind, content, { versionId: draft.versionId, revision: draft.revision, editor, moved: asked })
-      : await store.startDraft(assessment, kind, { editor, content, moved: asked })
+      : await store.startDraft(assessment, kind, { editor, content, moved: asked, keepKeys })
   } catch (error) {
     if (!(error instanceof ContentError) || !['conflict', 'not_found'].includes(error.code)) throw error
     // someone was quicker, between reading and saving
@@ -315,6 +316,6 @@ module.exports = {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED,
   draftArgument, appliesToArgument, targetOf,
   PREVIEW_OFFER, WHOLE, edit, guarded, isLiveChange, refused, staleDraft,
-  readDraftCode, seenCode, readSeenCode, codeLine,
+  makeCode, readCode, readDraftCode, seenCode, readSeenCode, codeLine,
   contentName, by, when, draftNote, isMany, verb, sharedLine, draftSummary
 }

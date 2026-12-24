@@ -500,4 +500,4 @@ function ranges (numbers) {
   return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ')
 }
 
-module.exports = { planImport, ranges }
+module.exports = { planImport, inFileOrder, ranges }

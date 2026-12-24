@@ -18,7 +18,7 @@
 //                    ref is the snapshot it started from; live is the result of read()
 //   fallback(client, assessment) -> { from, content } used while nothing is saved, or null
 //   diff(before, after), and optionally
-//   warnings, forRestore, carryOver, newKeys, sameKey, rekey: see lib/versions-questions.js
+//   warnings, forRestore, carryOver, newKeys, sameKey, sameThing, rekey: see lib/versions-questions.js
 //   keepAnswered(client, assessment, changes, since) -> Map key -> what must stay live when a publish is undone
 //   inUse(read, content): whether content is what the assessments really use after a write
 //
@@ -137,6 +137,7 @@ const questions = {
   carryOver: bank.carryOver,
   newKeys: bank.newKeys,
   sameKey: bank.sameKey,
+  sameThing: bank.sameThing,
   rekey: bank.rekey,
   async keepAnswered (client, assessment, changes, since) {
     const kept = new Map()

@@ -267,6 +267,12 @@ function sameKey (key, a, b) {
   return same(core(x), core(y))
 }
 
+/** The same for wording that may have changed: a question with this key in the same section and of the same type. */
+function sameThing (key, a, b) {
+  const [x, y] = [byKey(a).get(key.split('/')[0]), byKey(b).get(key.split('/')[0])]
+  return Boolean(x && y) && x.section === y.section && x.display === y.display
+}
+
 /** Gives the questions and options in `clash` (a Set of keys) new keys that aren't in `taken`. Returns { content, warnings }. */
 function rekey (content, clash, taken) {
   const used = new Set([...taken, ...newKeys(content, null)])
@@ -580,6 +586,7 @@ module.exports = {
   carryOver,
   newKeys,
   sameKey,
+  sameThing,
   rekey,
   addQuestion,
   updateQuestion,

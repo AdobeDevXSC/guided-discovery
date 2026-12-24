@@ -8,13 +8,21 @@ const downloads = require('./downloads')
 const previews = require('./previews')
 const uploads = require('./import/uploads')
 const { ENDPOINT } = require('./endpoint')
-const { hostOf } = require('../../environments')
+const stageExport = require('./stage/export')
+const { hostOf, stageFor } = require('../../environments')
 
 const tools = require('./tools')
-const registries = { separate: createRegistry(tools), shared: createRegistry([...tools.map(adapt), ...require('./tools/assessments')]) }
+const TOOLS = { separate: tools, shared: [...tools.map(adapt), ...require('./tools/assessments')] }
+const withStage = (list) => createRegistry([...list, ...require('./tools/stage')])
+const registries = {
+  here: { separate: createRegistry(TOOLS.separate), shared: createRegistry(TOOLS.shared) },
+  production: { separate: withStage(TOOLS.separate), shared: withStage(TOOLS.shared) }
+}
 // by whether the audiences of an assessment share their questions in this org (lib/question-sets.js)
 const sharing = () => features.enabled(features.SHARED_QUESTIONS)
-const registryNow = () => registries[sharing() ? 'shared' : 'separate']
+// only Production can bring content over, from the Stage of its own org
+const onProduction = () => Boolean(stageFor(process.env.__OW_NAMESPACE))
+const registryNow = () => registries[onProduction() ? 'production' : 'here'][sharing() ? 'shared' : 'separate']
 
 const MODEL = {
   separate: [
@@ -35,6 +43,10 @@ const NEW_ASSESSMENTS = [
   'A new assessment has no score, uses the standard page and contact form, and takes only single choice, multiple choice and free text questions. Say so when the person expects something else. Until it is published only people with access here can see it.'
 ]
 
+const FROM_STAGE = [
+  'This is the server of Production: what is published here is what people see. Stage is a separate copy of the app for trying things out, with its own content and its own list of people with access. This server can bring over what is published on Stage: show_stage_comparison compares the two and changes nothing, and copy_from_stage saves what the person chose as drafts here. Always compare first, show the person the differences, and get a clear yes before copying. Say each time which of the two you mean, Stage or Production. Copying makes nothing live: show the drafts, and publish them as usual only after another clear yes. Drafts on Stage are never copied, and nothing on Stage changes. The person needs access on Stage too.'
+]
+
 const IMS = 'https://ims-na1.adobelogin.com'
 const METADATA = '/.well-known/oauth-protected-resource'
 const SCOPES = ['openid', 'email', 'profile']
@@ -49,6 +61,7 @@ const instructions = () => [
   'When questions were changed or imported, offer the person a look at the page with the draft questions before asking to publish. show_page_preview gives the links. It is free, the page is marked Draft, and nothing entered there is saved. Give the links exactly as they are.',
   'To see how a template looks, use show_template_preview: it is free and fills the template with sample text. To see what Claude really writes, start_test_guide makes a wrap-up guide from made-up answers with the drafts there are. It uses Claude, which costs money, and each person can start 5 a day. Say both and get a clear yes before every start_test_guide. It takes a few minutes: show_test_guide says whether it is ready and gives the link. Give these links to the person exactly as they are.',
   ...(sharing() ? NEW_ASSESSMENTS : []),
+  ...(onProduction() ? FROM_STAGE : []),
   sharing()
     ? 'It cannot change the scoring, the contact form at the start or the design of the pages. An assessment is taken offline, never deleted. Questions are retired, never deleted. It never shows people\'s responses, contact details or the settings of the AI service.'
     : 'It cannot yet create a new assessment or change the scoring. Questions are retired, never deleted. It never shows people\'s responses, contact details or the settings of the AI service.',
@@ -167,6 +180,9 @@ async function main (params) {
   if (preview) return preview
   const upload = (method === 'get' || method === 'post') && await uploads.serve(params, namespace)
   if (upload) return upload
+  // what Production's server asks Stage's for, with the token of the person who is signed in there
+  const exported = await stageExport.serve(params, namespace, method, { adobeUser, parseBody, json })
+  if (exported) return exported
   if (params.__ow_path && params.__ow_path !== '/') return json(404, { error: 'not found' })
 
   let user

@@ -16,7 +16,8 @@ const OWN = 'this_assessment_only'
 const SHARED = 'shared'
 const LIVE = ['assessment_questions', 'app_settings', 'ai_prompts']
 const PROMPT = '11111111-1111-4111-8111-111111111111'
-const EDIT_TOOLS = [...tools.slice(tools.findIndex((t) => t.name === 'add_questions')), ...(sharing ? require('../actions/mcp/tools/assessments') : [])]
+const FROM_STAGE = require('../actions/mcp/tools/stage')
+const EDIT_TOOLS = [...tools.slice(tools.findIndex((t) => t.name === 'add_questions')), ...(sharing ? require('../actions/mcp/tools/assessments') : []), ...FROM_STAGE]
 
 const saved = { ns: process.env.__OW_NAMESPACE, fetch: global.fetch }
 let db
@@ -74,6 +75,9 @@ const promptText = () => db.list('ai_prompts').find((p) => p.promptId === PROMPT
 
 // enough to pass each tool's schema
 const VALID = {
+  // only on Production's server; see mcp-stage.test.js
+  show_stage_comparison: {},
+  copy_from_stage: { assessment: SG, parts: ['questions'], comparison: 'x' },
   add_questions: { assessment: SG, questions: [{ title: 'New?', type: 'text', section: 'discovery' }] },
   update_questions: { assessment: SG, changes: [{ question: 'needs', title: 'New?' }] },
   reorder_questions: { assessment: SG, moves: [{ question: 'needs', position: 3 }] },
@@ -107,9 +111,11 @@ const VALID = {
 
 test('every tool is refused to someone not on the access list, and says what kind of change it makes', async () => {
   as('stranger@example.com')
+  const here = process.env.__OW_NAMESPACE
   const before = live()
   expect(EDIT_TOOLS.map((t) => t.name).sort()).toEqual(Object.keys(VALID).sort())
   for (const tool of EDIT_TOOLS) {
+    process.env.__OW_NAMESPACE = FROM_STAGE.includes(tool) ? environments().find((e) => hasFeature(e.org, 'content-mcp') && e.target === 'production').namespace : here
     expect(tool.open).toBeFalsy()
     const shows = tool.name.startsWith('show_')
     expect(tool.annotations.readOnlyHint).toBe(shows)

@@ -1,20 +1,19 @@
 // The tools for assessments that people add (lib/assessment-catalog.js): make one, see what it still needs, change its name
 // and texts, publish it as a whole, and take it offline. Only in orgs with shared questions; see ../index.js. What is in an
 // assessment is changed with the same tools as for the others.
-const { createStore, ContentError, COLLECTION, MAX_NOTE, hashOf } = require('../../lib/versions')
+const { createStore, ContentError, MAX_NOTE, hashOf } = require('../../lib/versions')
 const { normalizeEmail } = require('../../lib/access')
 const catalog = require('../../lib/assessment-catalog')
 const ready = require('../../lib/assessment-ready')
-const { readOne } = require('../../lib/versions-util')
 const { Refusal, by, codeLine, draftArgument, edit, guarded, isLiveChange, readSeenCode, refused, seenCode, when } = require('../drafts')
 const { warningLines } = require('../describe')
 const { scoreWarning } = require('../template-check')
+const { FIELDS, problemsOf, checkName, freeId, startAssessment } = require('../new-assessment')
 const { pageLinks } = require('../rebuild')
 const { sectionsOf } = require('../content')
 const { block, inline, paragraphs, plural } = require('../text')
 
 const { MAX_NAME, MAX_TITLE, MAX_INTRO, GUIDE_OUTPUTS } = catalog
-const FIELDS = { name: 'Name', title: 'Title on the page', intro: 'Introduction', guideOutput: 'Guide output' }
 
 const OUTPUT_TEXT = 'template: Claude fills in an HTML template, so every guide looks the same and a template is needed before publishing. plain: Claude writes and lays out the whole guide itself from the skill, so no template is needed, but guides can look different each time.'
 const nameText = 'A short name of what the assessment is about, such as "Adobe Journey Optimizer". Without the word assessment and without an audience.'
@@ -32,55 +31,7 @@ function addedOne (key) {
   throw new Refusal(`There is no assessment "${inline(key)}" that people added. Nothing was done. ${others ? `These exist: ${others}.` : 'None has been added yet. create_assessment makes one.'}`)
 }
 
-const problemsOf = (errors) => Object.entries(errors).map(([field, message]) => `${FIELDS[field]}: ${message === 'required' ? 'this can\'t be empty' : message}.`)
-
-function checkName (name, except) {
-  const other = catalog.sameName(name, except)
-  return other ? [`Name: there is already an assessment with this name or one that is almost the same: ${other.name}, key ${other.id}. Choose another name.`] : []
-}
-
 /* ---- create ---- */
-
-// A key is never used again, also not that of an assessment that was thrown away before it was live.
-async function freeId (client, name) {
-  const store = createStore(client, { asStored: true })
-  const wanted = catalog.idFor(name)
-  for (let n = 1; n <= 50; n += 1) {
-    const end = n === 1 ? '' : `-${n}`
-    const id = wanted.slice(0, catalog.MAX_ID - end.length).replace(/-+$/, '') + end
-    if (!catalog.isId(id) || catalog.find(id)) continue
-    const states = await Promise.all(ready.ORDER.map((kind) => store.getState(ready.keyFor(kind, id), kind)))
-    if (states.some(({ draft, live }) => draft || (live.content && (!live.content.questions || live.content.questions.length)))) continue
-    // one by one and not as a list, which can miss what was thrown away a moment ago
-    const past = await Promise.all([...ready.ORDER.map((kind) => [ready.keyFor(kind, id), kind]), [id, 'availability']]
-      .map(([assessment, kind]) => readOne(client.collection(COLLECTION), { assessment, kind, record: 'history' })))
-    if (past.every((record) => !record)) return id
-  }
-  throw new Refusal('No free key could be made from this name. Nothing was saved. Choose another name.')
-}
-
-/**
- * Two people can create assessments with almost the same name at the same moment, when neither sees the other's yet. So this
- * looks again once the draft is saved. Returns the other one when ours has to go: everyone who looks puts them in the same
- * order (live ones first, then the older draft, then the key), so never both go. If both stay after all, publishing refuses it.
- */
-async function nameTakenBy (client, store, id, name) {
-  await catalog.reload(client)
-  if (catalog.unreadable()) return null
-  const others = catalog.sameNames(name, id)
-  if (!others.length) return null
-  const orderOf = async (entry) => {
-    if (entry.published) return ['', entry.id]
-    const { draft } = await store.getState(entry.id, 'assessment')
-    return draft && [draft.createdAt, entry.id]
-  }
-  const mine = await orderOf(catalog.addedOf(id))
-  for (const other of others) {
-    const theirs = await orderOf(other)
-    if (mine && theirs && (theirs[0] < mine[0] || (theirs[0] === mine[0] && theirs[1] < mine[1]))) return other
-  }
-  return null
-}
 
 const createAssessment = {
   name: 'create_assessment',
@@ -103,22 +54,8 @@ const createAssessment = {
     const { errors, ...content } = catalog.validateAssessment({ name: args.name, title: args.title, intro: args.intro, guideOutput: args.guide_output })
     const problems = Object.keys(errors).length ? problemsOf(errors) : checkName(content.name)
     if (problems.length) throw refused(problems)
-    const store = createStore(client)
     const id = await freeId(client, content.name)
-    let draft
-    try {
-      ;({ draft } = await store.startDraft(id, 'assessment', { editor: normalizeEmail(user.email), content }))
-    } catch (error) {
-      if (error instanceof ContentError && error.code === 'conflict') throw new Refusal('Someone just created an assessment with this name. Nothing was saved. Call list_assessments to see it.')
-      throw error
-    }
-    await catalog.refresh(client, id)
-    const other = await nameTakenBy(client, store, id, content.name)
-    if (other) {
-      await store.discardDraft(id, 'assessment', { versionId: draft.versionId, revision: draft.revision, editor: normalizeEmail(user.email) })
-      await catalog.refresh(client, id)
-      throw new Refusal(`Someone else created an assessment with almost the same name at the same moment: ${other.name}, key ${other.id}. Yours was taken away again, so there is only that one. Ask the person if they want to work on that one together, or choose another name.`)
-    }
+    const draft = await startAssessment(client, user, id, content)
     return paragraphs(
       `Created the ${content.name} assessment as a draft. Its key is ${id}, and that never changes. Only people with access here can see it. Nobody can start it yet.`,
       block('assessment', Object.entries(FIELDS).map(([f, label]) => `${label}: ${content[f] || '(none)'}`).join('\n')),

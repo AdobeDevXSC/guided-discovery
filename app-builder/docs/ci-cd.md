@@ -84,12 +84,35 @@ open the admin UI there and re-enter them. The settings are:
 - the prompts.
 
 The Copilot access list (who may manage content through the MCP server) is never copied: each environment has its own,
-edited on its Settings page. Assessments that people added through the MCP server are never copied either, also not with
-`--questions`: create them in the environment where people use them. Their questions can be moved with the CSV download
-and import, and their skill and template with the same tools.
+edited on its Settings page. The script never copies assessments that people added through the MCP server either, also
+not with `--questions`. From Stage to Production of the same org, use `copy_from_stage` (below).
 
 `--questions` also copies the question bank. People's data (profiles, responses, analyses) moves only at the cutover,
 with `copy-data.js`.
+
+### From Stage to Production, in GitHub Copilot
+
+In an org with `content-mcp`, people edit and test content on Stage and then bring what is published there to
+Production. They do this in Copilot, connected to **Production's** MCP server:
+
+1. `show_stage_comparison` shows what is the same, different, only on Stage or only on Production. It changes nothing.
+2. `copy_from_stage` saves the parts the person chose as drafts on Production, exactly as compared. If Stage or
+   Production changed since, or somebody has an open draft of a chosen part, it refuses.
+3. The drafts are checked and published on Production as usual (`publish_draft` or `publish_assessment`).
+
+| Use | When |
+|---|---|
+| `copy_from_stage` | Published questions, skills, prompts, templates and added assessments, from Stage to Production of the same org. Anyone on both access lists can do it. The result is drafts, with history. |
+| `scripts/copy-settings.js` | Between orgs, for a new workspace, for the Claude key, or where `content-mcp` is off. For developers with the workspace files. It writes live content directly. |
+
+How the two environments talk:
+- Production sends the person's own Adobe sign-in to Stage's `POST <mcp>/export`, which does the same sign-in and
+  access check as every other call. **There is no secret to set up.** The person must be on the access list of both.
+- Stage's address comes from `environments.json`. The route exists only on the Stage of an org with `content-mcp`, is a
+  404 elsewhere, and returns published content only: never the Claude key, people's data, drafts or access lists.
+- Both sides name the format they use (`FORMAT` in `actions/mcp/stage/format.js`). When the two run different formats,
+  or `shared-questions` is on in only one, the tools refuse and say so. Raise `FORMAT` when what is exchanged changes.
+- The first time, Stage must have a version with this route before Production uses it. A normal release does that.
 
 ### Keeping the Marketing org's settings in step
 
