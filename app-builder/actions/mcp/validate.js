@@ -1,5 +1,7 @@
 // Checks tool arguments against a tool's inputSchema. It supports only the JSON Schema keywords below;
 // checkSchema refuses a schema that uses any other, so a rule can't be declared and then silently not applied.
+const { fixedPart, shown, unknownAssessment } = require('./plain-refusals')
+
 const TYPES = {
   string: (v) => typeof v === 'string',
   number: (v) => typeof v === 'number' && Number.isFinite(v),
@@ -43,10 +45,14 @@ function checkSchema (schema, at = 'inputSchema') {
   }
 }
 
-/** The problems with a value, as readable sentences; empty when it is valid. */
+/**
+ * The problems with a value, as readable sentences; empty when it is valid. The people who read them aren't developers, so
+ * what is often asked for but fixed gets a refusal in plain words.
+ */
 function validate (schema, value, at = '') {
   const name = at || 'The arguments'
   if (!TYPES[schema.type](value)) return [`${name} must be ${/^[aio]/.test(schema.type) ? 'an' : 'a'} ${schema.type}.`]
+  if (schema.enum && !schema.enum.includes(value) && (at === 'assessment' || at === 'from') && value) return [unknownAssessment(value, schema.enum)]
   if (schema.enum && !schema.enum.includes(value)) return [`${name} must be one of: ${schema.enum.join(', ')}.`]
   const problems = []
   const size = (n, min, max, unit) => {
@@ -65,7 +71,7 @@ function validate (schema, value, at = '') {
     for (const k of schema.required || []) if (!has(value, k)) problems.push(`${path(k)} is required.`)
     for (const k of Object.keys(value)) {
       if (has(properties, k)) problems.push(...validate(properties[k], value[k], path(k)))
-      else problems.push(`${path(k.slice(0, 60))} is not a known argument.`)
+      else problems.push(fixedPart(k) || `${path(shown(k.slice(0, 60)))} is not a known argument.`)
     }
   }
   return problems

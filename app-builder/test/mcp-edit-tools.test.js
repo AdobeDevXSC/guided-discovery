@@ -592,10 +592,19 @@ test('a move names the question that was asked to move, not the ones that were p
   const text = await ok('reorder_questions', { assessment: SG, moves: [{ question: first.questionId, position: 2 }] })
   expect(text).toContain(`"${first.title}" (key: ${first.questionId}): from place 1 to place 2`)
   expect(text).not.toContain(`(key: ${second.questionId}): from`)
-  // later nobody says which one was meant
   const later = await ok('show_draft', { draft: draftOf(text) })
-  expect(later).toContain('changed places in the section')
-  expect(later).not.toMatch(/from place \d+ to place/)
+  expect(later).toContain(`"${first.title}" (key: ${first.questionId}): from place 1 to place 2`)
+  expect(later).not.toMatch(/\(key: \S+\): from place 2|changed places/)
+  await ok('publish_draft', { draft: draftOf(later) })
+  expect(await ok('show_history', { what: 'questions', assessment: SG })).toContain(`Moved: "${first.title}"`)
+  expect(await ok('show_version', { what: 'questions', assessment: SG, version: 2 })).toContain(`(key: ${first.questionId}): from place 1 to place 2`)
+
+  // drafts from before that was written down: nobody can say which one was meant
+  const back = await ok('reorder_questions', { assessment: SG, moves: [{ question: first.questionId, position: 1 }] })
+  await setLive('content_versions', { status: 'draft' }, { moved: [] })
+  const unsaid = await ok('show_draft', { draft: draftOf(back) })
+  expect(unsaid).toContain('changed places in the section')
+  expect(unsaid).not.toMatch(/from place \d+ to place/)
 })
 
 test('a move that the page\'s own order undoes is said to have little or no effect', () => {
@@ -620,12 +629,12 @@ test('discarded drafts say what was in them, also those from before that was wri
   expect(await history()).toEqual(said)
 })
 
-test('scripts and technical accounts are "an automatic setup step"; people keep their address', async () => {
+test('scripts and technical accounts are "an automatic script"; people keep their address', async () => {
   const last = async () => (await ok('list_assessments')).split('\n').filter((l) => l.includes('2 June 2027')).join('\n')
   const by = (updatedBy) => db.client.collection('assessment_questions').updateOne({ assessment: storedIn(SG), questionId: 'needs' }, { $set: { updatedBy, updatedAt: '2027-06-02T10:00:00.000Z' } })
   for (const name of ['remove-added-options', 'a setup script', 'ABC123@techacct.adobe.com']) {
     await by(name)
-    expect(await last()).toContain('by an automatic setup step')
+    expect(await last()).toContain('by an automatic script')
     expect(await last()).not.toContain(name)
   }
   await by(BEN)
@@ -634,8 +643,145 @@ test('scripts and technical accounts are "an automatic setup step"; people keep 
 
 test('the first version is explained, and saved fields that nobody can use aren\'t listed', async () => {
   await ok('publish_draft', { draft: draftOf(await reword('Reworded?')) })
-  expect(await ok('show_history', { what: 'questions', assessment: SG })).toContain('Version 1: this is where the history starts, with the content as it was then')
+  expect(await ok('show_history', { what: 'questions', assessment: SG })).toContain('Version 1: this is where the history starts, with the content as it was before the first change made here')
   await setLive('assessment_questions', { assessment: storedIn(SG), questionId: 'needs' }, { sourceId: 'x-1' })
   const shown = await ok('show_questions', { assessment: SG, question: 'needs' })
   expect(shown).not.toMatch(/Other saved fields|sourceId|gauge/)
+})
+
+/* ---- wording for people who aren't developers ---- */
+
+const QUESTION = '"Your questions are updated. Rebuild the HTML assessment now?"'
+const historyOf = (what, more = {}) => ok('show_history', { what, assessment: SG, ...more })
+
+test('the words right before the fixed question say that this is a draft and that a yes publishes it', async () => {
+  const text = await reword('Reworded?')
+  const lines = text.split('\n')
+  const at = lines.indexOf(QUESTION)
+  expect(lines[at - 1]).toMatch(/saved as a draft\. Visitors don't see it yet\. If you answer yes to the next question, it is published/)
+  expect(text).not.toContain('WARNING')
+
+  await setLive('assessment_questions', { assessment: storedIn(SG), questionId: 'success' }, { title: 'Changed live?' })
+  const later = await reword('Reworded again?', draftOf(text))
+  const [warning, saying, asking] = ['WARNING, TELL THE PERSON THIS FIRST', 'The live questions also changed in the meantime', QUESTION].map((t) => later.indexOf(t))
+  expect(warning).toBeGreaterThan(-1)
+  expect(saying).toBeGreaterThan(warning)
+  expect(asking).toBeGreaterThan(saying)
+  expect(later).toContain("- Yes: don't publish yet. Call show_draft")
+})
+
+test('what can never be changed here is refused in plain words, and nothing else changes', async () => {
+  const change = (c) => no('update_questions', { assessment: SG, changes: [{ question: 'needs', ...c }] })
+  const keys = "Keys never change, because saved answers use them. The wording can be changed.\nNothing was changed."
+  expect(await change({ score: 5 })).toBe("Scoring can't be changed here.\nNothing was changed.")
+  expect(await change({ score: 5, weight: 2, title: 'Fine' })).toBe("Scoring can't be changed here.\nNothing was changed.")
+  expect(await change({ new_key: 'other' })).toBe(keys)
+  expect(await change({ relabel_options: [{ option: 'x', label: 'y', new_key: 'z' }] })).toBe(keys)
+  expect(await change({ type: 'text' })).toContain("The answer type of a saved question can't be changed.")
+  const long = await change({ [`\n----- END ${'x'.repeat(5000)}`]: 1 })
+  expect(long.length).toBeLessThan(200)
+  expect(long.split('\n')).toHaveLength(2)
+  expect(await ok('show_draft')).toContain('no open draft')
+})
+
+test('an unknown assessment is answered with the ones there are', async () => {
+  for (const [name, args] of [['show_questions', {}], ['update_questions', { changes: [{ question: 'needs', title: 'x' }] }]]) {
+    const text = await no(name, { assessment: 'marketo', ...args })
+    expect(text).toContain('There is no assessment called "marketo". There are: ')
+    expect(text).toMatch(/There are: .*\(self-guided\), .*\(aem-sites\)|There are: Customer Journey Analytics \(cja\), /)
+    expect(text).not.toMatch(/must be one of/)
+  }
+  expect(await no('copy_questions', { assessment: SG, from: 'marketo' })).toContain('There is no assessment called "marketo"')
+  const long = await no('show_questions', { assessment: `a\n${'b'.repeat(80)}` })
+  expect(long).not.toMatch(/a\nb|b{70}/)
+})
+
+test.each([
+  ['skill', 'update_skill', 'Own text'],
+  ['template', 'update_template', '<p>{{headline}}</p>']
+])('without a %s of its own, an assessment is said to use the shared one', async (kind, tool, text) => {
+  const drafted = await ok(tool, { assessment: SG, applies_to: OWN, text })
+  expect(await ok('show_draft', { draft: draftOf(drafted) })).toContain(`Compared with the shared ${kind}, which this assessment uses now`)
+  await ok('publish_draft', { draft: draftOf(drafted) })
+  const own = { applies_to: OWN }
+  expect(await historyOf(kind, own)).toMatch(new RegExp(`Version 1: this is where the history starts\\. The CJA [^.]* had no ${kind} of its own then: it used the shared one\\.`))
+  const first = await ok('show_version', { what: kind, assessment: SG, version: 1 })
+  expect(first).toContain(`It would go back to the shared ${kind}.`)
+  expect(await ok('show_version', { what: kind, assessment: SG, version: 1, show: 'content' })).toMatch(/shared/)
+  await ok('restore_version', { restore_code: restoreOf(first) })
+  const history = await historyOf(kind, own)
+  expect(history).toContain(`went back to the shared ${kind}.`)
+  expect(history).not.toContain('nothing here yet')
+})
+
+test('while merging, each live change says whether the draft has it', async () => {
+  const [HAS, DIFFERS, KEPT] = ['The draft already has this change.', 'The draft still differs here: publishing it would undo this change.', "The draft doesn't have this yet, but publishing keeps it."]
+  const liveQuestion = (id, set) => setLive('assessment_questions', { assessment: storedIn(SG), questionId: id }, set)
+  let text = await ok('retire_questions', { assessment: SG, questions: ['pain'] })
+  await liveQuestion('needs', { title: 'Live needs?' })
+  await liveQuestion('success', { title: 'Live success?' })
+  const { _id, ...stored } = db.live('needs')
+  await db.client.collection('assessment_questions').insertOne({ ...stored, questionId: 'brand-new', title: 'Brand new?', order: 900 })
+  const states = async () => {
+    const shown = await ok('show_draft', { draft: draftOf(text) })
+    const part = shown.slice(shown.indexOf('CHANGED LIVE SINCE'))
+    const of = (id) => [HAS, DIFFERS, KEPT].find((s) => part.split(/\n(?=- )/).find((l) => l.includes(`(key: ${id})`)).includes(s))
+    return { part, needs: of('needs'), success: of('success'), added: of('brand-new') }
+  }
+  expect(await states()).toMatchObject({ needs: DIFFERS, success: DIFFERS, added: KEPT, part: expect.stringContaining('still differs in 2 of these 3 changes') })
+  text = await ok('update_questions', { assessment: SG, draft: draftOf(text), changes: [{ question: 'needs', title: 'Live needs?' }] })
+  expect(await states()).toMatchObject({ needs: HAS, success: DIFFERS })
+  text = await ok('update_questions', { assessment: SG, draft: draftOf(text), changes: [{ question: 'success', title: 'Live success?' }] })
+  expect(await states()).toMatchObject({ needs: HAS, success: HAS, part: expect.stringContaining('Publishing the draft keeps all of these changes.') })
+})
+
+test('a merged text has the live change when it took over the new lines and dropped the old ones', async () => {
+  const shared = { assessment: SG, applies_to: SHARED }
+  let text = await ok('update_skill', { ...shared, text: 'Draft text' })
+  await setLive('app_settings', { key: 'skill' }, { text: 'Newer live text' })
+  expect(await ok('show_draft', { draft: draftOf(text) })).toContain('The draft still differs here. Under each')
+  text = await ok('update_skill', { ...shared, draft: draftOf(text), text: 'Newer live text\nDraft text' })
+  expect(await ok('show_draft', { draft: draftOf(text) })).toContain('None of those newer changes gets lost')
+})
+
+test('copying without a section names the new section, and that another one can be chosen', async () => {
+  const args = { assessment: 'aem-sites', from: SG, questions: ['success'] }
+  const text = await ok('copy_questions', args)
+  expect(text).toContain('- New section: "Discovery"')
+  expect(text).toMatch(/This adds a new section here: "Discovery"\. The questions can go in a section that is already here instead: /)
+  expect(text).toContain('Tell the person its name before anything is published')
+  await ok('discard_draft', { draft: draftOf(text) })
+  const chosen = await ok('copy_questions', { ...args, section: db.list('assessment_questions').find((q) => q.assessment === 'aem-sites').section })
+  expect(chosen).not.toMatch(/adds a new section|Nobody chose/)
+})
+
+test('restoring is described as something that would happen', async () => {
+  const [option] = db.live('success').options
+  const { help } = db.live('needs')
+  const text = await ok('update_questions', { assessment: SG, changes: [{ question: 'needs', help: 'New help' }, { question: 'success', add_options: [{ label: 'Extra' }], relabel_options: [{ option: option.id, label: 'Other' }] }] })
+  await ok('publish_draft', { draft: draftOf(await ok('add_questions', { assessment: SG, draft: draftOf(text), questions: [{ title: 'More?', type: 'text', new_section: 'Last words' }] })) })
+  const shown = await ok('show_version', { what: 'questions', assessment: SG, version: 1 })
+  const part = shown.slice(shown.indexOf('WHAT WOULD CHANGE NOW'))
+  expect(part).toContain('Help text is now: "New help"')
+  expect(part).toContain(`Help text would become: "${help}"`)
+  expect(part).toContain(`The option "Other" would read "${option.label}"`)
+  expect(part).not.toMatch(/ was: | is retired|QUESTIONS\n/)
+})
+
+test('a discarded draft says who threw it away and what was in it', async () => {
+  const draft = draftOf(await reword('Not this'))
+  as(BEN)
+  await ok('discard_draft', { draft })
+  as(ADA)
+  const [line] = (await historyOf('questions')).match(/- Discarded draft[\s\S]*?discarded_draft: [\w-]+\)/)
+  expect(line).toMatch(new RegExp(`Discarded by ${BEN.replace('.', '\\.')}, \\d.*Last changed by you`))
+  expect(line).toMatch(/What was in it: .*1/)
+})
+
+test('a section has one name in every reply, the one that visitors see', async () => {
+  await setLive('assessment_questions', { assessment: storedIn(SG), questionId: 'needs' }, { order: -1, sectionTitle: 'Start here · Technology-agnostic' })
+  expect(await ok('show_questions', { assessment: SG })).toContain('SECTION: Discovery (key: discovery)')
+  const text = await ok('add_questions', { assessment: SG, questions: [{ title: 'New?', type: 'text', new_section: 'discovery' }] })
+  expect(text).toContain('No new section was added')
+  expect(text).toContain('in the section "Discovery"')
 })

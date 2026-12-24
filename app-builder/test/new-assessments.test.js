@@ -18,7 +18,7 @@ const { templateTable } = require('../actions/lib/question-csv')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { main } = require('../actions/mcp')
 const tools = require('../actions/mcp/tools/assessments')
-const { fakeDb, lagging } = require('./fixtures/versions-db')
+const { fakeDb, lagging, LATE } = require('./fixtures/versions-db')
 const { contentData } = require('./fixtures/content-db')
 const { csvOf } = require('./fixtures/xlsx')
 const { environments, hasFeature } = require('../environments')
@@ -147,6 +147,9 @@ async function interruptedPublish () {
   db.hook = null
   return r
 }
+// a publish that got no answer may still arrive for a few minutes; this lets them pass
+const waitOut = () => db.data.get('content_versions').filter((v) => v.status === 'failed').forEach((v) => { v.createdAt = new Date(Date.now() - 6 * 60000).toISOString() })
+const hasDraft = (kind, assessment = LED) => db.list('content_versions').some((d) => d._id === `draft:${assessment}:${kind}`)
 const parts = () => ({
   questions: db.list('assessment_questions').filter((q) => q.assessment === LED).length,
   skill: Boolean(db.setting(`skill:${LED}`)),
@@ -465,6 +468,7 @@ test('throwing away an assessment whose publish stopped halfway removes what was
   expect(stopped.text).not.toContain('back as it was')
   expect(parts()).toEqual({ questions: 3, skill: true, template: true, entry: false })
   await expectUnknown()
+  waitOut()
 
   const back = snapshot()
   const from = db.writes
@@ -493,6 +497,7 @@ test('throwing away an assessment whose publish stopped halfway removes what was
 test('throwing away never removes anything of an assessment that someone publishes meanwhile', async () => {
   await ready()
   await interruptedPublish()
+  waitOut()
   quickly()
   const draft = draftOf(await ok('show_draft', { what: 'assessment', assessment: ID }))
   const code = wholeOf(await status())
@@ -532,6 +537,7 @@ test('throwing away stops at once when the assessment turns out to be live, even
   const entries = JSON.parse(JSON.stringify(db.data.get(COLLECTION)))
   unpublished()
   await interruptedPublish()
+  waitOut()
   const draft = draftOf(await ok('show_draft', { what: 'assessment', assessment: ID }))
   const back = snapshot()
   const from = db.writes
@@ -558,6 +564,238 @@ test('throwing away stops at once when the assessment turns out to be live, even
     expect({ at, gone: gone.length <= 1, isError: r.isError || gone.length === 1 }).toEqual({ at, gone: true, isError: true })
   }
   expect(early).toBeGreaterThan(3)
+})
+
+test('a publish that died at any write can be thrown away, also when a part was live but still had its draft', async () => {
+  await ready()
+  const code = wholeOf(await status())
+  const back = snapshot()
+  const from = db.writes
+  await ok('publish_assessment', { publish_code: code })
+  const total = db.writes - from
+  let leftover = 0
+  for (let at = 1; at <= total; at += 1) {
+    back()
+    const first = db.writes
+    db.hook = (n) => { if (n - first >= at) throw Error('connection lost') }
+    await call('publish_assessment', { publish_code: code })
+    db.hook = null
+    if (parts().entry) continue
+    db.data.get('content_versions').filter((d) => d.record === 'lock').forEach((d) => { d.token = null })
+    // recovers what was open, and records it as failed when it wasn't live
+    await discard()
+    waitOut()
+    for (const what of ['questions', 'skill', 'template']) {
+      const shown = await call('show_draft', { what, assessment: ID })
+      // one that turns out to be live already can't be discarded
+      if (/draft\.[\w-]/.test(shown.text)) await call('discard_draft', { draft: draftOf(shown.text) })
+      else if (hasDraft(what)) leftover += 1
+    }
+    if (hasDraft('assessment', ID)) expect({ at, ...await discard() }).toMatchObject({ at, isError: false })
+    expect({ at, ...parts() }).toEqual({ at, ...NOTHING })
+    expect(db.list('content_versions').filter((d) => d.record === 'draft')).toEqual([])
+  }
+  expect(leftover).toBeGreaterThan(0)
+})
+
+test.each([
+  ['skill', () => call('update_skill', { assessment: ID, name: 'Other guide', text: 'Write something else.' })],
+  ['template', () => call('update_template', { assessment: ID, text: '<h2>{{headline}}</h2>' })],
+  ['questions', () => call('add_questions', { assessment: ID, questions: [{ title: 'One more?', type: 'text', section: 'More' }] })]
+])('someone who saves the %s while the assessment is thrown away is never told it is saved when it is gone', async (kind, save) => {
+  await ready()
+  await interruptedPublish()
+  waitOut()
+  quickly()
+  const draft = draftOf(await ok('show_draft', { what: 'assessment', assessment: ID }))
+  const back = snapshot()
+  expect((await save()).isError).toBe(false)
+  back()
+  const from = db.writes
+  await discard()
+  const total = db.writes - from
+  const seen = { kept: 0, gone: 0 }
+  for (let at = 1; at <= total; at += 1) {
+    for (const waits of [true, false]) {
+      back()
+      const first = db.writes
+      let other
+      db.hook = (n) => {
+        if (n - first !== at) return
+        db.hook = null
+        other = save()
+        return waits ? other.then(() => {}) : null
+      }
+      const r = await call('discard_draft', { draft })
+      db.hook = null
+      const theirs = await other
+      const there = hasDraft('assessment', ID)
+      expect({ at, waits, refused: r.isError }).toEqual({ at, waits, refused: there })
+      expect({ at, waits, part: hasDraft(kind), told: !theirs.isError }).toEqual({ at, waits, part: there, told: there })
+      if (there) {
+        expect(r.text).toMatch(/a draft that isn’t published. Nothing was thrown away now/)
+        expect(parts()).toEqual({ questions: 3, skill: true, template: true, entry: false })
+      }
+      seen[there ? 'kept' : 'gone'] += 1
+    }
+  }
+  expect(seen.kept).toBeGreaterThan(0)
+  expect(seen.gone).toBeGreaterThan(0)
+})
+
+test('an assessment whose publish may still arrive can only be thrown away some minutes later', async () => {
+  await ready()
+  const code = wholeOf(await status())
+  db.hook = (n, op, name) => (name === 'assessment_catalog' && op === 'insert' ? LATE : null)
+  expect((await call('publish_assessment', { publish_code: code })).isError).toBe(true)
+  db.hook = null
+  const back = snapshot()
+  const refused = await discard()
+  expect(refused).toMatchObject({ isError: true, text: expect.stringMatching(/isn’t certain yet that this failed[\s\S]*nothing was thrown away. Try again in 5 minutes/) })
+  expect(parts()).toEqual({ questions: 3, skill: true, template: true, entry: false })
+  waitOut()
+  expect((await discard()).isError).toBe(false)
+  expect(parts()).toEqual(NOTHING)
+  back()
+  db.land()
+  expect(parts()).toEqual({ questions: 3, skill: true, template: true, entry: true })
+  expect(await start()).toMatchObject({ status: 201 })
+})
+
+test('a removal that arrives late takes nothing from an assessment that was published since', async () => {
+  await ready()
+  await interruptedPublish()
+  waitOut()
+  const back = snapshot()
+  const from = db.writes
+  await discard()
+  const total = db.writes - from
+  let late = 0
+  for (let at = 1; at <= total; at += 1) {
+    back()
+    const first = db.writes
+    let removal = false
+    db.hook = (n, op, name) => {
+      if (n - first !== at) return null
+      removal = op === 'delete' && name !== 'content_versions'
+      return removal ? LATE : null
+    }
+    await discard()
+    db.hook = null
+    if (!removal) continue
+    late += 1
+    // one question is enough; what else is gone is added again
+    if (!parts().questions) await fill()
+    if (!parts().skill) await addSkill()
+    if (!parts().template) await addTemplate()
+    // when questions were removed that nothing recorded yet, it asks to look once more
+    const tried = await call('publish_assessment', { publish_code: wholeOf(await status()) })
+    if (tried.isError) {
+      expect(tried.text).toContain('changed after you looked')
+      await publish()
+    }
+    const before = parts()
+    db.land()
+    expect({ at, before, after: parts() }).toEqual({ at, before, after: before })
+    expect(before).toMatchObject({ skill: true, template: true, entry: true })
+  }
+  expect(late).toBeGreaterThan(4)
+})
+
+test('a removal that arrives at any moment of the publish never leaves an assessment live with a part missing', async () => {
+  await ready()
+  await interruptedPublish()
+  waitOut()
+  const back = snapshot()
+  for (const kind of ['question', 'skill', 'template']) {
+    const collection = { question: 'assessment_questions', skill: 'app_settings', template: 'app_settings' }[kind]
+    for (let at = 1, more = true; more; at += 1) {
+      back()
+      let held = false
+      db.hook = (n, op, name, [filter]) => {
+        if (held || op !== 'delete' || name !== collection || (kind !== 'question' && filter.key !== `${kind}:${LED}`)) return null
+        held = true
+        return LATE
+      }
+      await discard()
+      db.hook = null
+      expect(held).toBe(true)
+      if (!parts().questions) await fill()
+      if (!parts().skill) await addSkill()
+      if (!parts().template) await addTemplate()
+      const code = wholeOf(await status())
+      const first = db.writes
+      let landed = false
+      db.hook = (n) => { if (n - first === at) { landed = true; db.land() } }
+      const r = await call('publish_assessment', { publish_code: code })
+      db.hook = null
+      more = landed
+      db.land()
+      const now = parts()
+      expect({ kind, at, live: now.entry }).toEqual({ kind, at, live: !r.isError })
+      if (now.entry) expect({ kind, at, ...now }).toMatchObject({ kind, at, questions: expect.any(Number), skill: true, template: true })
+      if (now.entry) expect({ kind, at, start: (await start()).status }).toEqual({ kind, at, start: 201 })
+    }
+  }
+})
+
+test('publishing after a removal that broke off can break off at any write too, and goes on when it is called again', async () => {
+  await ready()
+  await interruptedPublish()
+  waitOut()
+  db.hook = (n, op, name) => { if (op === 'delete' && name === 'assessment_questions') throw Error('connection lost') }
+  expect((await discard()).isError).toBe(true)
+  db.hook = null
+  const back = snapshot()
+  const code = wholeOf(await status())
+  const from = db.writes
+  await ok('publish_assessment', { publish_code: code })
+  const total = db.writes - from
+  for (let at = 1; at <= total; at += 1) {
+    for (const lost of [false, true]) {
+      back()
+      const first = db.writes
+      const boom = () => { throw Error('connection lost') }
+      db.hook = (n) => { if (n - first !== at) return null; return lost ? boom : boom() }
+      const r = await call('publish_assessment', { publish_code: code })
+      db.hook = null
+      if (!parts().entry) {
+        expect({ at, lost, isError: r.isError }).toEqual({ at, lost, isError: true })
+        await expectUnknown()
+        await publish()
+      }
+      expect({ at, lost, ...parts() }).toEqual({ at, lost, questions: 3, skill: true, template: true, entry: true })
+    }
+  }
+})
+
+test('an assessment that lost its questions takes nobody new, and lets who started finish', async () => {
+  await ready()
+  await publish()
+  const { responseId } = await start()
+  const [{ section, questions: [q] }] = (await questionsOf(SELF)).sections
+  expect((await page(SELF)).statusCode).toBe(200)
+  db.data.get('assessment_questions').filter((d) => d.assessment === LED).forEach((d) => { d.retired = true })
+  bank.forget(LED)
+  expect(await start()).toMatchObject({ status: 400, errors: { assessment: expect.stringContaining('not taking new responses') } })
+  expect(await sendForm(SELF)).toMatchObject({ status: 400 })
+  for (const key of [SELF, LED]) expect((await page(key)).statusCode).toBe(502)
+  expect((await respond('save', { responseId, section, rev: 1, data: { answers: { [q.question]: [q.options[0].key] } } })).status).toBe(200)
+  expect((await respond('complete', { responseId })).status).toBe(200)
+})
+
+test('starting CJA or AEM Sites, or anything with the features off, reads nothing more than before', async () => {
+  const count = async (assessment) => {
+    const reads = {}
+    withDb.mockImplementation((params, fn) => fn(lagging(db, { ms: () => 0, reads })))
+    await start(assessment)
+    return reads
+  }
+  const asked = []
+  for (const assessment of ['self-guided', 'facilitator-led', 'aem-sites']) asked.push(await count(assessment))
+  sharing = false
+  asked.push(await count('self-guided'), await count(SELF))
+  asked.forEach((reads) => expect(reads.assessment_questions || 0).toBe(0))
 })
 
 test('a key that was just thrown away isn\'t given out while lists are still behind', async () => {

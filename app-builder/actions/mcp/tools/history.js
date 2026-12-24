@@ -5,11 +5,11 @@ const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
 const catalog = require('../../lib/assessment-catalog')
 const ready = require('../../lib/assessment-ready')
-const { assessmentArgument, audiencesOf, bothAudiences, isUnpublished, nameOf, pageArgument, questionSetOf, titleOf } = require('../content')
+const { assessmentArgument, audiencesOf, bothAudiences, isUnpublished, nameOf, ownerOf, pageArgument, questionSetOf, titleOf } = require('../content')
 const {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, contentName, guarded, isLiveChange, readSeenCode, seenCode, sharedLine, verb, when
 } = require('../drafts')
-const { changesText, pageNotes, warningLines } = require('../describe')
+const { changesText, pageNotes, quote, warningLines, withMoves } = require('../describe')
 const { contentPages } = require('../content-pages')
 const { questionsMessage } = require('../rebuild')
 const { block, inline, paragraphs, pick, splitText } = require('../text')
@@ -59,23 +59,43 @@ async function beforeSharing (client, set) {
 
 // `assessment` tells whether this is of an assessment that people added: those start empty, and nothing of them is live
 // until the whole assessment is.
-function entry (v, live, user, assessment) {
+function entry (v, live, user, assessment, kind) {
   const unpublished = isUnpublished(assessment)
   const empty = v.source === 'first' && (v.none || Boolean(catalog.addedOf(assessment)))
-  const what = [v.summary && `${v.status === 'discarded' ? 'What was in it: ' : ''}${inline(v.summary)}`, ownNote(v) && `Reason given: ${inline(v.note)}`].filter(Boolean).map((l) => `\n  ${l}`).join('')
+  const gone = !empty && v.none && nothingThen(kind, assessment)
+  const what = [gone, !gone && v.summary && `${v.status === 'discarded' ? 'What was in it: ' : ''}${inline(v.summary)}`, movedLine(v), ownNote(v) && `Reason given: ${inline(v.note)}`].filter(Boolean).map((l) => `\n  ${l}`).join('')
   const who = (at) => `by ${by(v.editor, user)}, ${when(at)}`
-  if (v.status === 'discarded') return `- Discarded draft, never live (discarded_draft: ${v.versionId}), ${who(v.updatedAt)}${what}`
+  if (v.status === 'discarded') {
+    const [last, thrower] = [v.editor, v.discardedBy || v.editor].map((p) => by(p, user))
+    return `- Discarded draft, never live. Discarded by ${thrower}, ${when(v.updatedAt)}.${last === thrower ? '' : ` Last changed by ${last}.`}${what}\n  (to show it: discarded_draft: ${v.versionId})`
+  }
   const head = `- Version ${v.version}${unpublished ? (empty ? ' (empty, not live)' : v.version === live.version ? ' (saved, but not live: nobody can see it until the whole assessment is published)' : '') : v.version === live.version ? ' (LIVE NOW)' : ''}`
   if (v.status === 'failed') return `${head}: publishing failed and was undone, ${who(v.createdAt)}${what}`
   if (v.status === 'publishing') return `${head}: publishing hasn't finished, ${who(v.createdAt)}${what}`
-  if (empty) return `${head}: this is where the history starts. There was nothing here yet.`
+  if (empty) return `${head}: this is where the history starts. ${nothingThen(kind, assessment, true)}`
   const how = {
-    first: 'this is where the history starts, with the content as it was then',
+    first: 'this is where the history starts, with the content as it was before the first change made here',
     outside: 'changed in another way than through this assistant, for example in the admin viewer',
     withdrawn: 'removed again, before the assessment was ever live',
     restore: v.restoredFrom ? `version ${v.restoredFrom} was restored` : 'an earlier version was restored'
   }[v.source]
   return `${head}${how ? `: ${how}` : ''}, ${who(v.publishedAt || v.updatedAt)}${what}`
+}
+
+// What was used at a moment when nothing of its own was saved: at the start of the history, or because it was removed.
+function nothingThen (kind, assessment, start) {
+  if (kind === 'prompt') return 'The built-in prompt was used.'
+  const owner = ownerOf(kind, assessment)
+  if (owner === 'shared') return start ? `There was no shared ${kind} yet.` : `The shared ${kind} was removed.`
+  if (owner === 'fallback') return start ? `The ${nameOf(assessment)} had no ${kind} of its own then: it used the shared one.` : `The ${nameOf(assessment)} went back to the shared ${kind}.`
+  return start ? 'There was nothing here yet.' : ''
+}
+
+const NAMED = 5
+function movedLine ({ moved = [] }) {
+  if (!moved.length) return ''
+  const left = moved.length - NAMED
+  return `Moved: ${moved.slice(0, NAMED).map((m) => `${m.section ? 'the section ' : ''}${quote(m.title || m.question || m.section)}`).join(', ')}${left > 0 ? ` and ${left} more` : ''}`
 }
 
 function goneLine (kind, assessment) {
@@ -111,10 +131,10 @@ const showHistory = {
       `History of the ${name}, newest first.${page > 1 ? ` Page ${page}.` : ''}`,
       page === 1 && draft && `There is also an open draft, last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. show_draft shows it.`,
       page === 1 && live.changedOutside && !isUnpublished(assessment) && 'What is live now was changed in another way than through this assistant, for example in the admin viewer. It gets its own version with the next change.',
-      block('history', (await withSummaries(store, assessment, args.what, items)).map((v) => entry(v, live, user, assessment)).join('\n')),
+      block('history', (await withSummaries(store, assessment, args.what, items)).map((v) => entry(v, live, user, assessment, args.what)).join('\n')),
       nextOffset ? `There are more. Ask for page ${page + 1} to continue.` : '',
       before,
-      'To look at a version or go back to it, call show_version with its number.'
+      `To look at a version or go back to it, call show_version with its number${args.applies_to ? ' and the same applies_to' : ''}.`
     )
   })
 }
@@ -147,7 +167,7 @@ const showVersion = {
     const name = contentName(kind, assessment)
     let seen
     try {
-      seen = await store.explain(assessment, kind, args.version === undefined ? args.discarded_draft : args.version)
+      seen = await store.explain(assessment, kind, args.version === undefined ? args.discarded_draft : args.version, { withBefore: true })
     } catch (error) {
       if (error.code === 'not_found') throw new Refusal(`The ${name} ${verb(kind)} no such version. show_history lists the versions.`)
       throw error
@@ -158,23 +178,24 @@ const showVersion = {
     const head = paragraphs(note, `${v.version ? `Version ${v.version}` : 'A discarded draft'} of the ${name}.`)
 
     if (args.show === 'content') {
-      const { label, about, pages } = contentPages(kind, v.content, args.file)
+      const { label, about, pages } = contentPages(kind, v.content, args.file, ownerOf(kind, assessment))
       const page = pick(pages, args.page)
       if (page.problem) throw new Refusal(page.problem)
       return paragraphs(head, `${label} ${page.label}`.trim(), about, block('version', page.text), page.more)
     }
 
     const published = v.status === 'published'
+    const owner = ownerOf(kind, assessment)
     // what restoring gives: for questions, the ones added later stay as retired ones
     const next = published && kind === 'questions' && v.content && now.content ? bank.forRestore(v.content, now.content).content : v.content
     const notes = [...new Set([
-      ...warningLines(warnings),
+      ...warningLines(warnings.map((w) => (w.code === 'retired-by-restore' ? { ...w, message: w.message.replace('so it is retired. Its answers are kept', 'so it would be retired. Its answers would be kept') } : w))),
       ...(published && kind === 'questions' ? [...warningLines(bank.changeWarnings(assessment, now.content, next)), ...pageNotes(assessment, diff, now.content, next)] : [])
     ])]
     const text = [
-      entry(v, now, user, assessment),
-      changes && `WHAT IT CHANGED AT THE TIME\n${changesText(kind, changes, undefined, v.content)}`,
-      `${isUnpublished(assessment) ? 'COMPARED WITH WHAT IS SAVED NOW, WHICH ISN\'T LIVE' : `WHAT WOULD CHANGE NOW, ${published ? 'IF THIS VERSION WERE RESTORED' : 'COMPARED WITH WHAT IS LIVE'}`}\n${changesText(kind, diff, now.content, next, { future: true })}`,
+      entry(v, now, user, assessment, kind),
+      changes && `WHAT IT CHANGED AT THE TIME\n${changesText(kind, kind === 'questions' && v.moved ? withMoves(changes, seen.before, v.content, v.moved) : changes, seen.before, v.content, { owner })}`,
+      `${isUnpublished(assessment) ? 'COMPARED WITH WHAT IS SAVED NOW, WHICH ISN\'T LIVE' : `WHAT WOULD CHANGE NOW, ${published ? 'IF THIS VERSION WERE RESTORED' : 'COMPARED WITH WHAT IS LIVE'}`}\n${changesText(kind, diff, now.content, next, { future: true, owner })}`,
       notes.length && `GOOD TO KNOW\n${notes.map((n) => `- ${n}`).join('\n')}`
     ].filter(Boolean).join('\n\n')
     const page = pick(splitText(text), args.page)

@@ -7,7 +7,8 @@ const catalog = require('./assessment-catalog')
 const ORDER = ['questions', 'skill', 'template', 'assessment']
 
 const inUse = (content) => ((content && content.questions) || []).filter((q) => q.retired !== true).length
-const has = (kind, content) => (kind === 'questions' ? inUse(content) > 0 : kind === 'assessment' ? Boolean(content) : Boolean(content && content.text))
+/** Whether content has what this kind needs to be live. */
+const isThere = (kind, content) => (kind === 'questions' ? inUse(content) > 0 : kind === 'assessment' ? Boolean(content) : Boolean(content && content.text))
 const keyFor = (kind, id) => (kind === 'assessment' ? id : `${id}-facilitator-led`)
 
 /**
@@ -18,7 +19,7 @@ async function partsOf (store, id) {
   const states = await Promise.all(ORDER.map((kind) => store.getState(keyFor(kind, id), kind)))
   const parts = Object.fromEntries(ORDER.map((kind, i) => {
     const content = states[i].draft ? states[i].draft.content : states[i].live.content
-    return [kind, { state: states[i], content, ready: has(kind, content), needed: true }]
+    return [kind, { state: states[i], content, ready: isThere(kind, content), needed: true }]
   }))
   parts.template.needed = !(parts.assessment.content && parts.assessment.content.guideOutput === 'plain')
   return parts
@@ -41,7 +42,7 @@ async function refusal (store, kind, key, content) {
   if (!entry || !(ORDER.includes(kind))) return ''
   if (!entry.published) return `The ${entry.called} isn't live yet, so its parts can't go live one by one. The whole assessment goes live at once.`
   if (kind !== 'assessment') {
-    if (has(kind, content)) return ''
+    if (isThere(kind, content)) return ''
     if (kind === 'template') {
       const { live } = await store.getState(entry.id, 'assessment')
       if (live.content && live.content.guideOutput === 'plain') return ''
@@ -53,7 +54,7 @@ async function refusal (store, kind, key, content) {
   if (other) return `The name "${content.name}" is too much like another assessment, ${other.name}. Choose another name.`
   if (content.guideOutput === 'plain') return ''
   const { live } = await store.getState(entry.questions, 'template')
-  return has('template', live.content) ? '' : `The guide output is set to use a template, but the ${entry.called} has no live template. Publish a template first, or choose plain.`
+  return isThere('template', live.content) ? '' : `The guide output is set to use a template, but the ${entry.called} has no live template. Publish a template first, or choose plain.`
 }
 
-module.exports = { ORDER, keyFor, inUse, partsOf, missingFrom, refusal }
+module.exports = { ORDER, keyFor, isThere, inUse, partsOf, missingFrom, refusal }

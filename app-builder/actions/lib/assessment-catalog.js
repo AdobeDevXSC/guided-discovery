@@ -88,6 +88,12 @@ const UNKNOWN = 'unknown assessment'
 const TRY_LATER = 'the added assessments can’t be read right now; try again in a few minutes'
 const CLOSED = 'this assessment is not taking new responses right now'
 
+/** Whether it has a question to ask. Without one, which only a change outside the content tools can cause, it is closed. */
+async function asksSomething (client, key) {
+  const { readOne } = require('./versions-util')
+  return Boolean(await readOne(client.collection('assessment_questions'), { assessment: contentKeyOf(key), retired: { $ne: true } }))
+}
+
 /**
  * Why nobody can start this added assessment, or '' when they can. One that isn't published is unknown to the public.
  * `since`: when this person handed in the form of the same assessment, if they did. Whoever did so before it went offline may go on.
@@ -96,8 +102,8 @@ async function startError (client, key, since) {
   if (!partsOf(key)) return UNKNOWN
   const entry = await ensure(client, key)
   if (!entry || !entry.published) return UNKNOWN
-  if (!entry.offline || (since && entry.offlineSince && since <= entry.offlineSince)) return ''
-  return CLOSED
+  if (entry.offline && !(since && entry.offlineSince && since <= entry.offlineSince)) return CLOSED
+  return await asksSomething(client, key) ? '' : CLOSED
 }
 /** Whether the public may see an added assessment's page and questions. Offline ones too: people finish what they started. */
 async function isPublic (client, key) {

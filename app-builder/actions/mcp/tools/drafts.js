@@ -4,11 +4,12 @@ const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
 const catalog = require('../../lib/assessment-catalog')
 const ready = require('../../lib/assessment-ready')
-const { ADMIN_ASSESSMENT_IDS, argumentsFor, assessmentArgument, isUnpublished, keysOf, pageArgument, questionSetOf } = require('../content')
+const { ADMIN_ASSESSMENT_IDS, argumentsFor, assessmentArgument, isUnpublished, keysOf, ownerOf, pageArgument, questionSetOf } = require('../content')
 const {
   PREVIEW_OFFER, WHOLE, Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, codeLine, contentName, draftSummary, guarded, isLiveChange, isMany, readDraftCode, readSeenCode, seenCode, sharedLine, staleDraft, verb, when
 } = require('../drafts')
-const { changesText, pageNotes, warningLines } = require('../describe')
+const { DIFFERS } = require('../carried')
+const { changesText, pageNotes, warningLines, withMoves } = require('../describe')
 const { errorResult } = require('../messages')
 const { contentPages } = require('../content-pages')
 const { questionsMessage } = require('../rebuild')
@@ -33,7 +34,8 @@ const seenHash = (state) => sharedHash(state) || state.live.hash
 /** Whether a replace code is for this draft and for exactly what is in use now. */
 const covers = (code, { kind, assessment, versionId }, state) => Boolean(code) && code.kind === kind && code.assessment === assessment && code.about === versionId && code.hash === seenHash(state)
 
-async function conflictText (store, kind, assessment, conflict, { live }, user) {
+// `complete`: publishing the draft would undo none of the newer changes.
+async function conflictText (store, kind, assessment, conflict, { live }, user, complete) {
   const from = conflict === 'shared' ? (await store.getState('', kind)).live : live
   const last = `last by ${by(from.editor, user)}${from.updatedAt ? `, ${when(from.updatedAt)}` : ''}`
   const [what, anyway, again] = conflict === 'shared'
@@ -47,6 +49,13 @@ async function conflictText (store, kind, assessment, conflict, { live }, user) 
         kind === 'questions' ? 'Questions and options that were added live in the meantime are kept. For everything else, the draft replaces what is live, including the newer changes.' : 'It replaces what is live, so the newer live changes are lost.',
         'make its changes again on top of what is live now'
       ]
+  if (complete) {
+    return [
+      what,
+      'None of those newer changes gets lost: the draft has them already, or publishing keeps them. Each one is listed below under CHANGED LIVE SINCE THIS DRAFT WAS STARTED.',
+      'Show the person both lists. When they agree that nothing is missing, call confirm_merged_draft. Then the draft can be published as usual.'
+    ].join('\n')
+  }
   return [
     what,
     'Explain this to the person and ask what they want:',
@@ -143,7 +152,7 @@ const showDraft = {
     const { kind, assessment } = target
     const read = await readDraft(store, target)
     if (!read) throw staleDraft(kind, assessment, null, user)
-    const { draft, diff, live, warnings, liveChanges, state } = read
+    const { draft, live, warnings, liveChanges, state } = read
     const conflict = conflictOf(state)
     const name = contentName(kind, assessment)
     const newer = args.draft !== undefined && !same(draft, target)
@@ -154,25 +163,30 @@ const showDraft = {
     )
 
     if (args.show === 'content') {
-      const { label, about, pages } = contentPages(kind, state.draft.content, args.file)
+      const { label, about, pages } = contentPages(kind, state.draft.content, args.file, ownerOf(kind, assessment))
       const page = pick(pages, args.page)
       if (page.problem) throw new Refusal(page.problem)
       return paragraphs(head, `${label} ${page.label}`.trim(), about, block('draft', page.text), page.more, codeLine(kind, assessment, draft))
     }
 
     const before = state.live.none && state.live.fallback ? state.live.fallback.content : state.live.content
+    const diff = kind === 'questions' ? withMoves(read.diff, before, state.draft.content, draft.moved) : read.diff
+    const owner = ownerOf(kind, assessment)
     const notes = [...new Set([...warningLines(warnings), ...(kind === 'questions' ? pageNotes(assessment, diff, before, state.draft.content) : [])])]
+    const since = conflict === 'live' && liveChanges ? changesText(kind, liveChanges, undefined, state.live.content, { inDraft: state.draft.content || {}, owner }) : ''
+    // the order of files has no state of its own, so it never counts as already in the draft
+    const complete = /^(The draft already has|Publishing the draft keeps) /.test(since) && !since.includes(DIFFERS) && !(liveChanges.files && liveChanges.files.reordered)
     const text = [
-      changesText(kind, diff, before, state.draft.content, { keepsLater: conflict === 'live' }),
+      changesText(kind, diff, before, state.draft.content, { keepsLater: conflict === 'live', owner }),
       notes.length && `GOOD TO KNOW\n${notes.map((n) => `- ${n}`).join('\n')}`,
-      conflict === 'live' && liveChanges && `CHANGED LIVE SINCE THIS DRAFT WAS STARTED\n${changesText(kind, liveChanges, undefined, state.live.content)}`
+      since && `CHANGED LIVE SINCE THIS DRAFT WAS STARTED\n${since}`
     ].filter(Boolean).join('\n\n')
     const page = pick(splitText(text), args.page)
     if (page.problem) throw new Refusal(page.problem)
     const against = { shared: `Compared with the shared ${kind}, which this assessment uses now:`, 'built-in': 'Compared with the built-in prompt, which is used now:' }[read.comparedWith] || newPart(kind, assessment, state) || `Compared with the live ${kind === 'assessment' ? 'name and texts' : kind}${live.version ? ` (version ${live.version})` : ''}:`
     return paragraphs(
       head,
-      conflict && await conflictText(store, kind, assessment, conflict, state, user),
+      conflict && await conflictText(store, kind, assessment, conflict, state, user, complete),
       conflict === 'shared' && `Newer text of the shared ${kind} that this draft doesn't have is shown below as taken out.`,
       `${against} ${page.label}`.trim(),
       block('changes', page.text),
@@ -203,7 +217,7 @@ const ABOUT_LIVE = 'The page shows the new texts within about a minute. A copy o
 const publishDraft = {
   name: 'publish_draft',
   title: 'Publish a draft',
-  description: 'Makes a draft live. This changes what real people see and what wrap-up guides are made from. Before you call it, show the person all the changes in the draft (from the reply of the edit when it was the only one, otherwise from show_draft) and get a clear yes to publishing them. A request to make a change is not a yes to publishing it. The version before it stays in the history and can be restored.',
+  description: 'Makes a draft live. This changes what real people see and what wrap-up guides are made from. Before you call it, show the person all the changes in the draft (from the reply of the edit when it was the only one, otherwise from show_draft) and get a clear yes to publishing them. A request to make a change is not a yes to publishing it. A yes to the question about rebuilding the HTML assessment is, once the person has seen all the changes. The version before it stays in the history and can be restored.',
   inputSchema: {
     type: 'object',
     properties: {

@@ -9,7 +9,7 @@ const { createStore, ContentError, hashOf } = require('../lib/versions')
 const { normalizeEmail } = require('../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../lib/settings')
 const catalog = require('../lib/assessment-catalog')
-const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, isUnpublished, nameOf, questionSetOf } = require('./content')
+const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, isUnpublished, nameOf, ownerOf, questionSetOf } = require('./content')
 const { errorResult } = require('./messages')
 const { PAGE_CHARS, block, inline, paragraphs, splitText } = require('./text')
 const { diffOf, withMoves, changesText, pageNotes, warningLines, problemLines } = require('./describe')
@@ -221,6 +221,19 @@ function firstPage (text) {
 const sameDraft = (draft, code) => Boolean(draft) && draft.versionId === code.versionId && draft.revision === code.revision
 
 /**
+ * What people asked to move in this draft, for later replies: `earlier` and what this change moved, without what is back in
+ * its place. Nothing when a file gave a new order, because then nobody named what was moved.
+ */
+function movesToKeep (start, content, diff, earlier, moved = []) {
+  if (!moved.length && (diff.moved.length || diff.sections.moved.length)) return []
+  const all = withMoves(diffOf('questions', start, content), start, content, [...earlier, ...moved])
+  return [
+    ...all.moved.filter((m) => m.asked).map(({ question, title }) => ({ question, title: inline(title).slice(0, 200) })),
+    ...all.sections.moved.filter((m) => m.asked).map(({ section, title }) => ({ section, title: inline(title).slice(0, 200) }))
+  ].slice(0, 200)
+}
+
+/**
  * Makes one change in a draft and resolves to the reply. Throws a Refusal (see guarded) when it can't be saved.
  *   context     { client, user } of the handler; the editor recorded is always the signed-in person
  *   kind        'questions', 'skill', 'prompt', 'template' or 'assessment' (the name and texts of an added one)
@@ -257,11 +270,12 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
     )
   }
 
+  const asked = kind === 'questions' ? movesToKeep(start, content, diff, (draft && draft.moved) || [], moved) : undefined
   let saved
   try {
     saved = draft
-      ? await store.saveDraft(assessment, kind, content, { versionId: draft.versionId, revision: draft.revision, editor })
-      : await store.startDraft(assessment, kind, { editor, content })
+      ? await store.saveDraft(assessment, kind, content, { versionId: draft.versionId, revision: draft.revision, editor, moved: asked })
+      : await store.startDraft(assessment, kind, { editor, content, moved: asked })
   } catch (error) {
     if (!(error instanceof ContentError) || !['conflict', 'not_found'].includes(error.code)) throw error
     // someone was quicker, between reading and saving
@@ -277,7 +291,8 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 
   const engine = saved.warnings.filter((w) => w.code === 'new-key' || w.code === 'kept-from-live')
   const goodToKnow = [...new Set([...warnings, ...warningLines(engine), ...(kind === 'questions' ? pageNotes(assessment, diff, before, content) : [])])]
-  const changes = firstPage(changesText(kind, diff, before, content))
+  const changes = firstPage(changesText(kind, diff, before, content, { owner: ownerOf(kind, assessment) }))
+  const conflict = Boolean(draft && draft.conflict)
   return paragraphs(
     `Saved in ${draft ? 'the' : 'a new'} draft of the ${contentName(kind, assessment)}. Nothing is live yet.`,
     [await sharedLine(store, kind, assessment), ...notes].filter(Boolean).join('\n'),
@@ -286,12 +301,12 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
     changes.more,
     goodToKnow.length > 0 && 'Tell the person what is under GOOD TO KNOW.',
     draft && 'This draft also has earlier changes. show_draft shows all of them together.',
-    draft && draft.conflict && `The live ${contentName(kind, assessment)} ${verb(kind)} changed since this draft was started. Call show_draft to see how, before publishing.`,
+    conflict && kind !== 'questions' && `WARNING, TELL THE PERSON THIS FIRST: the live ${contentName(kind, assessment)} ${verb(kind)} changed after this draft was started. Publishing the draft as it is could undo those newer changes. Call show_draft to see how, before publishing.`,
     draft && !draft.conflict && draft.sharedChanged && `The shared ${kind} changed since this draft was made from it. Call show_draft to see how, before publishing.`,
     kind === 'questions' && PREVIEW_OFFER,
     kind === 'questions'
-      ? questionsMessage(assessment, 'saved')
-      : isUnpublished(assessment) ? WHOLE : 'Show the person these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
+      ? questionsMessage(assessment, 'saved', { conflict })
+      : isUnpublished(assessment) ? WHOLE : conflict ? 'Show the person these changes, and don\'t ask yet if they should go live. First show them with show_draft what changed live, and let them choose.' : 'Tell the person that this is saved as a draft and isn\'t live yet. Show them these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
     codeLine(kind, assessment, saved.draft)
   )
 }

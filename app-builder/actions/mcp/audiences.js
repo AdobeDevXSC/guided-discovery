@@ -11,6 +11,7 @@ const { isScored, sameRules } = require('../lib/scoring-explain')
 const { ADMIN_ASSESSMENT_IDS, ASSESSMENTS, assessmentOf, entryOf, questionSetOf } = require('./content')
 const { OWN, SHARED } = require('./drafts')
 const { errorResult } = require('./messages')
+const { noAssessment } = require('./plain-refusals')
 const { inline } = require('./text')
 
 const TYPES = ['self-guided', 'facilitator-led']
@@ -31,7 +32,7 @@ class Unclear extends Error {}
 function known (key) {
   if (assessmentOf(key)) return
   if (catalog.unreadable()) throw new Unclear('The list of assessments that people added can\'t be read right now. Nothing was done. Try again in a few minutes.')
-  throw new Unclear(`There is no assessment "${inline(key)}". Nothing was done. The assessments are: ${catalog.all().map((a) => `${a.id} (${a.name})`).join(', ')}. To make a new one, use create_assessment.`)
+  throw new Unclear(`${noAssessment(key, catalog.all().map((a) => [a.id, a.fullName || a.name]))} Nothing was done. To make a new one, use create_assessment.`)
 }
 
 /** The audience that was asked for, as its entry in the catalog, or undefined when that isn't clear. */

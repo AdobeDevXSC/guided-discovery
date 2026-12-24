@@ -46,7 +46,7 @@ const fitting = (reply) => ({ ...reply, content: reply.content.map((c) => (typeo
 
 async function run (tool, context) {
   const problems = validate(tool.inputSchema, context.args)
-  if (problems.length) return fitting(errorResult(problems.slice(0, 10).join('\n')))
+  if (problems.length) return fitting(errorResult([...new Set(problems)].slice(0, 10).concat('Nothing was changed.').join('\n')))
   try {
     const reply = await tool.handler(context)
     if (typeof reply === 'string') return fitting(textResult(reply))

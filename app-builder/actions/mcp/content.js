@@ -6,6 +6,7 @@ const settings = require('../lib/settings')
 const guide = require('../lib/guide')
 const catalog = require('../lib/assessment-catalog')
 const { ASSESSMENTS, enabled, assessmentOf, questionSetOf, audiencesOf } = require('../lib/question-sets')
+const { sectionTitlesOf } = require('../lib/question-csv')
 const { inline } = require('./text')
 
 // Two ways of speaking, by the "shared-questions" feature. With it, an assessment is a product (CJA) with one set of questions
@@ -71,11 +72,12 @@ const pageArgument = { type: 'integer', minimum: 1, maximum: 1000, description: 
 const loadQuestions = currentQuestions
 const showQuestions = shownQuestions
 
-/** The questions as [{ key, title, questions }], in page order. */
+/** The questions as [{ key, title, questions }], in page order, with the titles that visitors see. */
 function sectionsOf (docs) {
+  const titles = sectionTitlesOf(docs)
   const sections = new Map()
   for (const q of docs) {
-    if (!sections.has(q.section)) sections.set(q.section, { key: q.section, title: inline(q.sectionTitle) || q.section, questions: [] })
+    if (!sections.has(q.section)) sections.set(q.section, { key: q.section, title: inline(titles.get(q.section)) || q.section, questions: [] })
     sections.get(q.section).questions.push(q)
   }
   return [...sections.values()]
@@ -87,9 +89,16 @@ async function loadSetting (client, base, assessment) {
   return { doc, shared: Boolean(doc && doc.key === base) }
 }
 
+/** What a skill or template belongs to: 'shared' for the shared one, 'fallback' when the shared one is used without it. */
+const ownerOf = (kind, assessment) => {
+  if (kind !== 'skill' && kind !== 'template') return undefined
+  if (!assessment) return 'shared'
+  return settings.SHARED_SETTING_ASSESSMENTS.includes(assessment) ? 'fallback' : undefined
+}
+
 const sharedNote = (what) => `This is the shared ${what}. It is used by each of these ${enabled() ? 'audiences' : 'assessments'} that doesn't have its own: ${settings.SHARED_SETTING_ASSESSMENTS.map(nameOf).join(', ')}.`
 
-const SETUP = 'an automatic setup step'
+const SETUP = 'an automatic script'
 
 /** Who saved something: their email, SETUP for a script or a technical account, or '' when it wasn't recorded. */
 function editorOf (name) {
@@ -109,6 +118,6 @@ const changedLine = (doc) => (changed(doc) ? `Last changed: ${changed(doc)}.` : 
 
 module.exports = {
   ADMIN_ASSESSMENT_IDS, ASSESSMENTS, enabled, assessmentOf, questionSetOf, audiencesOf, entryOf, typeOf, titleOf, nameOf, bankName, bankTitle, questionSets, bothAudiences,
-  argumentsFor, keysOf, thisOne, onlyHere, isDraft, isUnpublished, SETUP, editorOf,
+  argumentsFor, keysOf, thisOne, onlyHere, isDraft, isUnpublished, SETUP, editorOf, ownerOf,
   assessmentArgument, pageArgument, loadQuestions, showQuestions, sectionsOf, loadSetting, sharedNote, changed, changedLine
 }

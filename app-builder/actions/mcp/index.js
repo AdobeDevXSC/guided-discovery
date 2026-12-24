@@ -55,6 +55,7 @@ const instructions = () => [
   sharing()
     ? 'Every change to content is saved to a draft first. Nothing goes live until publish_draft, publish_assessment or restore_version. set_assessment_availability works straight away. Put changes the person asks for together in the same draft.'
     : 'Every change is saved to a draft first. Nothing goes live until publish_draft or restore_version. Put changes the person asks for together in the same draft.',
+  'After every change, say first that it is saved as a draft and that visitors don\'t see it yet. Never say that something is live, updated or done before it is published. A reply about changed questions ends with a fixed question about rebuilding the HTML assessment. Ask it word for word, right after saying that this is a draft and that answering yes publishes it. A yes to it is a yes to publishing the changes the person has seen. If the reply also warns that the live content changed, say that before anything else, and show what changed before you publish.',
   'A reply about a draft ends with a draft code. Pass the newest one to the next tool that works on the same draft. Codes are for tools only: do not show them to the person.',
   sharing()
     ? 'Before publish_draft, publish_assessment, restore_version, set_assessment_availability and discard_draft, show the person in plain words what will change and get a clear yes. Being asked to make a change, or to create an assessment, is not a yes to publishing it.'

@@ -5,6 +5,7 @@ const { assessmentArgument, bankName, loadQuestions, nameOf } = require('../cont
 const { Refusal, draftArgument, edit, guarded } = require('../drafts')
 const { problemLines, quote, warningLines } = require('../describe')
 const { inline } = require('../text')
+const { pageHeading, sectionTitlesOf } = require('../../lib/question-csv')
 
 const MAX_ITEMS = 100
 const MAX_OPTIONS = 100
@@ -19,21 +20,23 @@ const position = (what) => ({ type: 'integer', minimum: 1, maximum: 1000, descri
 const questionKeys = (description) => list(key('Key of a question, as show_questions shows it.'), description)
 
 const annotations = { readOnlyHint: false, destructiveHint: false }
-const DRAFT = 'Saves to a draft: nothing goes live until publish_draft.'
+const DRAFT = 'Saves to a draft that visitors don\'t see: nothing goes live until publish_draft. Say that before asking the question about rebuilding that the reply ends with.'
 
 const titled = (content, id) => content.questions.find((q) => q.questionId === id)
 const noQuestion = (id) => `There is no question with the key "${inline(id)}" in this assessment. show_questions lists the keys.`
 // the questions of one section can have different titles for it
 const sectionList = (content) => [...new Set(content.questions.map((q) => q.section))]
-  .map((s) => `${s} (${[...new Set(content.questions.filter((q) => q.section === s).map((q) => inline(q.sectionTitle)))].join(' / ')})`).join(', ')
+  .map((s) => `${s} (${[...new Set(content.questions.filter((q) => q.section === s).map((q) => inline(pageHeading(q.sectionTitle))))].join(' / ')})`).join(', ')
 const sameText = (a, b) => inline(a).toLowerCase() === inline(b).toLowerCase()
+// by the title that is saved or the one that visitors see
+const inSectionCalled = (q, title) => sameText(q.sectionTitle, title) || sameText(pageHeading(q.sectionTitle), title)
 const helperErrors = (label, errors) => problemLines(errors).map((p) => `${label}: ${p}`)
 
 // Where new questions go. A section is only added when that was asked for, never because of a typo in its name.
 function sectionFor (content, { section, new_section: title }) {
   if ((section === undefined) === (title === undefined)) return { problem: `Say where it goes: either \`section\` for a section there is, or \`new_section\` for a new one. The sections are: ${sectionList(content) || 'none yet'}.` }
   const wanted = section === undefined ? title : section
-  const named = content.questions.filter((q) => sameText(q.sectionTitle, wanted))
+  const named = content.questions.filter((q) => inSectionCalled(q, wanted))
   const found = content.questions.find((q) => q.section === wanted) || named[0]
   const keys = [...new Set(named.map((q) => q.section))]
   if (found && found.section !== wanted && keys.length > 1) return { problem: `More than one section is called ${quote(wanted)}. Give the key of the right one in \`section\`: ${keys.map((k) => `"${k}"`).join(' or ')}.` }
@@ -62,8 +65,8 @@ function twinOf (content, title, exceptKey) {
 
 // What to say when a "new" section was there before this call.
 function sectionReused (before, title) {
-  const found = title !== undefined && before.questions.find((q) => sameText(q.sectionTitle, title))
-  return found ? [`There is already a section ${quote(found.sectionTitle)} (key: ${found.section}), so it is used. No new section was added.`] : []
+  const found = title !== undefined && before.questions.find((q) => inSectionCalled(q, title))
+  return found ? [`There is already a section ${quote(pageHeading(found.sectionTitle))} (key: ${found.section}), so it is used. No new section was added.`] : []
 }
 
 /**
@@ -183,10 +186,10 @@ function updateOne (content, c, assessment) {
 function renameOne (content, { section, title }, assessment) {
   const q = content.questions.find((x) => x.section === section)
   if (!q) return { problems: [`There is no section with the key "${inline(section)}". The sections are: ${sectionList(content)}.`] }
-  const other = content.questions.find((x) => x.section !== section && sameText(x.sectionTitle, title))
-  if (other) return { problems: [`There is already a section ${quote(other.sectionTitle)} (key: ${other.section}), so the section ${quote(q.sectionTitle)} can't get that title too.`] }
+  const other = content.questions.find((x) => x.section !== section && inSectionCalled(x, title))
+  if (other) return { problems: [`There is already a section ${quote(pageHeading(other.sectionTitle))} (key: ${other.section}), so the section ${quote(pageHeading(q.sectionTitle))} can't get that title too.`] }
   const r = bank.updateQuestion(content, q.questionId, { sectionTitle: title }, { assessment })
-  return { content: r.content, problems: helperErrors(`Section ${quote(q.sectionTitle)}`, r.errors) }
+  return { content: r.content, problems: helperErrors(`Section ${quote(pageHeading(q.sectionTitle))}`, r.errors) }
 }
 
 const updateQuestions = {
@@ -268,11 +271,11 @@ const unretireQuestions = tool({
 const copyQuestions = {
   name: 'copy_questions',
   title: 'Copy questions from another assessment',
-  description: `Copies questions from one assessment to another: the published wording, help text, required setting and options. The original isn't changed, and later changes to it aren't copied. Questions with a custom layout can't be copied. Copies aren't scored. ${DRAFT}`,
+  description: `Copies questions from one assessment to another: the published wording, help text, required setting and options. The original isn't changed, and later changes to it aren't copied. Questions with a custom layout can't be copied. Copies aren't scored. Without \`section\` or \`new_section\`, a section that isn't here yet is added: say so with its name, and that a section that is already here can be chosen instead. ${DRAFT}`,
   inputSchema: input({
     from: { ...assessmentArgument, description: `Assessment to copy from: ${assessmentArgument.enum.map(nameOf).join(', ')}.` },
     questions: questionKeys('Keys of the questions to copy, from the other assessment. Leave out only when the person wants all of them.'),
-    section: text('Key or title of a section here, to put them all in. Left out: each goes in the section with the same key as where it comes from, which is added if needed.'),
+    section: text('Key or title of a section here, to put them all in. Left out: each goes in the section with the same key as where it comes from. If there is none, a new section is added.'),
     new_section: text('Title of a new section to put them all in, instead of `section`.')
   }, ['from']),
   annotations,
@@ -284,7 +287,10 @@ const copyQuestions = {
       code: args.draft,
       async change (live) {
         const before = live || { questions: [] }
-        const source = { questions: (await loadQuestions(client, args.from)).map(bank.cleanQuestion) }
+        const theirs = (await loadQuestions(client, args.from)).map(bank.cleanQuestion)
+        // a section that comes along gets the title visitors see where it comes from
+        const titles = sectionTitlesOf(theirs)
+        const source = { questions: theirs.map((q) => ({ ...q, sectionTitle: titles.get(q.section) })) }
         const unknown = (args.questions || []).filter((id) => !titled(source, id))
         if (unknown.length) return { content: before, problems: [`The ${bankName(args.from)} has no question with the key ${unknown.map((id) => `"${inline(id)}"`).join(', ')}. show_questions lists its keys.`] }
         let place = {}
@@ -296,8 +302,17 @@ const copyQuestions = {
         const r = bank.copyFrom(before, source, { questionIds: args.questions, assessment: args.assessment, ...place })
         const problems = problemLines(r.errors)
         if (!problems.length && !r.copied.length) problems.push(...(r.skipped.length ? warningLines(r.warnings) : [`The ${bankName(args.from)} has no questions to copy.`]))
+        // the sections this adds without anyone asking for them
+        const had = new Set(before.questions.map((q) => q.section))
+        const added = args.section !== undefined || args.new_section !== undefined
+          ? []
+          : [...new Map(r.content.questions.filter((q) => !had.has(q.section)).map((q) => [q.section, q.sectionTitle || q.section])).values()]
+        const many = added.length > 1
+        const newSections = added.length
+          ? [`This adds ${many ? 'new sections' : 'a new section'} here: ${added.map(quote).join(', ')}.${had.size ? ` The questions can go in a section that is already here instead: ${sectionList(before)}.` : ''}`]
+          : []
         const twins = r.copied.flatMap(({ from }) => twinOf(before, titled(source, from).title))
-        return { content: r.content, problems, warnings: [...twins, ...sectionReused(before, args.new_section), ...warningLines(r.warnings)], notes: [`Copied from the ${bankName(args.from)}: ${r.copied.length}. Not copied: ${r.skipped.length}.`] }
+        return { content: r.content, problems, warnings: [...newSections, ...twins, ...sectionReused(before, args.new_section), ...warningLines(r.warnings)], notes: [`Copied from the ${bankName(args.from)}: ${r.copied.length}. Not copied: ${r.skipped.length}.`, ...(added.length && had.size ? [`Nobody chose a section, so this also adds ${many ? 'new ones' : 'a new one'}. Tell the person its name before anything is published, and ask if they want that or a section that is already here. For another section: discard this draft, then copy again with \`section\`.`] : [])] }
       }
     })
   })

@@ -3,9 +3,11 @@ const { questionPages } = require('./tools/show-questions')
 const { Refusal } = require('./drafts')
 const { block, inline, plural, splitText } = require('./text')
 
-/** { label, about?, pages } of a kind's content, `about` with stored names between markers; `file` picks a resource file of a skill. */
-function contentPages (kind, content, file) {
+/** { label, about?, pages } of a kind's content, `about` with stored names between markers; `file` picks a resource file of a skill, `owner`: see ownerOf in content.js. */
+function contentPages (kind, content, file, owner) {
   if (file !== undefined && kind !== 'skill') throw new Refusal('Only a skill has resource files.')
+  if (!content && kind === 'prompt') return { label: 'There was no saved prompt: the built-in one was used.', pages: ['(no saved prompt)'] }
+  if (!content && owner === 'fallback') return { label: `It had no ${kind} of its own then: it used the shared one. applies_to: shared shows that.`, pages: [`(the shared ${kind} was used)`] }
   if (!content) return { label: `It is empty: there was no ${kind} here.`, pages: [`(no ${kind})`] }
   if (kind === 'questions') return { label: `${plural(content.questions.length, 'question')}, retired ones included.`, pages: questionPages(content.questions) }
   if (kind === 'assessment') {

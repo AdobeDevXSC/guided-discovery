@@ -30,6 +30,8 @@ The live content stays where it was: `assessment_questions`, `app_settings` and 
 | `editor`, `note` | Who, and why (up to 500 characters) |
 | `createdAt`, `updatedAt`, `recordedAt`, `publishedAt`, `publishedBy` | ISO dates, and who published |
 | `restoredFrom` | The version a restore brought back |
+| `moved` | Questions: the keys of the questions someone moved, so a swap of two neighbours names the right one. Missing on older records, where the tools say the two changed places |
+| `discardedBy` | Who discarded a draft. Missing on drafts discarded before this was stored |
 | `newKeys` | Question and option keys this version added. They are never given to anything else, even if the publish failed |
 | `previous`, `verified`, `undoing`, `leftAlone`, `kept`, `error` | Used while a publish is running or being undone |
 
