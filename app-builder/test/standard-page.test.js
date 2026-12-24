@@ -64,8 +64,8 @@ describe('the deploy check', () => {
   })
 })
 
-// In a real browser, with the API answered here. playwright-core and a browser aren't part of this app's packages, so
-// these tests are skipped where they aren't installed. PLAYWRIGHT_CORE and CHROME_PATH say where they are.
+// In a real browser, with the API answered here. Skipped where Chrome isn't installed; GitHub's runners have it.
+// PLAYWRIGHT_CORE and CHROME_PATH say where they are.
 const under = (dir, ...parts) => (fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => path.join(dir, name, ...parts)) : [])
 const found = (list) => list.find((file) => file && fs.existsSync(file))
 const home = os.homedir()
@@ -81,7 +81,7 @@ const executablePath = found([
 ])
 const inBrowser = playwright && executablePath ? describe : describe.skip
 
-inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
+inBrowser('in a browser (skipped without Chrome)', () => {
   jest.setTimeout(30000)
   const option = (label) => ({ key: label.toLowerCase(), label })
   const question = (key, required, ...labels) => ({ question: key, text: `Which ${key}?`, help: '', display: 'cards-single', required, options: labels.map(option) })
