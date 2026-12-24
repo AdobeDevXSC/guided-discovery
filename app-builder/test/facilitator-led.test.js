@@ -19,6 +19,7 @@ test('facilitator-led needs a view; self-guided takes none', () => {
   assert.ok(validateView('facilitator-led', 'selfguided').error)
   assert.deepStrictEqual(validateView('self-guided', undefined), { view: null })
   assert.ok(validateView('self-guided', 'executive').error)
+  assert.deepStrictEqual(validateView('constructor', undefined), { view: null })
 })
 
 test('the AI input names the assessment and the session view', () => {

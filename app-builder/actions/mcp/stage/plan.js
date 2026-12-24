@@ -8,7 +8,6 @@ const { NEW_TYPES } = require('../../lib/questions')
 const { inPageOrder } = require('../../lib/versions-diff')
 const { pageHeading, sectionTitlesOf } = require('../../lib/question-csv')
 const { inFileOrder } = require('../import/plan')
-const { ownerOf } = require('../content')
 const { diffOf, changesText, pageNotes, warningLines, problemLines, quote } = require('../describe')
 const { FIELDS, outputNote, problemsOf } = require('../new-assessment')
 const { inSectionCalled, repeatedLabels, twinOf } = require('../question-checks')
@@ -218,15 +217,15 @@ const goodToKnow = (notes) => notes.length > 0 && ['GOOD TO KNOW', ...notes.map(
 
 /**
  * Compares one part. `part` { part, kind, key }, `item` what Stage sent, `state` Production's (getState), `applyRetired` the
- * keys of the questions whose retired state is copied too. Returns { ...part, state, item, mark, status, content, say, text,
+ * keys of the questions whose retired state is copied too, `owner` see ownerOf in content.js. Returns { ...part, state, item, mark, status, content, say, text,
  * retired, problems, warnings }: status is 'same', 'copy' or 'keep' (they differ, but there is nothing to copy), content is the whole new content
  * for 'copy', say are sentences of ours, and text has what people wrote. problems are lines about what can't be copied.
  */
-function planPart (part, item, state, { applyRetired = [] } = {}) {
+function planPart (part, item, state, { applyRetired = [], owner } = {}) {
   const { kind, key } = part
   const { live } = state
   const own = !live.none && !(kind === 'questions' && !listOf(live.content).length)
-  const falls = ownerOf(kind, key) === 'fallback'
+  const falls = owner === 'fallback'
   const plan = { ...part, item, state, mark: `${kind}~${key}~${stageMark(item)}~${liveMark(kind, live)}`, content: null, say: [], text: '', retired: [], problems: [], warnings: [] }
   const done = (status, ...say) => Object.assign(plan, { status, say: [...say, ...plan.say].filter(Boolean) })
 
@@ -271,7 +270,7 @@ function planPart (part, item, state, { applyRetired = [] } = {}) {
   }
   plan.content = content
   plan.warnings = warnings
-  plan.text = before ? changesText(kind, diff, before, content, { future: true, owner: ownerOf(kind, key) }) : settingText(kind, content)
+  plan.text = before ? changesText(kind, diff, before, content, { future: true, owner }) : settingText(kind, content)
   if (before) plan.text = [plan.text, ...wholeTexts(kind, diff, content)].join('\n\n')
   if (warnings.length) plan.text = [plan.text, goodToKnow(warnings)].join('\n\n')
   if (kind === 'template' && !before) plan.say.push('To see how it looks, copy it first and then use show_template_preview on the draft.')

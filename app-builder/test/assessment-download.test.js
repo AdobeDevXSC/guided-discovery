@@ -48,6 +48,7 @@ describe('assessment download action', () => {
 
     expect(result.statusCode).toBe(400)
     expect(prototypeKeyResult.statusCode).toBe(400)
+    expect((await main({ form: ['self-guided'] })).statusCode).toBe(400)
     expect(global.fetch).not.toHaveBeenCalled()
   })
 

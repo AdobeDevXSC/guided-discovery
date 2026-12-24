@@ -72,7 +72,7 @@ const STANDARD_FILE = 'standard-assessment.html'
  *  `standard` is set for the page of an added assessment, which may not exist or not be published: see standardPage(). */
 function pageOf (form) {
   if (catalog.partsOf(form)) return { form, file: STANDARD_FILE, name: `${form}.html`, assessment: form, asIs: true, standard: true }
-  if (!Object.hasOwn(PAGES, form)) return null
+  if (typeof form !== 'string' || !Object.hasOwn(PAGES, form)) return null
   const { shared, replacedBy, ...page } = PAGES[form]
   if (replacedBy && features.enabled(PAGES[replacedBy].feature)) return pageOf(replacedBy)
   return { form, ...page, ...(shared && features.enabled(features.SHARED_QUESTIONS) ? shared : {}) }

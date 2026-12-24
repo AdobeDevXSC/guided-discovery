@@ -150,7 +150,7 @@ async function main (params) {
   if (params.dataset === 'mcp-access' || params.op === 'mcp-access-save') return mcpAccess(params)
   if (params.dataset === 'settings' || ['settings-save', 'prompt-save', 'prompt-delete', 'skill-save', 'template-save', 'template-preview'].includes(params.op)) return appSettings(params)
   const dataset = params.dataset || 'assessments'
-  const ds = DATASETS[dataset]
+  const ds = typeof dataset === 'string' && Object.hasOwn(DATASETS, dataset) ? DATASETS[dataset] : null
   if (!ds) return reply(400, { ok: false, error: 'invalid dataset' })
   const method = (params.__ow_method || 'get').toLowerCase()
   if (method === 'post') return run(params, ds, (col, client) => remove(col, ds, params, client))

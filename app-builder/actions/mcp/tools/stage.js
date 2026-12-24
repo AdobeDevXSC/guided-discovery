@@ -4,7 +4,7 @@
 const { createStore, ContentError, SAME_ENVIRONMENTS } = require('../../lib/versions')
 const catalog = require('../../lib/assessment-catalog')
 const { environmentOf, stageFor } = require('../../../environments')
-const { enabled, isUnpublished, pageArgument } = require('../content')
+const { enabled, isUnpublished, ownerOf, pageArgument } = require('../content')
 const { Refusal, by, codeLine, draftSummary, edit, guarded, makeCode, readCode, refused, sharedLine, when } = require('../drafts')
 const { neverUsed, startAssessment } = require('../new-assessment')
 const { errorResult } = require('../messages')
@@ -103,7 +103,8 @@ async function compare (context, group, { only, applyRetired } = {}) {
   const stageItems = await allOf(parts.map((p) => stageClient.item(context, p)))
   const store = createStore(client, known ? {} : { asStored: true })
   const states = await Promise.all(parts.map((p) => store.getState(p.key, p.kind)))
-  const plans = parts.map((p, i) => planPart(p, stageItems[i], states[i], { applyRetired }))
+  const owners = await Promise.all(parts.map((p) => ownerOf(store, p.kind, p.key)))
+  const plans = parts.map((p, i) => planPart(p, stageItems[i], states[i], { applyRetired, owner: owners[i] }))
   let identity = { exists: true }
   if (group.added) {
     const { content, names = [] } = stageItems[0]
