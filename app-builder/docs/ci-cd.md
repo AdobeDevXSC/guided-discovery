@@ -84,7 +84,9 @@ open the admin UI there and re-enter them. The settings are:
 - the prompts.
 
 The Copilot access list (who may manage content through the MCP server) is never copied: each environment has its own,
-edited on its Settings page.
+edited on its Settings page. Assessments that people added through the MCP server are never copied either, also not with
+`--questions`: create them in the environment where people use them. Their questions can be moved with the CSV download
+and import, and their skill and template with the same tools.
 
 `--questions` also copies the question bank. People's data (profiles, responses, analyses) moves only at the cutover,
 with `copy-data.js`.

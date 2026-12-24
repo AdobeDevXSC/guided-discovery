@@ -2,9 +2,11 @@
 const { createStore, ContentError, MAX_NOTE, hashOf } = require('../../lib/versions')
 const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
-const { ADMIN_ASSESSMENT_IDS, argumentsFor, assessmentArgument, keysOf, pageArgument, questionSetOf } = require('../content')
+const catalog = require('../../lib/assessment-catalog')
+const ready = require('../../lib/assessment-ready')
+const { ADMIN_ASSESSMENT_IDS, argumentsFor, assessmentArgument, isUnpublished, keysOf, pageArgument, questionSetOf } = require('../content')
 const {
-  PREVIEW_OFFER, Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, codeLine, contentName, draftSummary, guarded, isLiveChange, readDraftCode, readSeenCode, seenCode, sharedLine, staleDraft, verb, when
+  PREVIEW_OFFER, WHOLE, Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, codeLine, contentName, draftSummary, guarded, isLiveChange, isMany, readDraftCode, readSeenCode, seenCode, sharedLine, staleDraft, verb, when
 } = require('../drafts')
 const { changesText, pageNotes, warningLines } = require('../describe')
 const { errorResult } = require('../messages')
@@ -56,12 +58,23 @@ async function conflictText (store, kind, assessment, conflict, { live }, user) 
 
 /* ---- show ---- */
 
+// What the draft of an assessment that isn't live yet is compared with, or '' for anything else.
+function newPart (kind, assessment, { live }) {
+  if (!isUnpublished(assessment)) return ''
+  const empty = live.none || (kind === 'questions' && !live.content.questions.length)
+  return empty ? 'Nothing was saved here before, and nothing is live. This is what is in the draft:' : `Compared with the ${kind} that a publish which stopped halfway already saved. That isn't live either:`
+}
+
 // Everything the arguments can mean, as [{ kind, assessment }] with '' for what is shared.
 function targetsOf ({ assessment, what, applies_to: appliesTo }) {
-  const kinds = what ? [what] : WHATS
-  const ids = assessment ? keysOf(assessment) : ADMIN_ASSESSMENT_IDS
+  const kinds = what ? [what] : [...WHATS, 'assessment']
+  // an added assessment has one skill and one template, under the key of its questions
+  const one = assessment && catalog.addedOf(assessment)
+  const added = one ? [one] : assessment ? [] : catalog.added()
+  const ids = [...(one ? [] : assessment ? keysOf(assessment) : ADMIN_ASSESSMENT_IDS), ...added.map((a) => a.questions)]
   return kinds.flatMap((kind) => {
     if (kind === 'prompt') return [{ kind, assessment: '' }]
+    if (kind === 'assessment') return added.map((a) => ({ kind, assessment: a.id }))
     if (kind === 'questions') return [...new Set(ids.map((id) => questionSetOf(id)))].map((id) => ({ kind, assessment: id }))
     const shared = appliesTo === SHARED || (appliesTo !== OWN && ids.some((id) => SHARED_SETTING_ASSESSMENTS.includes(id)))
     return [...(appliesTo === SHARED ? [] : ids.map((id) => ({ kind, assessment: id }))), ...(shared ? [{ kind, assessment: '' }] : [])]
@@ -72,6 +85,7 @@ function targetsOf ({ assessment, what, applies_to: appliesTo }) {
 function pointer ({ kind, assessment }) {
   if (kind === 'prompt') return 'what: prompt'
   if (kind === 'questions') return `what: questions, ${argumentsFor(kind, assessment)}`
+  if (catalog.addedOf(assessment)) return `what: ${kind}, ${argumentsFor(kind, assessment)}`
   return assessment ? `what: ${kind}, ${argumentsFor(kind, assessment)}, applies_to: ${OWN}` : `what: ${kind}, applies_to: ${SHARED}`
 }
 
@@ -155,7 +169,7 @@ const showDraft = {
     ].filter(Boolean).join('\n\n')
     const page = pick(splitText(text), args.page)
     if (page.problem) throw new Refusal(page.problem)
-    const against = { shared: `Compared with the shared ${kind}, which this assessment uses now:`, 'built-in': 'Compared with the built-in prompt, which is used now:' }[read.comparedWith] || `Compared with the live ${kind === 'questions' ? 'questions' : kind}${live.version ? ` (version ${live.version})` : ''}:`
+    const against = { shared: `Compared with the shared ${kind}, which this assessment uses now:`, 'built-in': 'Compared with the built-in prompt, which is used now:' }[read.comparedWith] || newPart(kind, assessment, state) || `Compared with the live ${kind === 'assessment' ? 'name and texts' : kind}${live.version ? ` (version ${live.version})` : ''}:`
     return paragraphs(
       head,
       conflict && await conflictText(store, kind, assessment, conflict, state, user),
@@ -166,7 +180,7 @@ const showDraft = {
       kind === 'questions' && PREVIEW_OFFER,
       conflict
         ? `Code for replace_live_code of publish_draft (to publish anyway) or of confirm_merged_draft (when the newer changes are in the draft). Use it only when the person chooses that, and don't show it to them: ${seenCode('replace', kind, assessment, draft.versionId, seenHash(state))}`
-        : 'Show the person these changes in plain words and ask if they should go live. Publish with publish_draft only after a clear yes.',
+        : isUnpublished(assessment) ? WHOLE : 'Show the person these changes in plain words and ask if they should go live. Publish with publish_draft only after a clear yes.',
       codeLine(kind, assessment, draft)
     )
   })
@@ -183,6 +197,8 @@ async function openDraft (store, code, user) {
   // an own copy is described by what differs from the shared one it was made from, as the person saw it
   return { ...seen, state, summary: live.none && live.fallback ? draftSummary(seen.kind, state) : '' }
 }
+
+const ABOUT_LIVE = 'The page shows the new texts within about a minute. A copy of the page that is hosted somewhere else keeps the old ones until it is downloaded and uploaded again.'
 
 const publishDraft = {
   name: 'publish_draft',
@@ -203,6 +219,9 @@ const publishDraft = {
     const store = createStore(client)
     const opened = await openDraft(store, args.draft, user)
     const { kind, assessment, versionId, revision, summary, state } = opened
+    if (isUnpublished(assessment)) throw new Refusal(`Nothing was published. ${await ready.refusal(store, kind, assessment)} Call show_assessment_status to see what is still missing, then use publish_assessment.`)
+    const incomplete = await ready.refusal(store, kind, assessment, state.draft.content)
+    if (incomplete) throw new Refusal(`Nothing was published. ${incomplete}`)
     const over = args.replace_live_code === undefined
       ? null
       : readSeenCode('replace', args.replace_live_code, 'This isn\'t a complete replace_live_code. Nothing was published. Copy it exactly from the last reply of show_draft.')
@@ -231,12 +250,13 @@ const publishDraft = {
       throw await refusal(now)
     }
     const notes = warningLines(done.warnings.filter((w) => !SEEN_BEFORE.test(w.code)))
+    if (kind === 'assessment') await catalog.refresh(client, assessment)
     return paragraphs(
-      `Published. The ${contentName(kind, assessment)} ${kind === 'questions' ? 'are' : 'is'} live now, as version ${done.version.version}.`,
+      `Published. The ${contentName(kind, assessment)} ${isMany(kind) ? 'are' : 'is'} live now, as version ${done.version.version}.`,
       block('changes', summary || inline(done.version.summary)),
       await sharedLine(store, kind, assessment),
       notes.length > 0 && `Tell the person:\n${block('notes', notes.map((n) => `- ${n}`).join('\n'))}`,
-      kind === 'questions' ? questionsMessage(assessment, 'published') : 'Wrap-up guides made from now on use it. Guides that were already made don\'t change.',
+      kind === 'questions' ? questionsMessage(assessment, 'published') : kind === 'assessment' ? ABOUT_LIVE : 'Wrap-up guides made from now on use it. Guides that were already made don\'t change.',
       'If this was a mistake, an earlier version can be restored: show_history lists them.'
     )
   })
@@ -294,6 +314,30 @@ const discardDraft = {
   handler: guarded(async ({ client, user, args }) => {
     const store = createStore(client)
     const { kind, assessment, versionId, revision } = await openDraft(store, args.draft, user)
+    if (kind === 'assessment' && isUnpublished(assessment)) {
+      const { called } = catalog.addedOf(assessment)
+      const others = []
+      for (const part of ready.ORDER.filter((k) => k !== kind)) {
+        if ((await store.getState(ready.keyFor(part, assessment), part)).draft) others.push(part)
+      }
+      if (others.length) throw new Refusal(`This draft is the ${called} itself, which was never live. Discarding it throws the whole assessment away. It still has drafts with content: ${others.join(', ')}. Nothing was discarded. If the person really wants to throw it all away, discard those drafts first, one by one. Otherwise just leave it: nobody else can see it.`)
+      let removed
+      try {
+        ;({ removed } = await store.withdrawUnpublished(assessment, { versionId, revision, editor: normalizeEmail(user.email) }))
+      } catch (error) {
+        if (error instanceof ContentError && error.code !== 'busy') {
+          if ((error.details || {}).reason === 'was_live') throw new Refusal(`The ${called} is live now: someone published it in the meantime. It wasn't thrown away. show_assessment_status shows how it is.`)
+          throw error
+        }
+        console.error('mcp throwing an assessment away failed:', error.name, error.httpStatusCode || error.code || '')
+        throw new Refusal(`Throwing the ${called} away isn't finished. Nobody could start it, so no answers are lost, but some of what was saved for it may still be there. Try again in a minute: call discard_draft again with the same draft code, and it goes on where it stopped.`)
+      }
+      await catalog.refresh(client, assessment)
+      return paragraphs(
+        `The ${called} is thrown away. Nobody could ever start it, so no answers are lost.`,
+        removed.length > 0 && `Publishing it had stopped halfway and had already saved its ${removed.join(', ')}. ${removed.length > 1 || isMany(removed[0]) ? 'Those are' : 'That is'} removed too. The history keeps a copy.`
+      )
+    }
     await store.discardDraft(assessment, kind, { versionId, revision, editor: normalizeEmail(user.email) })
     return `The draft of the ${contentName(kind, assessment)} is discarded. What is live hasn't changed. A copy of the draft stays in the history: show_history lists it, and show_version shows it.`
   })

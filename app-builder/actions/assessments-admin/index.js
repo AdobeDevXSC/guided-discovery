@@ -12,6 +12,7 @@ const guide = require('../lib/guide')
 const profileQuestions = require('../lib/profile-questions')
 const answerErrors = require('../lib/answer-errors')
 const features = require('../lib/features')
+const catalog = require('../lib/assessment-catalog')
 const access = require('../lib/access')
 const { shownQuestions } = require('../lib/versions-current')
 const content = require('./content')
@@ -22,6 +23,17 @@ const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store
 const reply = (statusCode, body) => ({ statusCode, headers, body })
 
 const MAX_LIMIT = 500
+
+// An assessment people added is known only once the database was read: first its form is checked, then whether it exists.
+const mayExist = (key) => assessments.ADMIN_ASSESSMENT_IDS.includes(key) || Boolean(catalog.partsOf(key))
+const invalidAssessment = () => reply(400, { ok: false, error: 'invalid assessment' })
+// The reply for an added assessment that isn't there, or null. While they can't be read, that says nothing about this one.
+function missing (key) {
+  if (!catalog.partsOf(key) || catalog.addedOf(key)) return null
+  return catalog.unreadable() ? reply(500, { ok: false, error: catalog.TRY_LATER }) : invalidAssessment()
+}
+// opens the database with every added assessment known
+const withAll = (params, fn) => catalog.withAssessments(params, fn, { all: true })
 
 // Datasets the viewer can read: profiles (the initial form) and responses (the answers). Both
 // carry `assessment` and use the same status values. 'guided-discovery' is the old name for responses.
@@ -83,6 +95,11 @@ const DATASETS = {
 //        environments.json is used. 404 for an org without the content-mcp feature
 //   POST {op:'mcp-access-save', add:{email} | remove:{email}, editor?} -> { ok, people, source } one change per call;
 //        400 { errors: { email } } for an invalid or duplicate email, someone not listed, or the last person
+//   GET ?dataset=assessment-catalog -> { ok, assessments: [{ id, name, fullName, questions, audiences: [{ id, type, title }],
+//        added, published, offline, guideOutput }] } every assessment there is, the ones people added through the MCP
+//        server (lib/assessment-catalog.js) last. Their audiences' keys can be used wherever `assessment` is one. They have no
+//        score, so `result` and the scoring columns are left out of what is returned about them. unreadable: true
+//        when they couldn't be read. 404 for an org that can't have them
 //   GET ?dataset=answers-export&assessment=self-guided -> { ok, columns, rows } for the CSV export:
 //        columns = every bank question in page order; rows = { submissionId: latest run's status,
 //        result and answers as text } for every profile with a linked response
@@ -123,6 +140,7 @@ async function main (params) {
   if (params.dataset === 'profile-answers') return profileAnswers(params)
   if (params.dataset === 'ai-analyses' || params.op === 'ai-send') return aiAnalyses(params)
   if (params.dataset === 'answers-export') return answersExport(params)
+  if (params.dataset === 'assessment-catalog') return assessmentCatalog(params)
   if (params.dataset === 'llm-log') return llmLog(params)
   if (params.op === 'llm-delete') return llmDelete(params)
   if (params.op === 'llm-rerun') return llmRerun(params)
@@ -144,15 +162,15 @@ async function main (params) {
     filter.status = params.status
   }
   if (params.assessment) {
-    if (!assessments.ADMIN_ASSESSMENT_IDS.includes(params.assessment)) {
-      return reply(400, { ok: false, error: 'invalid assessment' })
-    }
+    if (!mayExist(params.assessment)) return invalidAssessment()
     filter.assessment = params.assessment
   }
   const limit = Math.min(Math.max(parseInt(params.limit, 10) || 200, 1), MAX_LIMIT)
   const skip = Math.max(parseInt(params.skip, 10) || 0, 0)
 
   return run(params, ds, async (col, client) => {
+    const gone = missing(params.assessment)
+    if (gone) return gone
     const total = await col.countDocuments(filter)
     const items = total
       ? await col.find(filter).sort('createdAt', -1).skip(skip).limit(limit).toArray()
@@ -200,7 +218,7 @@ async function aiAnalyses (params) {
   const responseId = String(params.responseId || '')
   if (!UUID_RE.test(responseId)) return reply(400, { ok: false, error: 'invalid responseId' })
   try {
-    return await withDb(params, async (client) => {
+    return await withAll(params, async (client) => {
       const col = client.collection(ai.ANALYSES_COLLECTION)
       await ensureIndexes(col, ai.ANALYSES_INDEXES)
       if (method === 'get') {
@@ -268,7 +286,7 @@ async function llmRerun (params) {
   const analysisId = String(params.analysisId || '')
   if (!UUID_RE.test(analysisId)) return reply(400, { ok: false, error: 'invalid analysisId' })
   try {
-    return await withDb(params, async (client) => {
+    return await withAll(params, async (client) => {
       const col = client.collection(ai.ANALYSES_COLLECTION)
       await ensureIndexes(col, ai.ANALYSES_INDEXES)
       const old = await findOneOrNull(col, { analysisId })
@@ -288,12 +306,12 @@ async function llmRerun (params) {
         const configuration = await guide.loadConfiguration(client, old.assessment)
         if (!configuration.skill || !configuration.skill.text) return reply(400, { ok: false, error: `no wrap-up skill is configured for ${old.assessment || 'this assessment'}` })
         systemText = settings.skillSystemText(configuration.skill) +
-          (configuration.template && configuration.template.text ? require('../lib/template').outputInstructions(configuration.template.text) : '')
+          (configuration.template && configuration.template.text ? require('../lib/template').outputInstructions(configuration.template.text, { scored: !catalog.partsOf(old.assessment) }) : '')
         skillName = configuration.skill.name || ''
         templateText = configuration.template && configuration.template.text ? configuration.template.text : null
         promptId = configuration.prompt && configuration.prompt.promptId
         promptName = configuration.prompt && configuration.prompt.name ? configuration.prompt.name : 'Wrap-up guide'
-        promptText = configuration.prompt && configuration.prompt.text ? configuration.prompt.text : ai.WRAPUP_PROMPT
+        promptText = configuration.prompt && configuration.prompt.text ? configuration.prompt.text : guide.defaultPrompt(old.assessment)
       }
       // A template is filled with facts computed again from the stored response and profile, so a run made before
       // a new fact existed (e.g. the contact name) still gets it. Without the response, the old facts are kept.
@@ -351,6 +369,7 @@ const SAMPLE_COMPUTED = {
   capabilityCount: 2,
   attendees: ['Jordan Lee, Director of Analytics', 'Sam Patel, Analytics engineer', 'Ana Diaz, Marketing operations']
 }
+const { readinessPct, band, engagement, capabilities, capabilityCount, ...WITHOUT_SCORE } = SAMPLE_COMPUTED
 
 // Deletes one LLM log entry (e.g. a wrap-up) by its explicit analysisId. Never by filter. A query that is
 // still queued or running is refused so its result is not written to a missing record.
@@ -511,11 +530,13 @@ async function attachRuns (client, items) {
 // The question bank: list in page order, or create/update one question.
 async function questionBank (params) {
   const key = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(key)) return reply(400, { ok: false, error: 'invalid assessment' })
+  if (!mayExist(key)) return invalidAssessment()
   const assessment = questionSetOf(key)
   const method = (params.__ow_method || 'get').toLowerCase()
   try {
-    return await withDb(params, async (client) => {
+    return await withAll(params, async (client) => {
+      const gone = missing(key)
+      if (gone) return gone
       const col = client.collection(questions.COLLECTION)
       await ensureIndexes(col, questions.INDEXES)
       if (method === 'get') {
@@ -595,7 +616,7 @@ async function saveProfileQuestion (col, params) {
 async function profileAnswers (params) {
   if (!UUID_RE.test(params.submissionId || '')) return reply(400, { ok: false, error: 'invalid submissionId' })
   try {
-    return await withDb(params, async (client) => {
+    return await withAll(params, async (client) => {
       const runs = await client.collection(responses.COLLECTION)
         .find({ submissionId: params.submissionId }).limit(50).toArray()
       runs.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
@@ -609,7 +630,7 @@ async function profileAnswers (params) {
           ...(r.view ? { view: r.view } : {}),
           status: r.status,
           progress: r.progress || { completed: [] },
-          result: labelResult(r.assessment, r.result, banks.get(r.assessment)),
+          ...(catalog.partsOf(r.assessment) ? {} : { result: labelResult(r.assessment, r.result, banks.get(r.assessment)) }),
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
           completedAt: r.completedAt || null,
@@ -631,9 +652,12 @@ async function profileAnswers (params) {
 // Answers for the profile list's CSV export: one entry per profile, from its latest linked run.
 async function answersExport (params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  if (!mayExist(assessment)) return invalidAssessment()
   try {
-    return await withDb(params, async (client) => {
+    return await withAll(params, async (client) => {
+      const gone = missing(assessment)
+      if (gone) return gone
+      const hasScore = !catalog.partsOf(assessment)
       const bank = await questions.sectionsOf(client, assessment)
       const columns = [...bank.values()].flatMap(({ data }) => data.questions.map((q) => ({
         key: `${data.sectionId}.${q.id}`, section: data.sectionId, sectionTitle: data.eyebrow || data.sectionId, question: q.id, text: q.title || q.id
@@ -673,10 +697,12 @@ async function answersExport (params) {
           updatedAt: r.updatedAt,
           completedAt: r.completedAt || null,
           completedSections: ((r.progress || {}).completed || []).length,
-          readinessPct: typeof res.readinessPct === 'number' ? res.readinessPct : null,
-          headline: res.headline || null,
-          engagement: res.engagement || null,
-          capabilities: (res.matchedCapabilities || []).map((c) => capabilityNames[c.id] || c.id),
+          ...(hasScore && {
+            readinessPct: typeof res.readinessPct === 'number' ? res.readinessPct : null,
+            headline: res.headline || null,
+            engagement: res.engagement || null,
+            capabilities: (res.matchedCapabilities || []).map((c) => capabilityNames[c.id] || c.id)
+          }),
           answers
         }
       }
@@ -684,6 +710,22 @@ async function answersExport (params) {
     })
   } catch (e) {
     console.error('assessments-admin answers-export failed:', e.name, e.httpStatusCode, e.message)
+    return reply(500, { ok: false, error: 'internal error' })
+  }
+}
+
+// Every assessment, for the viewer's tabs and choices.
+async function assessmentCatalog (params) {
+  if (!catalog.enabled()) return reply(404, { ok: false, error: 'added assessments are not available in this environment' })
+  if ((params.__ow_method || 'get').toLowerCase() !== 'get') return reply(405, { ok: false, error: 'method not allowed' })
+  try {
+    return await withAll(params, async () => {
+      const list = catalog.all().map(({ id, name, fullName, questions: set, audiences, added = false, published = true, offline = false, guideOutput }) =>
+        ({ id, name, fullName, questions: set, audiences, added, published, offline, ...(guideOutput && { guideOutput }) }))
+      return reply(200, { ok: true, dataset: 'assessment-catalog', assessments: list, ...(catalog.unreadable() && { unreadable: true }) })
+    })
+  } catch (e) {
+    console.error('assessments-admin assessment-catalog failed:', e.name, e.httpStatusCode, e.message)
     return reply(500, { ok: false, error: 'internal error' })
   }
 }
@@ -720,11 +762,13 @@ async function appSettings (params) {
   const method = (params.__ow_method || 'get').toLowerCase()
   // the wrap-up skill and template are per assessment; without one, the shared (CJA) documents
   const assessment = params.assessment ? String(params.assessment) : ''
-  if (assessment && !assessments.ADMIN_ASSESSMENT_IDS.includes(assessment)) return reply(400, { ok: false, error: 'invalid assessment' })
+  if (assessment && !mayExist(assessment)) return invalidAssessment()
   const skillKey = settings.settingKey(settings.SKILL_KEY, assessment)
   const templateKey = settings.settingKey(settings.TEMPLATE_KEY, assessment)
   try {
-    return await withDb(params, async (client) => {
+    return await withAll(params, async (client) => {
+      const gone = missing(assessment)
+      if (gone) return gone
       const store = client.collection(settings.SETTINGS_COLLECTION)
       const prompts = client.collection(settings.PROMPTS_COLLECTION)
       await ensureIndexes(store, settings.SETTINGS_INDEXES)
@@ -759,7 +803,7 @@ async function appSettings (params) {
         const tpl = require('../lib/template')
         const shape = tpl.skeleton(text)
         const fill = (v, key) => (Array.isArray(v) ? [0, 1].map(() => fill(v[0], key)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, k)])) : `Sample ${String(key || 'text').replace(/_/g, ' ')}`)
-        const html = tpl.render(text, fill(shape), SAMPLE_COMPUTED)
+        const html = tpl.render(text, fill(shape), catalog.partsOf(assessment) ? WITHOUT_SCORE : SAMPLE_COMPUTED)
         return reply(200, { ok: true, html, fields: shape })
       }
 
@@ -965,7 +1009,7 @@ async function removeProfileAnalyses (client, ds, submissionIds) {
 
 async function run (params, ds, fn) {
   try {
-    return await withDb(params, (client) => fn(client.collection(ds.collection), client))
+    return await withAll(params, (client) => fn(client.collection(ds.collection), client))
   } catch (e) {
     if (isNotFound(e)) return reply(404, { ok: false, error: 'not found' })
     console.error('assessments-admin failed:', e.name, e.httpStatusCode, e.message)

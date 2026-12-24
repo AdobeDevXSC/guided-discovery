@@ -3,6 +3,7 @@ import {
   fetchContentDraft, fetchContentHistory, fetchContentVersion, publishDraft, discardDraft, restoreVersion,
 } from './api';
 import { fmt } from './Detail';
+import { ASSESSMENTS } from './datasets';
 
 // The history of one content item (an assessment's questions, a wrap-up skill or template, or the shared prompt):
 // its draft, if there is one, and every version, with what changed and a way back. Only where the server keeps a
@@ -22,6 +23,12 @@ const STATUS = {
   publishing: { text: 'Being published', className: 'pill ai-running' },
   failed: { text: 'Failed', className: 'pill ai-failed' },
   discarded: { text: 'Discarded', className: 'pill' },
+};
+
+// An added assessment goes live as a whole, through Copilot. Until then nothing in its history is or was live.
+const isUnpublished = (assessment) => {
+  const { added } = ASSESSMENTS[assessment] || {};
+  return Boolean(added && !added.published);
 };
 
 /** One changed field of a question, as sentences. */
@@ -210,7 +217,7 @@ function Draft({
         </div>
       ) : (
         <div className="editor-actions">
-          <button type="button" className="primary" onClick={() => setAsking('publish')} disabled={busy}>{mustConfirm ? 'Publish anyway…' : 'Publish'}</button>
+          {!isUnpublished(target.assessment) && <button type="button" className="primary" onClick={() => setAsking('publish')} disabled={busy}>{mustConfirm ? 'Publish anyway…' : 'Publish'}</button>}
           <button type="button" className="ghost danger-text" onClick={() => setAsking('discard')} disabled={busy}>Discard draft</button>
         </div>
       )}
@@ -241,6 +248,7 @@ function Version({
     'restore versions',
   );
   const same = found && found.diff.same;
+  const unpublished = isUnpublished(target.assessment);
 
   return (
     <li>
@@ -261,8 +269,8 @@ function Version({
             <>
               {item.error && <p className="small">{item.error}</p>}
               {found.changes ? <Changes diff={found.changes} /> : <p className="muted small">This is where the history starts, so there is nothing to compare it with.</p>}
-              {item.status === 'published' && same && <p className="muted small">The live content is the same as this version.</p>}
-              {item.status === 'published' && !same && !asking && (
+              {item.status === 'published' && same && <p className="muted small">{unpublished ? 'This version is saved, but it isn’t live: nobody can see it until the whole assessment is published.' : 'The live content is the same as this version.'}</p>}
+              {item.status === 'published' && !same && !asking && !unpublished && (
                 <button type="button" className="ghost" onClick={() => setAsking(true)} disabled={busy}>Restore this version</button>
               )}
               {asking && (

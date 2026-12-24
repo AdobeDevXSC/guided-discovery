@@ -2,19 +2,22 @@
 // one set of questions, and up to two audiences (self-guided, facilitator-led) with their own page, skill, template and scoring.
 // adapt() gives a tool those arguments and turns them into the stored key its handler works with. Tools about questions never
 // ask for an audience; the others ask only when the assessment has more than one and it makes a difference.
+// An assessment that people added has one skill and one template for both audiences, so only its pages differ by audience, and
+// its tools are never asked for one. They are in the database, so `assessment` is checked here instead of by a fixed list.
 // The keys from before (self-guided, facilitator-led, aem-sites) are still accepted as `assessment`: each also says the audience.
+const catalog = require('../lib/assessment-catalog')
 const { SHARED_SETTING_ASSESSMENTS } = require('../lib/settings')
 const { isScored, sameRules } = require('../lib/scoring-explain')
 const { ADMIN_ASSESSMENT_IDS, ASSESSMENTS, assessmentOf, entryOf, questionSetOf } = require('./content')
-const { SHARED } = require('./drafts')
+const { OWN, SHARED } = require('./drafts')
 const { errorResult } = require('./messages')
+const { inline } = require('./text')
 
 const TYPES = ['self-guided', 'facilitator-led']
-const KEYS = [...new Set([...ASSESSMENTS.map((a) => a.id), ...ADMIN_ASSESSMENT_IDS])]
-const NAMES = ASSESSMENTS.map((a) => `${a.id} (${a.fullName})`).join(' or ')
+const NAMES = `${ASSESSMENTS.map((a) => `${a.id} (${a.fullName})`).join(', ')}, or the key of an assessment that people added (list_assessments shows the keys)`
 const OLD = `The older names ${ADMIN_ASSESSMENT_IDS.join(', ')} still work.`
 
-const assessmentArgument = { type: 'string', enum: KEYS, description: `Which assessment: ${NAMES}. ${OLD}` }
+const assessmentArgument = { type: 'string', minLength: 1, maxLength: 64, description: `Which assessment: ${NAMES}. ${OLD}` }
 const questionsArgument = { ...assessmentArgument, description: `Which assessment: ${NAMES}. All its audiences get the same questions, so don't ask which audience is meant. ${OLD}` }
 const audienceArgument = {
   type: 'string',
@@ -24,10 +27,17 @@ const audienceArgument = {
 
 class Unclear extends Error {}
 
+/** Refuses an assessment that doesn't exist, by naming those that do. */
+function known (key) {
+  if (assessmentOf(key)) return
+  if (catalog.unreadable()) throw new Unclear('The list of assessments that people added can\'t be read right now. Nothing was done. Try again in a few minutes.')
+  throw new Unclear(`There is no assessment "${inline(key)}". Nothing was done. The assessments are: ${catalog.all().map((a) => `${a.id} (${a.name})`).join(', ')}. To make a new one, use create_assessment.`)
+}
+
 /** The audience that was asked for, as its entry in the catalog, or undefined when that isn't clear. */
 function audienceOf ({ assessment, audience }) {
   const { name, audiences } = assessmentOf(assessment)
-  const byKey = !ASSESSMENTS.some((a) => a.id === assessment) && entryOf(assessment)
+  const byKey = !catalog.all().some((a) => a.id === assessment) && entryOf(assessment)
   if (byKey && audience && byKey.type !== audience) {
     throw new Unclear(`"${assessment}" is the ${byKey.type} audience of ${name}, but the audience given is ${audience}. Use assessment: ${assessmentOf(assessment).id} with the audience the person means. Nothing was done.`)
   }
@@ -58,7 +68,7 @@ const scoredAlike = ({ assessment }) => {
 
 const ofQuestions = (args) => questionSetOf(args.assessment)
 const ofSetting = (args) => (shared(args) ? anyAudience(args) : oneAudience(args))
-const ofHistory = (args) => (args.what === 'questions' ? ofQuestions(args) : args.what === 'prompt' ? anyAudience(args) : ofSetting(args))
+const ofHistory = (args) => (args.what === 'assessment' ? assessmentOf(args.assessment).id : args.what === 'questions' ? ofQuestions(args) : args.what === 'prompt' ? anyAudience(args) : ofSetting(args))
 // one audience, or the assessment itself for all of them: these handlers take both (keysOf in content.js)
 const ofAny = (args) => (audienceOf(args) || assessmentOf(args.assessment)).id
 
@@ -85,7 +95,7 @@ const AUDIENCE_NOTES = {
 }
 
 const DESCRIPTIONS = {
-  list_assessments: 'Lists every Guided Discovery assessment (CJA, AEM Sites) with its key, its number of questions and sections, and its audiences (self-guided, facilitator-led). For each audience it says whether it uses its own or the shared skill and template and whether it is scored, and links to its pages. Also says when the content last changed and by whom. Changes nothing.'
+  list_assessments: 'Lists every Guided Discovery assessment (CJA, AEM Sites and the ones people added) with its key, whether it is live, its number of questions and sections, and its audiences (self-guided, facilitator-led). For each audience it says whether it uses its own or the shared skill and template and whether it is scored, and links to its pages. Also says when the content last changed and by whom. Changes nothing.'
 }
 // the tools' own words for one stored key
 const reworded = (text) => text
@@ -97,18 +107,42 @@ const reworded = (text) => text
   .replace(/the assessment's own or/g, 'the audience\'s own or')
   .replace(/the one the assessment uses/g, 'the one the audience uses')
 
+// Tools that show drafts and versions also show an added assessment's name and texts.
+const withAssessmentKind = (what) => ({ ...what, enum: [...what.enum, 'assessment'], description: `${what.description} assessment: the name, start screen texts and guide output of an assessment that people added.` })
+const HAS_KIND = ['show_draft', 'show_history', 'show_version']
+
+const needsScope = (tool) => (tool.inputSchema.required || []).includes('applies_to')
+
 function schemaOf (tool, byAudience) {
-  const { assessment, from, applies_to: appliesTo, ...others } = tool.inputSchema.properties
+  const { assessment, from, applies_to: appliesTo, ...rest } = tool.inputSchema.properties
+  const others = HAS_KIND.includes(tool.name) ? { ...rest, what: withAssessmentKind(rest.what) } : rest
   return {
     ...tool.inputSchema,
+    ...(needsScope(tool) && { required: tool.inputSchema.required.filter((r) => r !== 'applies_to') }),
     properties: {
       assessment: byAudience ? assessmentArgument : questionsArgument,
       ...(byAudience && { audience: { ...audienceArgument, description: AUDIENCE_NOTES[tool.name] || audienceArgument.description } }),
       ...(from && { from: { ...questionsArgument, description: `Assessment to copy from: ${NAMES}.` } }),
-      ...(appliesTo && { applies_to: { ...appliesTo, description: reworded(appliesTo.description) } }),
+      ...(appliesTo && { applies_to: { ...appliesTo, description: reworded(appliesTo.description) + (needsScope(tool) ? ' Required for cja and aem. Leave it out for an assessment that people added: it has one of its own for both audiences.' : '') } }),
       ...others
     }
   }
+}
+
+/** The stored key of an added assessment that a tool works with. Page previews can be for one audience. */
+function ofAdded (tool, entry, args) {
+  if (tool.name === 'show_page_preview') return ofAny(args)
+  if (tool.name === 'show_draft' || args.what === 'assessment') return entry.id
+  return entry.questions
+}
+
+function resolve (tool, args) {
+  known(args.assessment)
+  const entry = catalog.addedOf(args.assessment)
+  if (entry) return { assessment: ofAdded(tool, entry, args), ...(needsScope(tool) && { applies_to: args.applies_to || OWN }) }
+  if (args.what === 'assessment') throw new Unclear(`The name and texts of ${assessmentOf(args.assessment).name} are fixed in the app, so there are no drafts or versions of them. Nothing was done.`)
+  if (needsScope(tool) && !args.applies_to) throw new Unclear(`"applies_to" is missing. Ask the person whether the change is for this audience only (${OWN}) or for the shared one (${SHARED}). Nothing was done.`)
+  return { assessment: (BY_AUDIENCE[tool.name] || ofQuestions)(args) }
 }
 
 /** The same tool, asked by assessment and audience. */
@@ -123,8 +157,11 @@ function adapt (tool) {
     handler (context) {
       const { audience, ...args } = context.args
       try {
-        if (args.assessment) args.assessment = (byAudience || ofQuestions)(context.args)
-        if (args.from) args.from = questionSetOf(args.from)
+        if (args.assessment) Object.assign(args, resolve(tool, context.args))
+        if (args.from) {
+          known(args.from)
+          args.from = questionSetOf(args.from)
+        }
       } catch (error) {
         if (error instanceof Unclear) return errorResult(error.message)
         throw error

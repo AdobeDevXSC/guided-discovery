@@ -1,5 +1,7 @@
 const { TYPE_LABELS } = require('../../lib/question-csv')
 const { NEW_TYPES } = require('../../lib/questions')
+const catalog = require('../../lib/assessment-catalog')
+const { draftNote } = require('../drafts')
 const { errorResult } = require('../messages')
 const { bankName, enabled, assessmentArgument, pageArgument, showQuestions, sectionsOf } = require('../content')
 const { PAGE_CHARS, block, inline, paragraphs, pick, plural, splitText } = require('../text')
@@ -128,8 +130,9 @@ module.exports = {
     additionalProperties: false
   },
   annotations: { readOnlyHint: true },
-  async handler ({ client, args }) {
+  async handler ({ client, user, args }) {
     const docs = await showQuestions(client, args.assessment)
+    if (!docs.length && catalog.addedOf(args.assessment)) return `The ${bankName(args.assessment)} has no live questions. ${await draftNote(client, 'questions', args.assessment, user) || 'It needs at least one before it can be published: add_questions, copy_questions or a spreadsheet.'}`
     if (!docs.length) return `The ${bankName(args.assessment)} has no questions yet.`
     const all = numbered(docs)
     const here = enabled() ? `the ${bankName(args.assessment)}` : args.assessment

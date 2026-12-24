@@ -4,8 +4,9 @@
 // as data (lib/live-questions.js). Nothing may be saved from here, and two things see to that: the page's own preview
 // mode makes no API calls, and the Content-Security-Policy blocks every connection and form, whatever the page does.
 const features = require('../lib/features')
+const catalog = require('../lib/assessment-catalog')
 const { createStore } = require('../lib/versions')
-const { PAGES, pageOf, ownHost, loadPage } = require('../lib/assessment-pages')
+const { PAGES, pageOf, fillStandard, ownHost, loadPage } = require('../lib/assessment-pages')
 const { liveData, insertLive } = require('../lib/live-questions')
 const { sectionsFrom } = require('../lib/questions')
 const { hostOf } = require('../../environments')
@@ -20,10 +21,10 @@ const SANDBOX = 'sandbox allow-scripts allow-modals allow-downloads'
 const available = (page) => Boolean(page) && (!page.feature || features.enabled(page.feature))
 
 /** The pages of an assessment that this environment has: [{ form, views }]. A page that another one replaces isn't listed. */
-const formsOf = (assessment) => Object.keys(PAGES)
+const formsOf = (assessment) => (catalog.partsOf(assessment) ? [{ form: assessment, views: [] }] : Object.keys(PAGES)
   .map((form) => ({ form, page: pageOf(form) }))
   .filter(({ form, page }) => page.form === form && page.assessment === assessment && available(page))
-  .map(({ form, page }) => ({ form, views: page.views ? VIEWS : [] }))
+  .map(({ form, page }) => ({ form, views: page.views ? VIEWS : [] })))
 
 const FORM_NAMES = {
   'self-guided': 'Page',
@@ -31,7 +32,7 @@ const FORM_NAMES = {
   'aem-facilitator': 'Facilitator page',
   'facilitator-attendees': 'Facilitator page with an attendee list'
 }
-const formName = (form, view) => `${FORM_NAMES[form] || form}${view ? `, ${view} view` : ''}`
+const formName = (form, view) => `${FORM_NAMES[form] || (catalog.partsOf(form) ? 'Page' : form)}${view ? `, ${view} view` : ''}`
 
 /** The link to the page with the published questions. */
 const publishedLink = (form, view) => `${hostOf(process.env.__OW_NAMESPACE)}${ENDPOINT.replace(/[^/]+$/, '')}assessment-page?assessment=${form}${view ? `&view=${view}` : ''}`
@@ -97,6 +98,8 @@ async function draftPage (client, ref) {
   const [form, versionId, revision] = ref.split('.')
   const page = pageOf(form)
   if (!available(page)) return { problem: 'This assessment page can\'t show a draft here.' }
+  const about = page.standard ? await catalog.preview(client, form) : null
+  if (page.standard && !about) return { problem: 'This assessment no longer exists.' }
   const { draft } = await createStore(client).getState(page.assessment, 'questions')
   if (!draft || draft.versionId !== versionId) return { problem: 'This draft was published or discarded after the link was made, so there is nothing to preview any more.' }
   if (String(draft.revision) !== revision) return { problem: 'This draft was changed after the link was made. Ask Copilot for a new preview.' }
@@ -106,7 +109,8 @@ async function draftPage (client, ref) {
   } catch (error) {
     return { problem: 'The page can\'t show these draft questions. Ask Copilot to check the draft.' }
   }
-  const html = await loadPage(ownHost(), page.file)
+  const built = await loadPage(ownHost(), page.file)
+  const html = about ? fillStandard(built, form, about) : built
   try {
     return { html: withScript(insertLive(html, data)) }
   } catch (error) {

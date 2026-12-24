@@ -131,6 +131,17 @@ function diffSkill (before, after) {
   return { kind: 'skill', same: same(before, after), ...presence(before, after), summary, name, text, files }
 }
 
+const ASSESSMENT_FIELDS = { name: 'Name', title: 'Title', intro: 'Introduction', guideOutput: 'Guide output' }
+
+/** Name and texts of an added assessment: { kind, same, summary, fields: [{ field, label, before, after }] }. */
+function diffAssessment (before, after) {
+  const fields = Object.entries(ASSESSMENT_FIELDS)
+    .map(([field, label]) => ({ field, label, before: (before || {})[field] || '', after: (after || {})[field] || '' }))
+    .filter((f) => f.before !== f.after)
+  const summary = before === null ? 'New assessment' : fields.map((f) => `${f.label} changed`).join('. ') || 'No changes'
+  return { kind: 'assessment', same: same(before, after), ...presence(before, after), summary, fields }
+}
+
 // The smallest set of items that moved between two orders of the same items.
 function movedItems (before, after) {
   const at = new Map(before.map((id, i) => [id, i]))
@@ -267,4 +278,4 @@ function diffQuestions (before, after) {
   return { kind: 'questions', same: isSame, summary: isSame ? 'No changes' : parts.join(', ') || 'Order numbers changed, page order unchanged', ...out, renumbered }
 }
 
-module.exports = { diffText, diffTemplate, diffPrompt, diffSkill, diffQuestions, inPageOrder }
+module.exports = { diffText, diffTemplate, diffPrompt, diffSkill, diffQuestions, diffAssessment, inPageOrder }

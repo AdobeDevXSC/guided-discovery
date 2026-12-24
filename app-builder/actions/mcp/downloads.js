@@ -6,7 +6,7 @@
 // The signing key is derived from the action's client secret for this use only. No sign-in is needed to open a link,
 // and it gives nothing but that file: the question wording the public pages show, plus questions no longer asked.
 const crypto = require('crypto')
-const { withDb } = require('../lib/db')
+const catalog = require('../lib/assessment-catalog')
 const { questionTable, templateTable } = require('../lib/question-csv')
 const { toCsv, fileText } = require('../lib/csv')
 const { hostOf } = require('../../environments')
@@ -58,10 +58,14 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
       return reply(400, 'This download link has expired. Links work for 15 minutes. Ask Copilot for a new one.')
     }
     if (file === TEMPLATE) return csv(`${TEMPLATE}.csv`, templateTable())
-    if (!ADMIN_ASSESSMENT_IDS.includes(file)) return reply(404, 'This assessment no longer exists.')
+    const added = catalog.partsOf(file)
+    if (!ADMIN_ASSESSMENT_IDS.includes(file) && !added) return reply(404, 'This assessment no longer exists.')
     let docs
-    await withDb(params, async (client) => { docs = await showQuestions(client, file) })
-    return csv(`${file}-questions-${new Date().toISOString().slice(0, 10)}.csv`, questionTable(docs))
+    await catalog.withAssessments(params, async (client) => {
+      if (!added || await catalog.ensure(client, file, { drafts: true })) docs = await showQuestions(client, file)
+    })
+    if (!docs) return reply(404, 'This assessment no longer exists.')
+    return csv(`${added ? added.id : file}-questions-${new Date().toISOString().slice(0, 10)}.csv`, questionTable(docs))
   } catch (error) {
     console.error('mcp download failed:', error.name, error.httpStatusCode || error.code || '')
     return reply(502, 'The file could not be made. Try again in a few minutes.')

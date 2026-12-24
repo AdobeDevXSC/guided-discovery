@@ -101,4 +101,4 @@ async function withLiveQuestions (html, params, assessment, { questions = publis
   }
 }
 
-module.exports = { SLOT, MAX_BYTES, scriptJson, liveData, insertLive, withLiveQuestions }
+module.exports = { SLOT, MAX_BYTES, READ_MS, within, scriptJson, liveData, insertLive, withLiveQuestions }

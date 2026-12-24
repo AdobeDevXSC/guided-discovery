@@ -11,7 +11,7 @@ const { ENDPOINT } = require('./endpoint')
 const { hostOf } = require('../../environments')
 
 const tools = require('./tools')
-const registries = { separate: createRegistry(tools), shared: createRegistry(tools.map(adapt)) }
+const registries = { separate: createRegistry(tools), shared: createRegistry([...tools.map(adapt), ...require('./tools/assessments')]) }
 // by whether the audiences of an assessment share their questions in this org (lib/question-sets.js)
 const sharing = () => features.enabled(features.SHARED_QUESTIONS)
 const registryNow = () => registries[sharing() ? 'shared' : 'separate']
@@ -23,12 +23,17 @@ const MODEL = {
     'Content is stored per assessment and named by keys. Call list_assessments first if you do not know the key. Show people titles, and add the key only when it helps.'
   ],
   shared: [
-    'There are two assessments: CJA (Customer Journey Analytics) and AEM Sites. An assessment has one list of questions and up to two audiences: self-guided, for people who fill it in on their own, and facilitator-led, for a workshop. CJA has both. AEM Sites has only the facilitator-led one, and there is no self-guided one for it in this app yet.',
+    'Two assessments are built in: CJA (Customer Journey Analytics) and AEM Sites. People can add others; list_assessments shows them all. An assessment has one list of questions and up to two audiences: self-guided, for people who fill it in on their own, and facilitator-led, for a workshop. CJA and every added assessment have both. AEM Sites has only the facilitator-led one, and there is no self-guided one for it in this app yet.',
     'A change to the questions of an assessment is for all its audiences. Never ask which audience a question change is for, and say that it changes both when the assessment has both.',
-    'The page, skill, template and test guides are per audience. For those, if the person says only "CJA", ask which audience they mean, or both. Never ask for AEM Sites. The scoring needs an audience only when a tool asks for one.',
+    'The page, skill, template and test guides of CJA and AEM Sites are per audience. An added assessment has one skill and one template for both audiences, so never ask for the audience or for applies_to there. For the others, if the person says only "CJA", ask which audience they mean, or both. Never ask for AEM Sites. The scoring needs an audience only when a tool asks for one.',
     'Assessments and content are named by keys. Call list_assessments first if you do not know the key. Show people titles, and add the key only when it helps.'
   ]
 }
+
+const NEW_ASSESSMENTS = [
+  'It can also create a whole new assessment, show what that still needs, change its name and start screen texts, publish it, and take it offline and bring it back. To make one: create_assessment with the name; add questions with add_questions, copy_questions or a spreadsheet; save a skill with update_skill; save a template with update_template, or set guide_output to plain with update_assessment when the person wants no template; look at it with show_page_preview; and call show_assessment_status, which says in plain words what is still missing. When nothing is missing and the person says yes, publish_assessment makes the whole assessment live at once. Help the person one step at a time, and offer to write the questions and the skill with them.',
+  'A new assessment has no score, uses the standard page and contact form, and takes only single choice, multiple choice and free text questions. Say so when the person expects something else. Until it is published only people with access here can see it.'
+]
 
 const IMS = 'https://ims-na1.adobelogin.com'
 const METADATA = '/.well-known/oauth-protected-resource'
@@ -43,10 +48,17 @@ const instructions = () => [
   'To import questions from a CSV or Excel file: get_question_upload_link gives a link to send the file to, preview_question_import shows what the file changes, and import_questions saves that to a draft. Show the person the preview and get a clear yes before import_questions. Never retype or correct their file yourself, and never retire the questions that are missing from it unless they ask for that.',
   'When questions were changed or imported, offer the person a look at the page with the draft questions before asking to publish. show_page_preview gives the links. It is free, the page is marked Draft, and nothing entered there is saved. Give the links exactly as they are.',
   'To see how a template looks, use show_template_preview: it is free and fills the template with sample text. To see what Claude really writes, start_test_guide makes a wrap-up guide from made-up answers with the drafts there are. It uses Claude, which costs money, and each person can start 5 a day. Say both and get a clear yes before every start_test_guide. It takes a few minutes: show_test_guide says whether it is ready and gives the link. Give these links to the person exactly as they are.',
-  'It cannot yet create a new assessment or change the scoring. Questions are retired, never deleted. It never shows people\'s responses, contact details or the settings of the AI service.',
-  'Every change is saved to a draft first. Nothing goes live until publish_draft or restore_version. Put changes the person asks for together in the same draft.',
+  ...(sharing() ? NEW_ASSESSMENTS : []),
+  sharing()
+    ? 'It cannot change the scoring, the contact form at the start or the design of the pages. An assessment is taken offline, never deleted. Questions are retired, never deleted. It never shows people\'s responses, contact details or the settings of the AI service.'
+    : 'It cannot yet create a new assessment or change the scoring. Questions are retired, never deleted. It never shows people\'s responses, contact details or the settings of the AI service.',
+  sharing()
+    ? 'Every change to content is saved to a draft first. Nothing goes live until publish_draft, publish_assessment or restore_version. set_assessment_availability works straight away. Put changes the person asks for together in the same draft.'
+    : 'Every change is saved to a draft first. Nothing goes live until publish_draft or restore_version. Put changes the person asks for together in the same draft.',
   'A reply about a draft ends with a draft code. Pass the newest one to the next tool that works on the same draft. Codes are for tools only: do not show them to the person.',
-  'Before publish_draft, restore_version and discard_draft, show the person in plain words what will change and get a clear yes. Being asked to make a change is not a yes to publishing it.',
+  sharing()
+    ? 'Before publish_draft, publish_assessment, restore_version, set_assessment_availability and discard_draft, show the person in plain words what will change and get a clear yes. Being asked to make a change, or to create an assessment, is not a yes to publishing it.'
+    : 'Before publish_draft, restore_version and discard_draft, show the person in plain words what will change and get a clear yes. Being asked to make a change is not a yes to publishing it.',
   'If there is already an open draft, say whose it is and what is in it, and let the person choose what to do with it. Never continue, publish or discard it on your own.',
   'If show_draft says that the live or shared content changed after the draft was started, explain that and let the person choose. When the newer changes have been added to the draft and the person agrees that nothing is missing, call confirm_merged_draft, then publish as usual.',
   sharing()

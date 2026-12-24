@@ -37,7 +37,7 @@ Answers are checked against the bank. Option and question IDs are the stable key
 {
   "responseId": "uuid",               // public resume token, unique; kept by the browser (localStorage gd:session)
   "schemaVersion": 2,
-  "assessment": "self-guided",        // self-guided | facilitator-led | aem-sites; same value as the profile's assessment
+  "assessment": "self-guided",        // self-guided | facilitator-led | aem-sites, or an added assessment's <id>-self-guided | <id>-facilitator-led; same value as the profile's assessment
   "view": "executive",                // facilitator-led and aem-sites only: executive | practitioner (the session that ran)
   "userId": "uuid | null",            // the person (cja_users), from the linked profile
   "submissionId": "uuid | null",      // the profile record that handed off (?lead=)
@@ -56,7 +56,7 @@ Answers are checked against the bank. Option and question IDs are the stable key
   "attendees": [                      // optional: other people in the session (facilitator-attendees page, orgs with that
     { "firstName": "", "lastName": "", "email": "", "role": "" }   // feature only); up to 11, replaced as a whole on save
   ],
-  "result": {                         // computed on the server at complete, and again on later edits
+  "result": {                         // computed on the server at complete, and again on later edits; missing for added assessments, which have no score
     "readinessPct": 0.75, "headline": "<headline id>", "engagement": "<size id>",
     "matchedCapabilities": [{ "id": "<capability>", "reasons": [{ "section": "", "question": "", "option": "", "choice": "", "upgrade": true }] }],
     // aem-sites (signal rules): no readinessPct; matchedCapabilities are the matched signals, plus
@@ -92,10 +92,12 @@ Each question stores a list of strings. What a value looks like depends on how t
 | Link | `POST {op:"link", responseId, leadRef}` | `200 {linked}` (only if not linked yet) |
 | Save | `POST {op:"save", responseId, section, rev, data:{answers}, progress?, attendees?}` | `200 {rev, savedAt}`, `409` if `rev` is stale, `400 {errors}`. `attendees` (alone or with the rest, also after completion) replaces the list: up to 11, `firstName` and `lastName` required (≤100), `email` optional (≤200, an address), `role` optional (≤120), other fields dropped. Only in orgs with the `facilitator-attendees` feature, else `400 {error:'attendees are not available in this environment'}`. Saving only attendees doesn't change the status or result |
 | Answer | `POST {op:"answer", responseId, userId?, section, question, value}` or `POST {op:"answer", responseId, userId?, answers:[{section, question, value}, …]}` | `200 {userId, saved:[{section, question}], revs:{section: rev}, savedAt}`, `400 {errors}`, `400` if the response isn't linked to a user, `404` (also when `userId` isn't the response's) |
-| Complete | `POST {op:"complete", responseId}` | `200 {result}` |
+| Complete | `POST {op:"complete", responseId}` | `200 {result}`; `200` without `result` for an added assessment |
 | Questions | `GET ?op=questions&assessment=` | `200 {sections:[{section, title, questions:[{question, text, help?, type, display, required, options:[{key, label}], choices?, itemsFrom?}]}]}` |
 | Answers for a person | `GET ?op=answers&userId=&responseId=&assessment=?` | `200 {userId, count, responses:[{assessment, status, sections:[{section, title, answers:[{question, text, values:[{value, label…}]}]}], result, …}]}`. `responseId` must be one of that person's responses (otherwise `404`); only that one is echoed back |
 | Resume | `GET ?responseId=` | `200 {response}`: answers, revisions, progress, attendees (`[]` if none), result. No profile data |
+
+An added assessment (see `content-history.md`) takes no `view`. Before its first publish every call answers as for an unknown assessment. While it is offline, `start` answers `400` with `errors.assessment`, except with the `leadRef` of a form for the same assessment that was sent before it went offline. A self-guided one refuses `attendees` with a `400`; the other calls keep working.
 
 ### Answering individual questions
 

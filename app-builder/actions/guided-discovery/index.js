@@ -7,7 +7,8 @@ const {
 const features = require('../lib/features')
 const assessments = require('../assessments/schema')
 const { withCors } = require('../lib/cors')
-const { withDb, findOneOrNull, ensureIndexes } = require('../lib/db')
+const { findOneOrNull, ensureIndexes } = require('../lib/db')
+const catalog = require('../lib/assessment-catalog')
 const questions = require('../lib/questions')
 const { askedSectionsOf } = require('../lib/asked-questions')
 const { labelResult } = require('../lib/result')
@@ -58,7 +59,9 @@ function readBody (params) {
 // token-gated by its random responseId, which the browser keeps to autosave and resume.
 //   POST {op:'start', assessment?, view?, leadRef?, source, contentVersion} -> 201 {responseId, linked}
 //        assessment is self-guided (default), facilitator-led or aem-sites; the last two also need view
-//        (executive or practitioner), the version of the page that ran
+//        (executive or practitioner), the version of the page that ran. Assessments people added
+//        (lib/assessment-catalog.js) have no views, take new responses while they are online, and have no score:
+//        `result` is left out of every reply about them
 //   POST {op:'link', responseId, leadRef}                    -> 200 {linked} (only if not yet linked)
 //   POST {op:'save', responseId, section, rev, data, progress?} -> 200 {rev, savedAt}; 409 if rev is stale
 //   POST {op:'save', responseId, progress}                   -> 200 (progress only)
@@ -101,7 +104,7 @@ async function handle (raw) {
   }
 
   try {
-    return await withDb(params, async (client) => {
+    return await catalog.withAssessments(params, async (client) => {
       const col = client.collection(COLLECTION)
       await ensureIndexes(col, INDEXES)
       if (method === 'get') return resume(col, responseId)
@@ -147,9 +150,10 @@ async function recordRejection (client, col, params, responseId, body) {
 // the questions themselves. Public: the bank holds no personal data.
 async function listQuestions (params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!SCORING[assessment]) return reply(400, { ok: false, error: 'unknown assessment' })
+  if (!SCORING[assessment] && !catalog.partsOf(assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
   try {
-    return await withDb(params, async (client) => {
+    return await catalog.withAssessments(params, async (client) => {
+      if (!SCORING[assessment] && !await catalog.isPublic(client, assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
       const bank = await questions.sectionsOf(client, assessment)
       return reply(200, { ok: true, assessment, sections: questions.publicSections(bank) })
     })
@@ -168,9 +172,10 @@ async function listAnswers (params) {
   if (!UUID_RE.test(userId || '') || !UUID_RE.test(responseId || '')) {
     return reply(400, { ok: false, error: 'userId and responseId are required' })
   }
-  if (params.assessment && !SCORING[params.assessment]) return reply(400, { ok: false, error: 'unknown assessment' })
+  if (params.assessment && !SCORING[params.assessment] && !catalog.partsOf(params.assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
   try {
-    return await withDb(params, async (client) => {
+    return await catalog.withAssessments(params, async (client) => {
+      if (params.assessment && !SCORING[params.assessment] && !await catalog.isPublic(client, params.assessment)) return reply(400, { ok: false, error: 'unknown assessment' })
       const col = client.collection(COLLECTION)
       const proof = await findOneOrNull(col, { responseId })
       if (!proof || proof.userId !== userId) return reply(404, { ok: false, error: 'not found' })
@@ -208,7 +213,7 @@ async function listAnswers (params) {
           status: d.status,
           progress: d.progress || { completed: [] },
           sections,
-          result: labelResult(d.assessment, d.result, bank),
+          ...(catalog.partsOf(d.assessment) ? {} : { result: labelResult(d.assessment, d.result, bank) }),
           createdAt: d.createdAt,
           updatedAt: d.updatedAt,
           completedAt: d.completedAt || null
@@ -231,9 +236,17 @@ async function verifiedLead (client, input, assessment) {
   return { submissionId, userId: found.userId || null }
 }
 
+// When the person behind a ?lead= hand-off handed in the form of exactly this assessment, or null.
+async function formSentAt (client, input, assessment) {
+  const submissionId = catalog.partsOf(assessment) ? leadRefId(input) : null
+  const found = submissionId && await findOneOrNull(client.collection(assessments.COLLECTION), { submissionId })
+  return found && found.assessment === assessment && typeof found.createdAt === 'string' ? found.createdAt : null
+}
+
 async function start (client, col, params) {
   const assessment = params.assessment || assessments.DEFAULT_ASSESSMENT
-  if (!SCORING[assessment]) return reply(400, { ok: false, errors: { assessment: 'unknown assessment' } })
+  const refused = SCORING[assessment] ? '' : await catalog.startError(client, assessment, await formSentAt(client, params.leadRef, assessment))
+  if (refused) return reply(400, { ok: false, errors: { assessment: refused } })
   const { view, error } = validateView(assessment, params.view)
   if (error) return reply(400, { ok: false, errors: { view: error } })
   const lead = await verifiedLead(client, params.leadRef, assessment)
@@ -251,7 +264,7 @@ async function start (client, col, params) {
     source: cleanSource(params.source),
     sections: {},
     progress: { completed: [] },
-    result: null,
+    ...(catalog.partsOf(assessment) ? {} : { result: null }), // added assessments have no score
     client: { userAgent: String((params.__ow_headers || {})['user-agent'] || '').slice(0, 300) },
     createdAt: now,
     updatedAt: now,
@@ -287,6 +300,9 @@ async function save (client, col, responseId, params) {
   }
   const doc = await findOneOrNull(col, { responseId })
   if (!doc) return reply(404, { ok: false, error: 'not found' })
+  if (hasAttendees && (catalog.partsOf(doc.assessment) || {}).type === 'self-guided') {
+    return reply(400, { ok: false, error: 'attendees are not available in the self-guided assessment' })
+  }
 
   const errors = {}
   let entry
@@ -413,6 +429,10 @@ async function complete (client, col, responseId, params) {
   const doc = await findOneOrNull(col, { responseId })
   if (!doc) return reply(404, { ok: false, error: 'not found' })
   const now = new Date().toISOString()
+  if (catalog.partsOf(doc.assessment)) { // these have no score
+    await col.updateOne({ responseId }, { $set: { status: 'completed', completedAt: doc.completedAt || now, updatedAt: now } })
+    return reply(200, { ok: true })
+  }
   const scored = await scoredResult(client, doc.assessment, doc.sections)
   if (!scored) return reply(400, { ok: false, error: 'no scoring rules for this assessment' })
   const result = { ...scored, computedAt: now }
@@ -446,7 +466,7 @@ async function wrapupSend (client, col, responseId, params) {
   const store = client.collection(settings.SETTINGS_COLLECTION)
   if (!settings.hasKey(await findOneOrNull(store, { key: settings.AI_KEY }))) return reply(400, { ok: false, error: 'no API key is configured' })
 
-  // answers must be scored before they are sent
+  // answers must be complete (and scored, where the assessment has a score) before they are sent
   const done = await complete(client, col, responseId, params)
   if (done.statusCode !== 200) return done
   const response = await findOneOrNull(col, { responseId })
@@ -493,7 +513,7 @@ async function wrapupStatus (params) {
   const { responseId, analysisId } = params
   if (!UUID_RE.test(responseId || '') || !UUID_RE.test(analysisId || '')) return reply(400, { ok: false, error: 'responseId and analysisId are required' })
   try {
-    return await withDb(params, async (client) => {
+    return await catalog.withAssessments(params, async (client) => {
       const d = await findOneOrNull(client.collection(ai.ANALYSES_COLLECTION), { analysisId })
       if (!d || d.responseId !== responseId || d.trigger !== 'wrapup') return reply(404, { ok: false, error: 'not found' })
       const a = ai.publicAnalysis(d)
@@ -516,7 +536,9 @@ async function wrapupStatus (params) {
       const body = { ok: true, analysisId, status: a.status, output: a.status === 'done' ? a.output : '', error: a.status === 'failed' ? a.error : '' }
       // format=pdf: the reply typeset as a PDF (base64), only once it is done
       if (params.format === 'pdf' && a.status === 'done' && a.output && !/^\s*(```(html)?\s*)?(<!doctype html|<html[\s>])/i.test(a.output)) {
-        body.pdf = (await require('../lib/pdf').markdownToPdf(a.output, { title: 'Analytics Modernization Guide', footer: 'Analytics Modernization Guide' })).toString('base64')
+        const added = await catalog.ensure(client, d.assessment)
+        const title = catalog.partsOf(d.assessment) ? (added ? added.fullName : 'Assessment guide') : 'Analytics Modernization Guide'
+        body.pdf = (await require('../lib/pdf').markdownToPdf(a.output, { title, footer: title })).toString('base64')
       }
       return reply(200, body)
     })
@@ -545,7 +567,7 @@ async function resume (col, responseId) {
     revs,
     progress: doc.progress || { completed: [] },
     attendees: Array.isArray(doc.attendees) ? doc.attendees : [],
-    result: doc.result,
+    ...(catalog.partsOf(doc.assessment) ? {} : { result: doc.result }),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
     completedAt: doc.completedAt

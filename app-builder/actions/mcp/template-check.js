@@ -1,5 +1,6 @@
 // Checks a wrap-up template the way it is used: as the admin viewer does when it is saved, then by filling it with made-up
 // data. Problems come back as sentences.
+const catalog = require('../lib/assessment-catalog')
 const settings = require('../lib/settings')
 const template = require('../lib/template')
 const { computedFacts } = require('../lib/ai')
@@ -15,12 +16,12 @@ function sampleFacts (assessment) {
     response: {
       completedAt: '2026-01-15T12:00:00Z',
       attendees: [{ firstName: 'Alex', lastName: 'Example', role: 'Sponsor' }],
-      result: {
+      ...(!catalog.partsOf(assessment) && { result: {
         engagement: idOf(rules.sizes),
         headline: Array.isArray(rules.headlines) ? idOf(rules.headlines) : Object.keys(rules.headlines || {})[0],
         readinessPct: 0.6,
         matchedCapabilities: (rules.capabilities || []).slice(0, 3).map(({ id }) => ({ id }))
-      }
+      } })
     }
   })
 }
@@ -55,6 +56,14 @@ function fieldsOf (text) {
   try { return fieldNames(template.skeleton(text)) } catch (e) { return [] }
 }
 
+const SCORE_FIELDS = ['readinessPct', 'band', 'engagement', 'capabilities', 'capabilityCount']
+const factsUsed = (text) => [...new Set([...text.matchAll(/\{\{[^}]*\}\}/g)].flatMap(([tag]) => [...tag.matchAll(/\bcomputed\.(\w+)/g)].map((m) => m[1])))]
+/** What a template takes from the score, in words, or '' when it takes nothing from it or the assessment has a score. */
+function scoreWarning (text, assessment) {
+  const used = catalog.partsOf(assessment) ? factsUsed(text).filter((f) => SCORE_FIELDS.includes(f)) : []
+  return used.length ? `This assessment has no score, so ${used.map((f) => `computed.${f}`).join(', ')} in the template always ${used.length > 1 ? 'stay' : 'stays'} empty. Take ${used.length > 1 ? 'these places' : 'that place'} out of the template.` : ''
+}
+
 /** Checks `text`, which replaces `before` ('' when there was none): { text, problems, warnings }. */
 function checkTemplate (text, before, assessment) {
   const checked = settings.validateTemplate({ text })
@@ -66,12 +75,13 @@ function checkTemplate (text, before, assessment) {
     return { text: checked.text, problems: [`Filling the template with example data failed. ${inWords(e.message)}`], warnings: [] }
   }
 
-  const used = [...checked.text.matchAll(/\{\{[^}]*\}\}/g)].flatMap(([tag]) => [...tag.matchAll(/\bcomputed\.(\w+)/g)].map((m) => m[1]))
-  const unknown = [...new Set(used)].filter((f) => !Object.hasOwn(facts, f))
+  const noScore = scoreWarning(checked.text, assessment)
+  const unknown = factsUsed(checked.text).filter((f) => !Object.hasOwn(facts, f) && !(noScore && SCORE_FIELDS.includes(f)))
   const [was, now] = [fieldsOf(before), fieldsOf(checked.text)]
   const added = now.filter((f) => !was.includes(f))
   const gone = was.filter((f) => !now.includes(f))
   const warnings = [
+    ...(noScore ? [noScore] : []),
     ...unknown.map((f) => `The automatic fact "computed.${f}" doesn't exist, so that place always stays empty. The facts are: ${Object.keys(facts).join(', ')}.`),
     ...(!now.length ? ['The template has no fields for Claude to write, so every wrap-up guide gets the same text apart from the automatic facts.'] : []),
     ...(before && now.length && added.length ? [`Claude is now also asked to write: ${added.join(', ')}. Check that the skill says what belongs there.`] : []),
@@ -80,4 +90,4 @@ function checkTemplate (text, before, assessment) {
   return { text: checked.text, problems: [], warnings }
 }
 
-module.exports = { checkTemplate, sampleFacts, inWords }
+module.exports = { checkTemplate, scoreWarning, sampleFacts, inWords }

@@ -1,10 +1,10 @@
 // Changes to content in plain words. The assistant repeats what is here to people who aren't developers.
-const { diffQuestions, diffSkill, diffPrompt, diffTemplate } = require('../lib/versions-diff')
+const { diffQuestions, diffSkill, diffPrompt, diffTemplate, diffAssessment } = require('../lib/versions-diff')
 const { TYPE_LABELS } = require('../lib/question-csv')
 const { CODE_CONTROLLED, PAGE_RULES } = require('../lib/code-controlled-questions')
 const { inline, plural } = require('./text')
 
-const DIFFS = { questions: diffQuestions, skill: diffSkill, prompt: diffPrompt, template: diffTemplate }
+const DIFFS = { questions: diffQuestions, skill: diffSkill, prompt: diffPrompt, template: diffTemplate, assessment: diffAssessment }
 function diffOf (kind, before, after) {
   const diff = DIFFS[kind](before, after)
   if (kind !== 'questions') return diff
@@ -184,6 +184,12 @@ function textLines (diff, before, after) {
   return out
 }
 
+// The name and texts of an added assessment.
+function assessmentText ({ fields }, { future } = {}) {
+  const say = (text) => (text ? quote(text) : '(none)')
+  return fields.map((f) => `${f.label.toUpperCase()}\n${f.before ? `${future ? 'Is now' : 'Was'}: ${say(f.before)}\n${future ? 'Would become' : 'Is now'}: ${say(f.after)}` : say(f.after)}`).join('\n\n') || 'No changes.'
+}
+
 function longText (kind, diff, before, after, { future } = {}) {
   const CUT = `Lines that start with - ${future ? 'would be' : 'were'} taken out, lines that start with + ${future ? 'would be' : 'were'} added.`
   const what = { skill: 'INSTRUCTIONS', prompt: 'PROMPT', template: 'TEMPLATE' }[kind]
@@ -207,6 +213,7 @@ function longText (kind, diff, before, after, { future } = {}) {
 
 /** What `diff` changes, as text for inside block(). `before` and `after` are the contents it was made from. options: { future, keepsLater, rows }. */
 function changesText (kind, diff, before, after, options) {
+  if (kind === 'assessment') return assessmentText(diff, options)
   return kind === 'questions' ? questionsText(diff, before, after, options) : longText(kind, diff, before, after, options)
 }
 
@@ -288,7 +295,7 @@ const warningLines = (warnings) => [...new Set((warnings || []).map((w) => inlin
 
 const PROBLEM_FIELDS = {
   title: 'question wording', help: 'help text', options: 'options', required: 'required setting', sectionTitle: 'section title', section: 'section', questionId: 'question',
-  text: 'text', name: 'name', files: 'resource files', position: 'position', type: 'answer type', prompt: 'prompt', note: 'note', retired: 'question', display: 'answer type'
+  text: 'text', name: 'name', intro: 'introduction', guideOutput: 'guide output', files: 'resource files', position: 'position', type: 'answer type', prompt: 'prompt', note: 'note', retired: 'question', display: 'answer type'
 }
 
 // "options.2.label" and "questions.q1.title" as words

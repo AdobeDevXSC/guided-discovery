@@ -4,6 +4,8 @@
 //   - app_settings: the encrypted Bedrock API key and the wrap-up skills and templates (every key: the shared
 //                   'skill' / 'template' and the per-assessment 'skill:<id>' / 'template:<id>')
 //                   except 'mcp-access': each environment decides for itself who may manage its content
+//   Assessments that people added through the MCP server are left out: they have their own list and history in each
+//   environment, and their content alone would be unused in the target and keep their name taken
 //   - ai_prompts:   the saved prompts
 //   - with --questions: the question bank (assessment_questions) and the RFI intake definitions (profile_questions)
 // The saved API key is copied exactly as stored (encrypted). It stays readable in the target only when the target
@@ -51,6 +53,9 @@ const COLLECTIONS = {
   ...(args.includes('--questions') ? { assessment_questions: ['assessment', 'questionId'], profile_questions: ['questionId'] } : {})
 }
 
+// skill:<id>-facilitator-led in app_settings, <id>-facilitator-led/<question> in assessment_questions
+const OF_ADDED = /^(?:(?:skill|template):)?[a-z0-9-]+-(?:self-guided|facilitator-led)(?:\/|$)/
+
 // CI deploys with an aio CLI that does not act on `database: auto-provision`, so a new workspace's database
 // has to be requested once. --provision asks for it (only when it does not exist yet) and waits until it is ready.
 async function ensureProvisioned (db, label) {
@@ -89,6 +94,7 @@ async function main () {
         if (!id) { console.log(`  ${name}: skipped a document with no ${idFields.join(' / ')}`); continue }
         const label = `${name}/${id}`
         if (name === 'app_settings' && id === ACCESS_KEY) { console.log(`  skip     ${label} (not copied between environments)`); continue }
+        if ((name === 'app_settings' || name === 'assessment_questions') && OF_ADDED.test(id)) { console.log(`  skip     ${label} (an added assessment; not copied between environments)`); continue }
         if (existing.has(id)) {
           if (!update) { kept += 1; console.log(`  keep     ${label} (already in the target)`); continue }
           if (!dry) await to.collection(name).updateOne(Object.fromEntries(idFields.map((f) => [f, rest[f]])), { $set: rest })

@@ -4,7 +4,8 @@ const {
   validateProfile, cleanSource, validateSection
 } = require('./schema')
 const { withCors } = require('../lib/cors')
-const { withDb, findOneOrNull, ensureIndexes } = require('../lib/db')
+const { findOneOrNull, ensureIndexes } = require('../lib/db')
+const { withAssessments, startError } = require('../lib/assessment-catalog')
 
 const headers = { 'Content-Type': 'application/json' }
 const reply = (statusCode, body) => ({ statusCode, headers, body })
@@ -24,7 +25,7 @@ async function handle (params) {
   // honeypot: real users never fill this hidden field
   if (params.website) return reply(200, { ok: true })
   try {
-    return await withDb(params, async (client) => {
+    return await withAssessments(params, async (client) => {
       const col = client.collection(COLLECTION)
       await ensureIndexes(col, INDEXES)
       const users = client.collection(USERS_COLLECTION)
@@ -34,7 +35,7 @@ async function handle (params) {
       if (method !== 'post') return reply(405, { ok: false, error: 'method not allowed' })
 
       switch (params.op) {
-        case 'create': return create(col, users, params)
+        case 'create': return create(client, col, users, params)
         case 'section': return saveSection(col, params)
         case 'complete': return complete(col, params)
         default: return reply(400, { ok: false, error: 'op must be create, section or complete' })
@@ -63,11 +64,14 @@ async function userIdFor (users, email, now) {
   }
 }
 
-async function create (col, users, params) {
+async function create (client, col, users, params) {
   const { profile, errors } = validateProfile(params.profile)
   if (params.consent !== true) errors.consent = 'consent required'
   const assessment = params.assessment || DEFAULT_ASSESSMENT
-  if (!ASSESSMENT_IDS.includes(assessment)) errors.assessment = 'unknown assessment'
+  if (!ASSESSMENT_IDS.includes(assessment)) {
+    const error = await startError(client, assessment)
+    if (error) errors.assessment = error
+  }
   if (Object.keys(errors).length) return reply(400, { ok: false, errors })
 
   const now = new Date().toISOString()

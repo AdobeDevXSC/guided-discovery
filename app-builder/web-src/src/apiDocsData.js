@@ -1023,7 +1023,7 @@ const adminApi = {
       id: 'admin-content-history',
       title: 'Content history and drafts',
       method: 'GET / POST',
-      summary: 'The versions of a content item and its one shared draft. `kind` is `questions`, `skill`, `template` or `prompt`. `GET ?dataset=content-history` lists versions, failed publishes and discarded drafts, newest first and without their content; with `version` it returns that one in full, with `changes` (from the version before it) and `diff` (what restoring it would change now). `GET ?dataset=content-draft` returns the open draft and its changes. `content-publish` makes the draft live, `content-discard` drops it, and `content-restore` publishes an earlier version again as a new one. Restoring questions retires those added since and keeps options added since. Only in orgs with the `content-mcp` feature.',
+      summary: 'The versions of a content item and its one shared draft. `kind` is `questions`, `skill`, `template` or `prompt`, and for an assessment that was added also `assessment` (its name, title, intro and guide output) or `availability`. `GET ?dataset=content-history` lists versions, failed publishes and discarded drafts, newest first and without their content; with `version` it returns that one in full, with `changes` (from the version before it) and `diff` (what restoring it would change now). `GET ?dataset=content-draft` returns the open draft and its changes. `content-publish` makes the draft live, `content-discard` drops it, and `content-restore` publishes an earlier version again as a new one. Restoring questions retires those added since and keeps options added since. Only in orgs with the `content-mcp` feature.',
       fields: [
         ['op', '"content-publish" | "content-discard" | "content-restore"', 'POST', ''],
         ['kind', '"questions" | "skill" | "template" | "prompt"', 'yes', ''],
@@ -1055,6 +1055,29 @@ const adminApi = {
       curl: [curlGet('assessments-admin', 'dataset=content-history&assessment=self-guided&kind=questions', ADMIN_CURL_HEADERS), '', '# the open draft', curlGet('assessments-admin', 'dataset=content-draft&assessment=self-guided&kind=questions', ADMIN_CURL_HEADERS), '', '# publish it', curlPost('assessments-admin', { op: 'content-publish', assessment: 'self-guided', kind: 'questions', versionId: '<versionId>', revision: 2 }, ADMIN_CURL_HEADERS), '', '# restore version 3', curlPost('assessments-admin', { op: 'content-restore', assessment: 'self-guided', kind: 'questions', version: 3 }, ADMIN_CURL_HEADERS)].join('\n'),
       fetch: fetchPost('assessments-admin', { op: 'content-restore', assessment: 'self-guided', kind: 'questions', version: 3 }, ADMIN_FETCH_HEADERS + ', '),
       notes: ['A reply too large to send leaves out the version\u2019s content (`contentTooLarge: true`), then the listed lines of the changes, then more and more of the changed questions (`truncated: true`). `summary` always has the full counts.'],
+    },
+    {
+      id: 'admin-assessment-catalog',
+      title: 'The list of assessments',
+      method: 'GET',
+      summary: '`?dataset=assessment-catalog`. Every assessment with its audiences, also the ones added through the MCP server for GitHub Copilot, which this viewer draws its tabs from. An added one has `added: true`, one set of questions, skill and template for both audiences, stored under the key in `questions`, and no score: `result` and the readiness fields are left out of its answers. Only in orgs with the `content-mcp` and `shared-questions` features.',
+      fields: [],
+      success: {
+        status: 200,
+        body: json({
+          ok: true,
+          dataset: 'assessment-catalog',
+          assessments: [{
+            id: 'adobe-target', name: 'Adobe Target', fullName: 'Adobe Target Assessment', questions: 'adobe-target-facilitator-led', audiences: [{ id: 'adobe-target-self-guided', type: 'self-guided', title: 'Adobe Target (self-guided)' }, { id: 'adobe-target-facilitator-led', type: 'facilitator-led', title: 'Adobe Target (facilitator-led)' }], added: true, published: true, offline: false, guideOutput: 'template',
+          }],
+        }),
+      },
+      errors: [
+        { status: 200, when: 'The added assessments could not be read. The built-in ones are still listed', body: json({ ok: true, dataset: 'assessment-catalog', assessments: [{ id: 'cja', '...': '...' }], unreadable: true }) },
+        { status: 404, when: 'The org doesn\u2019t have both features', body: json({ ok: false, error: 'added assessments are not available in this environment' }) },
+      ],
+      curl: curlGet('assessments-admin', 'dataset=assessment-catalog', ADMIN_CURL_HEADERS),
+      fetch: fetchGet('assessments-admin', 'dataset=assessment-catalog', ADMIN_FETCH_HEADERS),
     },
     {
       id: 'admin-answer-errors',

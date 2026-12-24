@@ -1,6 +1,8 @@
 const settings = require('../../lib/settings')
 const { errorResult } = require('../messages')
 const { nameOf, onlyHere, assessmentArgument, pageArgument, loadSetting, sharedNote, changedLine } = require('../content')
+const catalog = require('../../lib/assessment-catalog')
+const { draftNote } = require('../drafts')
 const { block, inline, paragraphs, pick, plural, splitText } = require('../text')
 
 const sizeOf = (text) => plural(text.length, 'character')
@@ -20,8 +22,9 @@ module.exports = {
     additionalProperties: false
   },
   annotations: { readOnlyHint: true },
-  async handler ({ client, args }) {
+  async handler ({ client, user, args }) {
     const { doc, shared } = await loadSetting(client, settings.SKILL_KEY, args.assessment)
+    if (!doc && catalog.addedOf(args.assessment)) return `The ${nameOf(args.assessment)} has no live skill. ${await draftNote(client, 'skill', args.assessment, user) || 'It needs one before it can be published: update_skill saves one.'}`
     if (!doc) return `The ${nameOf(args.assessment)} has no skill, so no wrap-up guide can be written for it.`
     const files = doc.files || []
 

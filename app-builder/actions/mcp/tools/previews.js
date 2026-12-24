@@ -1,6 +1,7 @@
 const openwhisk = require('openwhisk')
 const { createStore } = require('../../lib/versions')
 const guide = require('../../lib/guide')
+const catalog = require('../../lib/assessment-catalog')
 const guideTests = require('../../lib/guide-tests')
 const { sampleResponse } = require('../../lib/sample-answers')
 const { assessmentArgument, bankTitle, enabled, keysOf, questionSetOf, titleOf, typeOf } = require('../content')
@@ -98,7 +99,7 @@ const showPagePreview = {
     const set = questionSetOf(keys[0])
     const name = keys.length > 1 ? bankTitle(set) : titleOf(assessment)
     const forms = keys.flatMap((key) => formsOf(key).map((f) => ({ ...f, key })))
-    const pageName = ({ form, key }, v) => (keys.length > 1 && formName(form) === 'Page' ? `${typeOf(key).replace(/^./, (c) => c.toUpperCase())} page` : formName(form, v))
+    const pageName = ({ form, key }, v) => ((keys.length > 1 || catalog.addedOf(key)) && formName(form) === 'Page' ? `${typeOf(key).replace(/^./, (c) => c.toUpperCase())} page` : formName(form, v))
     const links = (list, linkOf) => list.flatMap((f) => (f.views.length ? f.views.filter((v) => !view || v === view) : [undefined])
       .map((v) => `- [${pageName(f, v)}](${linkOf(f.form, v)})`)).join('\n')
     const used = await usedContent(createStore(client), set, 'questions')
@@ -133,6 +134,10 @@ const startTestGuide = {
     const [questions, skill, prompt, template] = await Promise.all(['questions', 'skill', 'prompt', 'template'].map((kind) => usedContent(store, assessment, kind)))
     if (!skill) {
       throw new Refusal(`The ${titleOf(assessment)} has no skill, so no wrap-up guide can be made for it. The skill tells Claude what to write. No test was started, and it doesn't count for the daily limit. Once a skill is saved, also as a draft, a test guide can be made.`)
+    }
+    const about = catalog.addedOf(assessment) && await catalog.preview(client, assessment)
+    if (about && about.guideOutput === 'template' && !template) {
+      throw new Refusal(`The ${titleOf(assessment)} has no template yet, and its guide output is set to use one. No test was started, and it doesn't count for the daily limit. Save a template with update_template, or set the guide output to plain with update_assessment.`)
     }
     if (!questions) throw new Refusal(`The ${titleOf(assessment)} has no questions in use, so there is nothing to answer. No test was started.`)
 

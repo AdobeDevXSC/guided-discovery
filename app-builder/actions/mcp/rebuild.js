@@ -2,7 +2,7 @@
 const { questionSetOf, audiencesOf } = require('../lib/question-sets')
 const { hostOf } = require('../../environments')
 const { ENDPOINT } = require('./endpoint')
-const { bankName, bothAudiences, typeOf } = require('./content')
+const { bankName, bothAudiences, isUnpublished, typeOf } = require('./content')
 const { formsOf, publishedLink } = require('./page-preview')
 const { paragraphs } = require('./text')
 
@@ -31,6 +31,12 @@ function questionsMessage (assessment, when) {
   const set = questionSetOf(assessment)
   const audiences = audiencesOf(set)
   const both = bothAudiences(set)
+  if (when === 'saved' && isUnpublished(set)) {
+    return paragraphs(
+      `Ask the person: "${QUESTION}"`,
+      `- Yes: the ${bankName(set)} isn't live yet, so nothing can be rebuilt on its own: the whole assessment goes live at once. Call show_assessment_status to see what is still missing. When nothing is missing, publish_assessment makes the assessment and its page live.\n- No: the draft is kept, with its changes.`
+    )
+  }
   if (when === 'saved') {
     return paragraphs(
       `Ask the person: "${QUESTION}"`,

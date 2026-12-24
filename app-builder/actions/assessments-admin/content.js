@@ -2,13 +2,15 @@
 // the org has the content-mcp feature; elsewhere index.js saves directly and there is no history.
 const crypto = require('crypto')
 const assessments = require('../assessments/schema')
-const { withDb, findOneOrNull } = require('../lib/db')
-const { createStore, ContentError, KINDS, hashOf } = require('../lib/versions')
+const { findOneOrNull } = require('../lib/db')
+const { createStore, ContentError, KINDS, CATALOG_KINDS, hashOf } = require('../lib/versions')
 const { cleanQuestion, nextPlace, titleOf } = require('../lib/versions-questions')
 const questions = require('../lib/questions')
 const settings = require('../lib/settings')
 const guide = require('../lib/guide')
 const features = require('../lib/features')
+const catalog = require('../lib/assessment-catalog')
+const ready = require('../lib/assessment-ready')
 
 const STATUS = { conflict: 409, busy: 409, invalid: 400, not_found: 404, publish_failed: 500 }
 // an action's reply can be at most 1 MB
@@ -80,6 +82,12 @@ function refusal (e, questionId) {
   return replyFitting({ ok: false, error: e.message, code: e.code, ...(Object.keys(details).length ? { details } : {}), ...(fields ? { errors: fields } : {}) })
 }
 
+// Parts of an added assessment that isn't live go live together, through the MCP server, and a live one keeps what it needs.
+async function mustBeWhole (store, kind, assessment, content) {
+  const reason = await ready.refusal(store, kind, assessment, content)
+  if (reason) throw new ContentError('invalid', catalog.addedOf(assessment).published ? reason : `${reason} Use Copilot to change and publish it.`)
+}
+
 // A new question goes last in its section; a new section goes after the others.
 function placementOf (doc, all, errors) {
   const inSection = all.filter((q) => q.section === doc.section)
@@ -92,7 +100,8 @@ async function saveQuestion (client, assessment, input, editor) {
   let refused = null
   let created = false
   try {
-    await createStore(client).saveLive(assessment, 'questions', (live) => {
+    const store = createStore(client)
+    await store.saveLive(assessment, 'questions', async (live) => {
       const list = live.questions
       const existing = list.find((q) => q.questionId === key) || null
       if (input.update === true && !existing) refused = reply(404, { ok: false, errors: { questionId: 'not found' } })
@@ -106,7 +115,9 @@ async function saveQuestion (client, assessment, input, editor) {
       }
       created = !existing
       const next = { ...existing, ...cleanQuestion(doc), ...placement }
-      return { content: { questions: existing ? list.map((q) => (q === existing ? next : q)) : [...list, next] } }
+      const all = { questions: existing ? list.map((q) => (q === existing ? next : q)) : [...list, next] }
+      await mustBeWhole(store, 'questions', assessment, all)
+      return { content: all }
     }, { editor, keepKeys: true })
   } catch (e) {
     const res = refused || refusal(e, key)
@@ -122,7 +133,9 @@ async function saveQuestion (client, assessment, input, editor) {
 /** Saves (or with null removes) the skill or template of an assessment, or the shared one. Null when saved, else the refusal. */
 async function saveSetting (client, assessment, kind, content, editor) {
   try {
-    await createStore(client).saveLive(assessment, kind, content, { editor })
+    const store = createStore(client)
+    await mustBeWhole(store, kind, assessment, content)
+    await store.saveLive(assessment, kind, content, { editor })
     return null
   } catch (e) {
     const res = refusal(e)
@@ -202,26 +215,38 @@ async function contentHistory (params, editor) {
   const op = method === 'post' ? params.op : undefined // a GET only reads
   const { kind } = params
   const assessment = params.assessment ? String(params.assessment) : ''
-  if (!KINDS.includes(kind)) return reply(400, { ok: false, error: `kind must be one of: ${KINDS.join(', ')}` })
-  if (assessment ? !assessments.ADMIN_ASSESSMENT_IDS.includes(assessment) : kind === 'questions') return reply(400, { ok: false, error: 'invalid assessment' })
+  const ofAdded = CATALOG_KINDS.includes(kind) && catalog.enabled() // of an added assessment itself, by its id
+  if (!KINDS.includes(kind) && !ofAdded) return reply(400, { ok: false, error: `kind must be one of: ${KINDS.join(', ')}` })
+  const invalid = () => reply(400, { ok: false, error: 'invalid assessment' })
+  const isAdded = ofAdded ? catalog.isId(assessment) : Boolean(catalog.partsOf(assessment))
+  if (!isAdded && (ofAdded || (assessment ? !assessments.ADMIN_ASSESSMENT_IDS.includes(assessment) : kind === 'questions'))) return invalid()
   const { seenShared } = params
   if (op === 'content-publish' && seenShared !== undefined && seenShared !== null && !(typeof seenShared === 'string' && HASH.test(seenShared))) {
     return reply(400, { ok: false, errors: { seenShared: 'must be the sharedHash of the content-draft reply' } })
   }
   try {
-    return await withDb(params, async (client) => {
+    return await catalog.withAssessments(params, async (client) => {
       const store = createStore(client)
+      if (isAdded && !catalog.addedOf(assessment)) return catalog.unreadable() ? reply(500, { ok: false, error: catalog.TRY_LATER }) : invalid()
       if (op === 'content-restore') {
         const { version, seen, note } = params
+        if (isAdded) await mustBeWhole(store, kind, assessment, (await store.explain(assessment, kind, version)).version.content)
         return replyFitting({ ok: true, ...await store.restore(assessment, kind, version, { editor, note, seen }) })
       }
       const { versionId, revision, overwrite, note } = params
+      if (isAdded && op === 'content-publish') {
+        const { draft } = await store.getState(assessment, kind)
+        if (draft) await mustBeWhole(store, kind, assessment, draft.content)
+      }
       if (op === 'content-publish') return replyFitting({ ok: true, ...await store.publish(assessment, kind, { versionId, revision, overwrite, seenShared, note, editor }) })
+      if (op === 'content-discard' && kind === 'assessment' && !catalog.addedOf(assessment).published) {
+        throw new ContentError('invalid', 'This draft is the assessment itself, which isn’t live yet, so it can’t be discarded here. Use Copilot to throw the assessment away.')
+      }
       if (op === 'content-discard') return replyFitting({ ok: true, ...await store.discardDraft(assessment, kind, { versionId, revision, editor }) })
       if (params.dataset === 'content-draft') return replyFitting({ ok: true, ...await draftOf(store, assessment, kind) })
       if (params.version === undefined || params.version === '') return replyFitting({ ok: true, ...await store.history(assessment, kind, { limit: params.limit, offset: params.offset }) })
       return replyFitting({ ok: true, ...await store.explain(assessment, kind, params.version) })
-    })
+    }, { all: true })
   } catch (e) {
     const res = refusal(e)
     if (res) return res

@@ -12,6 +12,7 @@
 //   For a problem the person can fix, return errorResult('…') from messages.js. Anything thrown is logged by name only
 //   and reported as a general error.
 const { withDb } = require('../lib/db')
+const catalog = require('../lib/assessment-catalog')
 const access = require('../lib/access')
 const { checkSchema, validate } = require('./validate')
 const { textResult, errorResult, refusal } = require('./messages')
@@ -78,10 +79,10 @@ function createRegistry (tools) {
     }
     let outcome
     try {
-      await withDb(params, async (client) => {
+      await catalog.withAssessments(params, async (client) => {
         const { allowed, reason } = await access.check(client, user)
         outcome = allowed === true ? await run(tool, { client, user, args, params }) : errorResult(refusal(user, reason))
-      })
+      }, { all: true })
     } catch (error) {
       logError(`${tool.name} access check or database`, error)
     }

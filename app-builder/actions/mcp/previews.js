@@ -9,7 +9,7 @@
 // scripts, send forms or leave the frame. It may open the print dialog (allow-modals), because templates have a Save as
 // PDF button. Images, fonts and styles may come from other sites, because templates use them.
 const crypto = require('crypto')
-const { withDb } = require('../lib/db')
+const catalog = require('../lib/assessment-catalog')
 const { createStore } = require('../lib/versions')
 const { deckDocument } = require('../lib/ai')
 const guideTests = require('../lib/guide-tests')
@@ -132,7 +132,9 @@ const shown = (output) => {
 
 async function templatePage (client, ref) {
   const [assessment, whose, versionId, revision] = ref.split('.')
-  if (!ADMIN_ASSESSMENT_IDS.includes(assessment)) return say(404, 'This assessment no longer exists.')
+  if (!ADMIN_ASSESSMENT_IDS.includes(assessment) && !catalog.addedOf(assessment)) {
+    return catalog.unreadable() ? say(502, 'This assessment can\'t be read right now. Try again in a few minutes.') : say(404, 'This assessment no longer exists.')
+  }
   const { live, draft } = await createStore(client).getState(whose === 'shared' ? '' : assessment, 'template')
   const isLive = versionId === 'live'
   if (!isLive && !(draft && draft.versionId === versionId && String(draft.revision) === revision)) {
@@ -189,7 +191,7 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
     if (kind === 'page' && opensOtherMode(params)) return say(404, 'This link is not valid. Ask Copilot for a new one.')
     if (Date.now() / 1000 >= Number(expires)) return say(400, 'This link has expired. Links work for 15 minutes. Ask Copilot for a new one.')
     let reply
-    await withDb(params, async (client) => { reply = await PAGE_OF[kind](client, ref) })
+    await catalog.withAssessments(params, async (client) => { reply = await PAGE_OF[kind](client, ref) }, { all: true })
     return reply
   } catch (error) {
     console.error('mcp preview failed:', error.name, error.httpStatusCode || error.code || '')

@@ -1,5 +1,5 @@
 // Changing content from a tool. Every edit goes through edit(), which saves it to a draft and never touches live
-// content; only publish_draft and restore_version do that.
+// content; only publish_draft, publish_assessment, restore_version and set_assessment_availability do that.
 //
 // A draft code is what the assistant carries from one call to the next: which draft, and which revision of it was seen.
 // edit() and show_draft return it. Someone who didn't start a draft gets its code only from show_draft, so nobody
@@ -8,7 +8,8 @@ const crypto = require('crypto')
 const { createStore, ContentError, hashOf } = require('../lib/versions')
 const { normalizeEmail } = require('../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../lib/settings')
-const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, nameOf, questionSetOf } = require('./content')
+const catalog = require('../lib/assessment-catalog')
+const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, isUnpublished, nameOf, questionSetOf } = require('./content')
 const { errorResult } = require('./messages')
 const { PAGE_CHARS, block, inline, paragraphs, splitText } = require('./text')
 const { diffOf, withMoves, changesText, pageNotes, warningLines, problemLines } = require('./describe')
@@ -90,6 +91,7 @@ const targetOf = (kind, args) => (kind === 'prompt' || (kind !== 'questions' && 
 /** "questions of the CJA self-guided assessment (self-guided)", "shared skill". */
 function contentName (kind, assessment) {
   if (kind === 'questions') return `questions of the ${bankName(assessment)}`
+  if (kind === 'assessment') return `name and texts of the ${nameOf(assessment)}`
   return assessment ? `${kind} of the ${nameOf(assessment)}` : `shared ${kind}`
 }
 
@@ -99,7 +101,14 @@ const by = (email, user) => {
   return user && who === normalizeEmail(user.email) ? `you (${who})` : who
 }
 const when = (at) => changed({ updatedAt: at }) || 'at a time that wasn\'t recorded'
-const verb = (kind) => (kind === 'questions' ? 'have' : 'has')
+const isMany = (kind) => kind === 'questions' || kind === 'assessment' // "questions", "name and texts"
+const verb = (kind) => (isMany(kind) ? 'have' : 'has')
+
+/** Says that there is a draft of an assessment that people added, for when nothing of it is live. '' when there is none. */
+async function draftNote (client, kind, assessment, user) {
+  const { draft } = await createStore(client).getState(catalog.addedOf(assessment).questions, kind)
+  return draft ? `There is a draft of ${isMany(kind) ? 'them' : 'it'}, last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. show_draft shows it.` : ''
+}
 
 /** Which assessments a change to this content reaches: { using, own }. */
 async function reachOf (store, kind, assessment) {
@@ -116,6 +125,8 @@ async function sharedLine (store, kind, assessment) {
     return both ? `This changes the ${assessmentOf(assessment).name} questions for both audiences: ${both}.` : ''
   }
   if (kind === 'prompt') return 'There is one prompt for all assessments: a change to it affects the wrap-up guide of every assessment.'
+  if (kind === 'assessment') return 'The name and texts are the same for both audiences. The key never changes.'
+  if (catalog.addedOf(assessment)) return `This ${kind} belongs to the ${nameOf(assessment)} only, and both audiences use it. Nothing else is affected.`
   if (assessment) return `This ${kind} belongs to the ${nameOf(assessment)} only. ${enabled() ? 'Nothing else is' : 'Other assessments aren\'t'} affected.`
   const { using, own } = await reachOf(store, kind, assessment)
   return [
@@ -136,10 +147,11 @@ function draftSummary (kind, { live, draft }) {
 function openDraft (kind, assessment, state, user) {
   const { draft } = state
   const own = draft.editor === normalizeEmail(user.email)
+  const unpublished = isUnpublished(assessment)
   return new Refusal(paragraphs(
     `There is already an open draft of the ${contentName(kind, assessment)}. It was last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. Your change was not saved.`,
-    `Compared with what is live:\n${block('summary', draftSummary(kind, state))}`,
-    `Ask the person what they want:\n- Continue this draft. Their change is added to it, and everything in it goes live together.\n- Publish this draft first, then make the change.\n- Discard this draft, then make the change.${own ? '' : '\nIt is a colleague\'s work, so suggest checking with them before publishing or discarding it.'}`,
+    `${unpublished ? 'What is in it' : 'Compared with what is live'}:\n${block('summary', draftSummary(kind, state))}`,
+    `Ask the person what they want:\n- Continue this draft. Their change is added to it, and everything in it goes live together.${unpublished ? '' : '\n- Publish this draft first, then make the change.'}\n- Discard this draft, then make the change.${own ? '' : '\nIt is a colleague\'s work, so suggest checking with them before publishing or discarding it.'}`,
     'Don\'t choose for them. For each of these, call show_draft first: it shows what is in the draft and gives the draft code.'
   ))
 }
@@ -195,6 +207,7 @@ const guarded = (handler) => async (context) => {
   }
 }
 
+const WHOLE = 'Show the person these changes. This assessment isn\'t live yet, so this goes live together with the rest of it. show_assessment_status shows what is still missing.'
 const PREVIEW_OFFER = 'Before publishing, offer to show the person the page with the draft questions in it. Nothing they enter there is saved. show_page_preview gives the link.'
 
 /* ---- editing ---- */
@@ -210,7 +223,7 @@ const sameDraft = (draft, code) => Boolean(draft) && draft.versionId === code.ve
 /**
  * Makes one change in a draft and resolves to the reply. Throws a Refusal (see guarded) when it can't be saved.
  *   context     { client, user } of the handler; the editor recorded is always the signed-in person
- *   kind        'questions', 'skill', 'prompt' or 'template'
+ *   kind        'questions', 'skill', 'prompt', 'template' or 'assessment' (the name and texts of an added one)
  *   assessment  its key, or '' for what is shared (see targetOf)
  *   code        the draft code the caller passed, if any
  *   change      (content, { live }) => { content, problems?, warnings?, notes?, moved? }, or a promise of it. Gets the draft's
@@ -238,7 +251,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
   const diff = kind === 'questions' ? withMoves(diffOf(kind, before, content), before, content, moved) : diffOf(kind, before, content)
   if (diff.same) {
     return paragraphs(
-      `This changes nothing: the ${contentName(kind, assessment)} already ${kind === 'questions' ? 'are' : 'is'} like that${draft ? ' in the draft' : ''}. Nothing was saved.`,
+      `This changes nothing: the ${contentName(kind, assessment)} already ${isMany(kind) ? 'are' : 'is'} like that${draft ? ' in the draft' : ''}. Nothing was saved.`,
       warnings.length > 0 && block('notes', warnings.map((w) => `- ${w}`).join('\n')),
       draft && codeLine(kind, assessment, draft)
     )
@@ -278,7 +291,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
     kind === 'questions' && PREVIEW_OFFER,
     kind === 'questions'
       ? questionsMessage(assessment, 'saved')
-      : 'Show the person these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
+      : isUnpublished(assessment) ? WHOLE : 'Show the person these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
     codeLine(kind, assessment, saved.draft)
   )
 }
@@ -286,7 +299,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 module.exports = {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED,
   draftArgument, appliesToArgument, targetOf,
-  PREVIEW_OFFER, edit, guarded, isLiveChange, refused, staleDraft,
+  PREVIEW_OFFER, WHOLE, edit, guarded, isLiveChange, refused, staleDraft,
   readDraftCode, seenCode, readSeenCode, codeLine,
-  contentName, by, when, verb, sharedLine, draftSummary
+  contentName, by, when, draftNote, isMany, verb, sharedLine, draftSummary
 }

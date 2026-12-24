@@ -35,6 +35,8 @@ const crypto = require('crypto')
 const questionBank = require('./questions')
 const kinds = require('./versions-kinds')
 const { ADMIN_ASSESSMENT_IDS } = require('../assessments/schema')
+const catalog = require('./assessment-catalog')
+const { ORDER, keyFor } = require('./assessment-ready')
 const { questionSetOf } = require('./question-sets')
 const { ensureIndexes } = require('./db')
 const { ContentError, SHARED, same, clone, hashOf, isNotFound, readOr, readOne } = require('./versions-util')
@@ -46,7 +48,9 @@ const INDEXES = [
   { spec: { assessment: 1, kind: 1, record: 1, status: 1, version: -1 }, options: {} },
   { spec: { versionId: 1 }, options: {} }
 ]
-const KINDS = Object.keys(kinds)
+// of an added assessment itself, not of its content: only in orgs that can have them (assessment-catalog.js)
+const CATALOG_KINDS = ['assessment', 'availability']
+const KINDS = Object.keys(kinds).filter((k) => !CATALOG_KINDS.includes(k))
 
 const MAX_NOTE = 500
 // the database takes documents up to 16 MB, and a publish in progress holds two snapshots
@@ -133,6 +137,7 @@ const withContent = (r, shared) => ({ ...summaryOf(r, shared), content: r.none ?
  *   skill     { name, text, files: [{ path, text }] }
  *   template  { text }
  *   prompt    { promptId, name, text }, shared by all assessments (the assessment argument is ignored)
+ *   assessment { name, title, intro, guideOutput } and availability { offline }, of an added assessment, by its id
  *
  * A skill or template saved without an assessment is the shared one, which the CJA assessments use while they have none
  * of their own. It is an item of its own: give '' (or nothing) as the assessment.
@@ -157,14 +162,19 @@ function createStore (client, options = {}) {
   // The questions of an assessment are one item whichever of its audiences is named. `stored` takes the name as it is saved,
   // to repair or look at questions that were kept separately before.
   function itemOf (assessment, kind, { stored = asStored } = {}) {
-    if (typeof kind !== 'string' || !has(kinds, kind)) throw new ContentError('invalid', `There is no content of this kind. Use one of: ${KINDS.join(', ')}.`, { errors: { kind: 'unknown' } })
+    if (typeof kind !== 'string' || !has(kinds, kind) || (CATALOG_KINDS.includes(kind) && !catalog.enabled())) throw new ContentError('invalid', `There is no content of this kind. Use one of: ${KINDS.join(', ')}.`, { errors: { kind: 'unknown' } })
     const adapter = kinds[kind]
+    if (CATALOG_KINDS.includes(kind)) {
+      if (!catalog.isId(assessment)) throw new ContentError('invalid', 'There is no added assessment with this name.', { errors: { assessment: 'unknown' } })
+      return { adapter, kind, assessment, shared: false, where: { assessment, kind }, id: `${assessment}:${kind}` }
+    }
     const given = assessment === undefined || assessment === null || assessment === '' || assessment === SHARED
-    if (given ? !(adapter.shared || adapter.sharedToo) : !ADMIN_ASSESSMENT_IDS.includes(assessment)) {
-      throw new ContentError('invalid', `There is no assessment with this name. Use one of: ${ADMIN_ASSESSMENT_IDS.join(', ')}.`, { errors: { assessment: 'unknown' } })
+    if (!asStored && catalog.partsOf(assessment) && !catalog.addedOf(assessment) && catalog.unreadable()) throw new Error(catalog.TRY_LATER)
+    if (given ? !(adapter.shared || adapter.sharedToo) : !ADMIN_ASSESSMENT_IDS.includes(assessment) && !catalog.addedOf(assessment) && !(asStored && catalog.partsOf(assessment))) {
+      throw new ContentError('invalid', `There is no assessment with this name. Use one of: ${[...ADMIN_ASSESSMENT_IDS, ...catalog.added().map((a) => a.questions)].join(', ')}.`, { errors: { assessment: 'unknown' } })
     }
     const shared = adapter.shared || given
-    const key = shared ? SHARED : kind === 'questions' && !stored ? questionSetOf(assessment) : assessment
+    const key = shared ? SHARED : kind === 'questions' && !stored ? questionSetOf(assessment) : catalog.contentKeyOf(assessment)
     return { adapter, kind, assessment: key, shared, where: { assessment: key, kind }, id: `${key}:${kind}` }
   }
 
@@ -530,6 +540,13 @@ function createStore (client, options = {}) {
     return stored
   }
 
+  // Whether an added assessment was never live, so nobody can have used what is saved for it. Such parts are left over from
+  // a first publish that broke off, and only they may ever be removed.
+  async function neverLive (id) {
+    if (await readOne(client.collection(catalog.COLLECTION), { key: catalog.aboutKey(id) })) return false
+    return !await readOne(col, { assessment: id, kind: 'assessment', record: 'history', status: { $in: ['published', 'publishing'] }, none: { $ne: true } })
+  }
+
   // Brings the history up to date with the live content: version 1 on first use, and a new version when live content
   // was changed some other way. Returns { live, latest, nextNumber }.
   async function sync (item, { editor, note } = {}) {
@@ -540,14 +557,16 @@ function createStore (client, options = {}) {
     let nextNumber = ((last && last.version) || 0) + 1
     if (!latest || latest.hash !== live.hash) {
       const before = latest ? contentOf(latest) : null
-      if (item.kind === 'questions' && before && before.questions.length && !live.content.questions.length) {
+      const parts = catalog.enabled() && catalog.partsOf(item.assessment)
+      const withdrawn = Boolean(parts) && !item.adapter.unitsOf(live.content).size && item.adapter.unitsOf(before).size > 0 && await neverLive(parts.id)
+      if (!withdrawn && item.kind === 'questions' && before && before.questions.length && !live.content.questions.length) {
         throw new ContentError('busy', 'No questions could be read, although there were some before. Nothing was changed. Try again in a few minutes.')
       }
       const left = last && last.status === 'failed' && (last.kept || []).length
       latest = await recordLive(item, live, nextNumber, latest
         ? {
-            source: 'outside',
-            note: note || (left ? 'Kept from a publish that failed, because it may have been answered' : 'Changed outside the content tools'),
+            source: withdrawn ? 'withdrawn' : 'outside',
+            note: note || (withdrawn ? 'Removed again before the assessment was ever live' : left ? 'Kept from a publish that failed, because it may have been answered' : 'Changed outside the content tools'),
             summary: item.adapter.diff(before, live.content).summary,
             editor,
             before
@@ -989,18 +1008,71 @@ function createStore (client, options = {}) {
    */
   async function discardDraft (assessment, kind, { versionId, revision, editor } = {}) {
     needRevision(versionId, revision)
-    return change(assessment, kind, async ({ item, live, draft }) => {
-      needDraft(item, draft)
-      checkRevision(item, draft, { versionId, revision })
-      const at = iso()
-      const { saveId, ...kept } = draft
-      // what was in it, for the history: discarded drafts can't be told apart without
-      const summary = await summaryOfDraft(item, live, draft)
-      const stored = await insertOnce(col, {
-        ...kept, _id: `d:${draft.versionId}:${draft.revision}`, record: 'history', ...newKeysOf(item, contentOf(draft), live.content), status: 'discarded', source: 'draft', discardedBy: editorOf(editor), summary, recordedAt: at, updatedAt: at
-      })
-      await removeDraft(draft)
-      return { discarded: summaryOf(stored, item.shared) }
+    return change(assessment, kind, async (ctx) => {
+      needDraft(ctx.item, ctx.draft)
+      checkRevision(ctx.item, ctx.draft, { versionId, revision })
+      return throwAway(ctx, editor)
+    })
+  }
+
+  async function throwAway ({ item, live, draft }, editor) {
+    const at = iso()
+    const { saveId, ...kept } = draft
+    // what was in it, for the history: discarded drafts can't be told apart without
+    const summary = await summaryOfDraft(item, live, draft)
+    const stored = await insertOnce(col, {
+      ...kept, _id: `d:${draft.versionId}:${draft.revision}`, record: 'history', ...newKeysOf(item, contentOf(draft), live.content), status: 'discarded', source: 'draft', discardedBy: editorOf(editor), summary, recordedAt: at, updatedAt: at
+    })
+    await removeDraft(draft)
+    return { discarded: summaryOf(stored, item.shared) }
+  }
+
+  /**
+   * Discards the draft of an added assessment that was never live, together with the parts that a publish which broke off
+   * already saved. Its draft goes last, so when this breaks off, calling it again finishes it. The assessment's lock is
+   * held all the time and proven before every batch, so it can't be published meanwhile. The history keeps a copy of
+   * everything. Refused when the assessment was ever live or another part has a draft.
+   * Returns { discarded, removed: the kinds of the parts that were removed }.
+   */
+  async function withdrawUnpublished (id, { versionId, revision, editor } = {}) {
+    needRevision(versionId, revision)
+    return change(id, 'assessment', async (whole) => {
+      needDraft(whole.item, whole.draft)
+      checkRevision(whole.item, whole.draft, { versionId, revision })
+      const stillUnpublished = async () => {
+        await guard(whole.held)
+        if (!await neverLive(id)) throw new ContentError('conflict', 'The assessment is live, so it can’t be thrown away.', { reason: 'was_live' })
+      }
+      const noDraft = (item, draft) => {
+        if (draft) throw new ContentError('conflict', `The ${item.adapter.label} ${item.kind === 'questions' ? 'have' : 'has'} a draft. Discard that first.`, { reason: 'draft_exists' })
+      }
+      const parts = ORDER.filter((kind) => kind !== 'assessment').map((kind) => ({ kind, key: keyFor(kind, id) }))
+      for (const { kind, key } of parts) {
+        const item = itemOf(key, kind)
+        noDraft(item, await readOne(col, { _id: `draft:${item.id}` }))
+      }
+      const removed = []
+      for (const { kind, key } of parts) {
+        await stillUnpublished()
+        const gone = await change(key, kind, async ({ item, held, draft, live }) => {
+          noDraft(item, draft)
+          const units = changesBetween(item, live.content, null)
+          if (!units.length) return false
+          try {
+            for (let i = 0; i < units.length; i += BATCH) {
+              await stillUnpublished()
+              await inBatches(held, units.slice(i, i + BATCH), (c) => writeUnit(item, c.key, live, null, {}))
+            }
+          } finally {
+            questionBank.forget(item.assessment)
+          }
+          await sync(item, { editor: editorOf(editor) })
+          return true
+        })
+        if (gone) removed.push(kind)
+      }
+      await stillUnpublished()
+      return { ...await throwAway(whole, editor), removed }
     })
   }
 
@@ -1259,7 +1331,7 @@ function createStore (client, options = {}) {
     return out
   }
 
-  return { getState, startDraft, saveDraft, discardDraft, diffDraft, publish, restore, saveLive, aside, history, getVersion, explain, compare, recover }
+  return { getState, startDraft, saveDraft, discardDraft, withdrawUnpublished, diffDraft, publish, restore, saveLive, aside, history, getVersion, explain, compare, recover }
 }
 
-module.exports = { createStore, ContentError, COLLECTION, INDEXES, KINDS, SHARED, MAX_NOTE, MAX_BYTES, NO_CONTENT_HASH, hashOf }
+module.exports = { createStore, ContentError, COLLECTION, INDEXES, KINDS, CATALOG_KINDS, SHARED, MAX_NOTE, MAX_BYTES, NO_CONTENT_HASH, hashOf }

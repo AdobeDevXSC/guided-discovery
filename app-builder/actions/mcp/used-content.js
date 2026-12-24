@@ -1,5 +1,6 @@
 // Which content a wrap-up guide of an assessment would use if its drafts were live: its own before the shared one (only
 // some assessments have a shared one), and a draft before the live content it replaces.
+const catalog = require('../lib/assessment-catalog')
 const { SHARED_SETTING_ASSESSMENTS } = require('../lib/settings')
 
 const filled = (kind, content) => Boolean(content) && (kind === 'questions' ? (content.questions || []).some((q) => q.retired !== true) : Boolean(content.text))
@@ -11,6 +12,12 @@ const filled = (kind, content) => Boolean(content) && (kind === 'questions' ? (c
  * `which` 'draft' or 'live' looks at only those.
  */
 async function usedContent (store, assessment, kind, which) {
+  // an added assessment that is set to plain guides has no use for a template
+  if (kind === 'template' && catalog.partsOf(assessment)) {
+    const { live, draft } = await store.getState(catalog.partsOf(assessment).id, 'assessment')
+    const about = which === 'live' || !draft ? live.content : draft.content
+    if (about && about.guideOutput === 'plain') return null
+  }
   const shared = kind === 'prompt'
   const from = (state, isShared) => {
     if (which !== 'live' && state.draft && filled(kind, state.draft.content)) {

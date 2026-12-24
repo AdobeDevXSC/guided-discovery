@@ -4,7 +4,7 @@
 // and its cells are kept for its owner to preview (store.js). A link works for LIFETIME_S and for one readable file.
 const crypto = require('crypto')
 const access = require('../../lib/access')
-const { withDb } = require('../../lib/db')
+const catalog = require('../../lib/assessment-catalog')
 const { SETTINGS_COLLECTION } = require('../../lib/settings')
 const { readOne } = require('../../lib/versions-util')
 const { hostOf } = require('../../../environments')
@@ -140,19 +140,25 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
   if (!assessment) return null
   try {
     const expected = signatureOf(params, namespace, [assessment, id, owner, expires])
-    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) || !ADMIN_ASSESSMENT_IDS.includes(assessment)) {
+    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) || (!ADMIN_ASSESSMENT_IDS.includes(assessment) && !catalog.partsOf(assessment))) {
       return reply(404, 'This upload link is not valid. Ask Copilot for a new one.')
     }
     if (Date.now() / 1000 >= Number(expires)) {
       return reply(400, 'This upload link has expired. Links work for 15 minutes. Ask Copilot for a new one.')
     }
-    if (String(params.__ow_method).toLowerCase() !== 'post') return page(assessment)
+    if (String(params.__ow_method).toLowerCase() !== 'post') {
+      if (!catalog.partsOf(assessment)) return page(assessment)
+      return await catalog.withAssessments(params, async (client) => (
+        await catalog.ensure(client, assessment, { drafts: true }) ? page(assessment) : reply(404, 'This upload link is not valid. Ask Copilot for a new one.')
+      ))
+    }
 
     const { bytes, problem } = bodyOf(params)
     if (problem) return reply(400, problem)
     const table = readFile(bytes)
-    const refusal = await withDb(params, async (client) => {
+    const refusal = await catalog.withAssessments(params, async (client) => {
       if (!await isOnList(client, owner)) return 'This upload link no longer works, because the access of the person who asked for it was changed or removed. Nothing was uploaded. Ask Copilot for a new link. If that is refused, someone who can use the admin viewer can give access again, under Settings.'
+      if (catalog.partsOf(assessment) && !await catalog.ensure(client, assessment, { drafts: true })) return 'This assessment doesn\'t exist any more. Nothing was uploaded.'
       await store.sweep(client)
       return await store.addUpload(client, { id, owner, assessment: questionSetOf(assessment), table }) ? null : 'This upload link was already used. Each link takes one file. Ask Copilot for a new one.'
     })

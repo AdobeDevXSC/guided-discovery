@@ -16,7 +16,7 @@ const OWN = 'this_assessment_only'
 const SHARED = 'shared'
 const LIVE = ['assessment_questions', 'app_settings', 'ai_prompts']
 const PROMPT = '11111111-1111-4111-8111-111111111111'
-const EDIT_TOOLS = tools.slice(tools.findIndex((t) => t.name === 'add_questions'))
+const EDIT_TOOLS = [...tools.slice(tools.findIndex((t) => t.name === 'add_questions')), ...(sharing ? require('../actions/mcp/tools/assessments') : [])]
 
 const saved = { ns: process.env.__OW_NAMESPACE, fetch: global.fetch }
 let db
@@ -94,7 +94,15 @@ const VALID = {
   show_template_preview: { assessment: SG },
   show_page_preview: { assessment: SG },
   start_test_guide: { assessment: SG },
-  show_test_guide: {}
+  show_test_guide: {},
+  // assessments that people add exist only with shared questions; see new-assessments.test.js
+  ...(sharing && {
+    create_assessment: { name: 'New' },
+    show_assessment_status: { assessment: 'new' },
+    update_assessment: { assessment: 'new', name: 'Newer' },
+    publish_assessment: { publish_code: 'x' },
+    set_assessment_availability: { assessment: 'new', status: 'offline' }
+  })
 }
 
 test('every tool is refused to someone not on the access list, and says what kind of change it makes', async () => {
@@ -105,7 +113,7 @@ test('every tool is refused to someone not on the access list, and says what kin
     expect(tool.open).toBeFalsy()
     const shows = tool.name.startsWith('show_')
     expect(tool.annotations.readOnlyHint).toBe(shows)
-    if (!shows) expect(tool.annotations.destructiveHint).toBe(/^(publish|discard|restore)_/.test(tool.name))
+    if (!shows) expect(tool.annotations.destructiveHint).toBe(/^(publish|discard|restore|set)_/.test(tool.name))
     expect(await no(tool.name, VALID[tool.name])).toContain('access')
   }
   expect(live()).toBe(before)

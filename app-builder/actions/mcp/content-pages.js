@@ -8,6 +8,10 @@ function contentPages (kind, content, file) {
   if (file !== undefined && kind !== 'skill') throw new Refusal('Only a skill has resource files.')
   if (!content) return { label: `It is empty: there was no ${kind} here.`, pages: [`(no ${kind})`] }
   if (kind === 'questions') return { label: `${plural(content.questions.length, 'question')}, retired ones included.`, pages: questionPages(content.questions) }
+  if (kind === 'assessment') {
+    const output = content.guideOutput === 'plain' ? 'plain: Claude lays out the guide itself, no template needed' : 'template: Claude\'s text is put into the template'
+    return { label: '', pages: splitText(`Name: ${content.name}\nTitle on the page: ${content.title}\nGuide output: ${output}\nIntroduction on the start screen:\n${content.intro || '(none)'}`) }
+  }
   const files = content.files || []
   const names = files.map((f) => `${f.path} (${plural(f.text.length, 'character')})`).join(', ')
   if (file !== undefined) {

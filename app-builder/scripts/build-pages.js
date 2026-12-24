@@ -33,6 +33,11 @@
 //                                 feature, where it takes the place of web-src/self-guided.html. Switching the feature
 //                                 on or off changes this file and the landing page, so run this script again.
 //
+// and the standard page, which shows any other assessment from its questions, from pages-master/standard-assessment.html:
+//   web-src/standard-assessment.html  the master as it is, with the current API base, wrap-up guide code and the
+//                                 dropdown lists of actions/assessments/options.json. It has no questions of its own:
+//                                 the assessment-page action adds them, and the name, title and audience.
+//
 // The guided discovery master also gets the live questions code (web-src/live-questions.snippet.js), which shows the
 // question bank's wording when the assessment-page action or the download adds it. Both pages carry the wording they
 // were built with (LIVE_SEED) for that. The build fails when a question or option of that seed has no counterpart on
@@ -62,6 +67,7 @@ const AEM_SEED = path.join(ROOT, 'scripts', 'aem-sites-questions.json')
 const LIVE_SEED = path.join(ROOT, 'test', 'fixtures', 'self-guided-questions.json')
 const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
 const ATTENDEES_MASTER = path.join(ROOT, 'pages-master', 'facilitator-attendees.html')
+const STANDARD_MASTER = path.join(ROOT, 'pages-master', 'standard-assessment.html')
 const LANDING = path.join(ROOT, 'web-src', 'index.html')
 const API_PATH = '/api/v1/web/marketingprototype'
 
@@ -829,6 +835,41 @@ function landing (html, config = envs.CONFIG) {
   return `${html.slice(0, a)}\n${environmentSections(config)}\n${html.slice(lineStart)}`
 }
 
+// The standard page has no questions, only places for them. It shows no score, and what is only for the facilitator-led
+// audience sits between facilitator only markers, so the check can tell that nobody else reads about it.
+const STANDARD_FILE = 'standard-assessment.html'
+const STANDARD_CONFIG = '<script type="application/json" id="assessment-config">{}</script>'
+const PROFILE_OPTIONS = /\/\*profile-options\*\/.*?\/\*end-profile-options\*\//g
+const SCORED = /\b(?:scor\w*|readiness|percent\w*)\b|\d\s?%/i
+const STANDARD_SNIPPET_EDITS = [
+  ["'-Analytics-Modernization-Guide'", 'GUIDE_NAME'],
+  ["BASE + '/guided-discovery", "API_BASE + '/guided-discovery"],
+  ["\n    if (window.CURRENT_PAGE_ID === 'onepager') renderOnePager();", '']
+]
+const TEST_HOOK = '/* ---- test hook:'
+
+function standardAssessment (master, snippet, config = envs.CONFIG, options = require('../actions/assessments/options.json')) {
+  master = unixLines(master)
+  const where = `pages-master/${STANDARD_FILE}`
+  const found = master.match(BASE_ANCHOR) || []
+  if (found.length !== 1 || found[0].startsWith("const BASE='")) throw new Error(`${where} must contain exactly once: the API base line (API_HOST_OUTSIDE_APP_BUILDER)`)
+  for (const line of [`const SOURCE='app-builder:/${STANDARD_FILE}';`, STANDARD_CONFIG, SLOT]) {
+    if (master.split(line).length !== 2) throw new Error(`${where} must contain exactly once: ${line.slice(0, 80)}`)
+  }
+  if ((master.match(PROFILE_OPTIONS) || []).length !== 1) throw new Error(`${where} has no single place for the dropdown lists`)
+  const lists = scriptJson({ countries: options.countries, primaryProducts: options.primaryProducts, industries: options.industries })
+  const org = envs.featureOrgs(MCP_FEATURE, config)[0] || config.primary
+  let html = replaceOnce(master, found[0], baseLine(config, org))
+  html = html.replace(PROFILE_OPTIONS, () => `/*profile-options*/${lists}/*end-profile-options*/`)
+  const [guide] = STANDARD_SNIPPET_EDITS.reduce((text, [from, to]) => replaceOnce(text, from, to), snippet).split(TEST_HOOK)
+  html = applyWrapUp(html, guide)
+  const scored = shownText(html).filter((text) => SCORED.test(text))
+  if (scored.length) throw new Error(`the standard page shows no score, but says: ${scored[0].slice(0, 80)}`)
+  const facilitated = shownText(cutFacilitatorOnly(html)).filter((text) => FACILITATED.test(text))
+  if (facilitated.length) throw new Error(`the standard page says this to people doing it alone: ${facilitated[0].slice(0, 80)}`)
+  return { file: STANDARD_FILE, html }
+}
+
 function write (file, html) {
   if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === html) return
   fs.writeFileSync(file, html)
@@ -842,16 +883,18 @@ function main () {
   const pages = build(master, snippet)
   const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
   const attendees = facilitatorAttendees(unixLines(fs.readFileSync(ATTENDEES_MASTER, 'utf8')), snippet)
-  for (const { file, html } of [...pages, aem, attendees, sharedSelfGuided(attendees.html)]) write(path.join(ROOT, 'web-src', file), html)
+  const standard = standardAssessment(fs.readFileSync(STANDARD_MASTER, 'utf8'), snippet)
+  for (const { file, html } of [...pages, aem, attendees, sharedSelfGuided(attendees.html), standard]) write(path.join(ROOT, 'web-src', file), html)
   // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
   if (masterPath === MASTER) write(MASTER, pages[0].html)
   write(AEM_MASTER, aem.html)
   write(ATTENDEES_MASTER, attendees.html)
+  write(STANDARD_MASTER, standard.html)
   write(LANDING, landing(fs.readFileSync(LANDING, 'utf8')))
 }
 
 if (require.main === module) main()
 module.exports = {
-  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, checkAttendeesQuestions, attendeesLiveSnippet, liveSeed, aemSeed, attendeesSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, sharedSelfGuided, landing, baseLine,
-  MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
+  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, checkAttendeesQuestions, attendeesLiveSnippet, liveSeed, aemSeed, attendeesSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, sharedSelfGuided, standardAssessment, landing, baseLine,
+  MASTER, AEM_MASTER, ATTENDEES_MASTER, STANDARD_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
 }
