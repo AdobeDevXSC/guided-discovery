@@ -33,6 +33,11 @@
 //                                 feature, where it takes the place of web-src/self-guided.html. Switching the feature
 //                                 on or off changes this file and the landing page, so run this script again.
 //
+// and the standard page, which shows any other assessment from its questions, from pages-master/standard-assessment.html:
+//   web-src/standard-assessment.html  the master as it is, with the current API base, wrap-up guide code and the
+//                                 dropdown lists of actions/assessments/options.json. It has no questions of its own:
+//                                 the assessment-page action adds them, and the name, title and audience.
+//
 // The guided discovery master also gets the live questions code (web-src/live-questions.snippet.js), which shows the
 // question bank's wording when the assessment-page action or the download adds it. Both pages carry the wording they
 // were built with (LIVE_SEED) for that. The build fails when a question or option of that seed has no counterpart on
@@ -62,6 +67,7 @@ const AEM_SEED = path.join(ROOT, 'scripts', 'aem-sites-questions.json')
 const LIVE_SEED = path.join(ROOT, 'test', 'fixtures', 'self-guided-questions.json')
 const AEM_MASTER = path.join(ROOT, 'pages-master', 'aem-facilitator.html')
 const ATTENDEES_MASTER = path.join(ROOT, 'pages-master', 'facilitator-attendees.html')
+const STANDARD_MASTER = path.join(ROOT, 'pages-master', 'standard-assessment.html')
 const LANDING = path.join(ROOT, 'web-src', 'index.html')
 const API_PATH = '/api/v1/web/marketingprototype'
 
@@ -756,28 +762,32 @@ function environmentPanel (env, pad, config = envs.CONFIG) {
   return panel.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
 }
 
-// How to add the content MCP server to GitHub Copilot, for orgs with the feature. Stage only: the
-// server isn't in Production yet.
-function copilotSection (env, pad) {
-  const section = `<section class="environment copilot" aria-labelledby="${env.org}-copilot-heading">
+// The guide for people who manage content, linked from the landing page
+const CONTENT_GUIDE = 'https://github.com/AdobeDevXSC/guided-discovery/blob/main/app-builder/docs/content-guide.md'
+
+// How to add the two content MCP servers of an org (Stage and Production) to GitHub Copilot, for orgs with the feature
+function copilotSection (org, stage, production, pad, config) {
+  const added = envs.hasFeature(org, SHARED_FEATURE, config) ? ' create whole new assessments,' : ''
+  const section = `<section class="environment copilot" aria-labelledby="${org}-copilot-heading">
   <div class="environment-heading">
-    <h2 id="${env.org}-copilot-heading">Connect GitHub Copilot</h2>
-    <span class="environment-label">Read only</span>
+    <h2 id="${org}-copilot-heading">Connect GitHub Copilot</h2>
+    <span class="environment-label">Manage content</span>
   </div>
   <div class="environment-content">
-    <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. You can ask it to show the questions, skill, prompt, templates, and scoring, and to give you the questions as a spreadsheet. It can't change anything yet, and it never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings.</p>
+    <p class="copilot-intro">Manage the assessments by chatting with GitHub Copilot: view and change questions, skills, prompts and templates,${added} preview them, publish them, and go back to an earlier version. Changes are saved as a draft until someone publishes them. It never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings. Stage and Production each have their own list.</p>
+    <p><a href="${CONTENT_GUIDE}" target="_blank" rel="noopener noreferrer">Read the guide for content owners</a></p>
     <h3>Server details</h3>
+    <p>Add Stage to try things out, and Production to change what people see. The type of both is HTTP.</p>
     <dl class="server-details">
-      <dt>Name</dt><dd><code>guided-discovery</code></dd>
-      <dt>Type</dt><dd>HTTP</dd>
-      <dt>URL</dt><dd><code>${env.host}${API_PATH}/mcp</code></dd>
+      <dt>Stage</dt><dd><code>guided-discovery-stage</code><br><code>${stage.host}${API_PATH}/mcp</code></dd>
+      <dt>Production</dt><dd><code>guided-discovery</code><br><code>${production.host}${API_PATH}/mcp</code></dd>
     </dl>
     <div class="copilot-steps">
       <div>
         <h3 class="copilot-client">In the GitHub Copilot app</h3>
         <ol>
           <li>Open <strong>Customize</strong>, then <strong>Installed</strong>.</li>
-          <li>Add an MCP server with the details above. Leave any client ID or secret blank.</li>
+          <li>Add an MCP server with the name and URL above. Leave any client ID or secret blank.</li>
           <li>Choose <strong>Sign in</strong> next to the server and use your Adobe work account.</li>
         </ol>
       </div>
@@ -813,7 +823,7 @@ function environmentSections (config = envs.CONFIG) {
     const hosts = mine.map((e) => new URL(e.host).hostname).join(' ')
     const primary = org === config.primary
     const sections = mine.map((e) => environmentPanel(e, 8, config))
-    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(mine.find((e) => e.target === 'production'), 8))
+    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(org, mine.find((e) => e.target === 'stage'), mine.find((e) => e.target === 'production'), 8, config))
     const panels = sections.join('\n')
     return `      <div class="environments" data-org="${org}" data-hosts="${hosts}"${primary ? ' data-primary' : ' hidden'}>\n${panels}\n      </div>`
   })
@@ -829,6 +839,41 @@ function landing (html, config = envs.CONFIG) {
   return `${html.slice(0, a)}\n${environmentSections(config)}\n${html.slice(lineStart)}`
 }
 
+// The standard page has no questions, only places for them. It shows no score, and what is only for the facilitator-led
+// audience sits between facilitator only markers, so the check can tell that nobody else reads about it.
+const STANDARD_FILE = 'standard-assessment.html'
+const STANDARD_CONFIG = '<script type="application/json" id="assessment-config">{}</script>'
+const PROFILE_OPTIONS = /\/\*profile-options\*\/.*?\/\*end-profile-options\*\//g
+const SCORED = /\b(?:scor\w*|readiness|percent\w*)\b|\d\s?%/i
+const STANDARD_SNIPPET_EDITS = [
+  ["'-Analytics-Modernization-Guide'", 'GUIDE_NAME'],
+  ["BASE + '/guided-discovery", "API_BASE + '/guided-discovery"],
+  ["\n    if (window.CURRENT_PAGE_ID === 'onepager') renderOnePager();", '']
+]
+const TEST_HOOK = '/* ---- test hook:'
+
+function standardAssessment (master, snippet, config = envs.CONFIG, options = require('../actions/assessments/options.json')) {
+  master = unixLines(master)
+  const where = `pages-master/${STANDARD_FILE}`
+  const found = master.match(BASE_ANCHOR) || []
+  if (found.length !== 1 || found[0].startsWith("const BASE='")) throw new Error(`${where} must contain exactly once: the API base line (API_HOST_OUTSIDE_APP_BUILDER)`)
+  for (const line of [`const SOURCE='app-builder:/${STANDARD_FILE}';`, STANDARD_CONFIG, SLOT]) {
+    if (master.split(line).length !== 2) throw new Error(`${where} must contain exactly once: ${line.slice(0, 80)}`)
+  }
+  if ((master.match(PROFILE_OPTIONS) || []).length !== 1) throw new Error(`${where} has no single place for the dropdown lists`)
+  const lists = scriptJson({ countries: options.countries, primaryProducts: options.primaryProducts, industries: options.industries })
+  const org = envs.featureOrgs(MCP_FEATURE, config)[0] || config.primary
+  let html = replaceOnce(master, found[0], baseLine(config, org))
+  html = html.replace(PROFILE_OPTIONS, () => `/*profile-options*/${lists}/*end-profile-options*/`)
+  const [guide] = STANDARD_SNIPPET_EDITS.reduce((text, [from, to]) => replaceOnce(text, from, to), snippet).split(TEST_HOOK)
+  html = applyWrapUp(html, guide)
+  const scored = shownText(html).filter((text) => SCORED.test(text))
+  if (scored.length) throw new Error(`the standard page shows no score, but says: ${scored[0].slice(0, 80)}`)
+  const facilitated = shownText(cutFacilitatorOnly(html)).filter((text) => FACILITATED.test(text))
+  if (facilitated.length) throw new Error(`the standard page says this to people doing it alone: ${facilitated[0].slice(0, 80)}`)
+  return { file: STANDARD_FILE, html }
+}
+
 function write (file, html) {
   if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === html) return
   fs.writeFileSync(file, html)
@@ -842,16 +887,18 @@ function main () {
   const pages = build(master, snippet)
   const aem = aemFacilitator(fs.readFileSync(AEM_MASTER, 'utf8'), snippet)
   const attendees = facilitatorAttendees(unixLines(fs.readFileSync(ATTENDEES_MASTER, 'utf8')), snippet)
-  for (const { file, html } of [...pages, aem, attendees, sharedSelfGuided(attendees.html)]) write(path.join(ROOT, 'web-src', file), html)
+  const standard = standardAssessment(fs.readFileSync(STANDARD_MASTER, 'utf8'), snippet)
+  for (const { file, html } of [...pages, aem, attendees, sharedSelfGuided(attendees.html), standard]) write(path.join(ROOT, 'web-src', file), html)
   // the masters carry the current API base and wrap-up code too, so the copies handed over for hosting are current
   if (masterPath === MASTER) write(MASTER, pages[0].html)
   write(AEM_MASTER, aem.html)
   write(ATTENDEES_MASTER, attendees.html)
+  write(STANDARD_MASTER, standard.html)
   write(LANDING, landing(fs.readFileSync(LANDING, 'utf8')))
 }
 
 if (require.main === module) main()
 module.exports = {
-  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, checkAttendeesQuestions, attendeesLiveSnippet, liveSeed, aemSeed, attendeesSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, sharedSelfGuided, landing, baseLine,
-  MASTER, AEM_MASTER, ATTENDEES_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
+  build, applyLiveQuestions, checkPageQuestions, checkAemQuestions, checkAttendeesQuestions, attendeesLiveSnippet, liveSeed, aemSeed, attendeesSeed, selfGuided, facilitator, aemFacilitator, facilitatorAttendees, sharedSelfGuided, standardAssessment, landing, baseLine,
+  MASTER, AEM_MASTER, ATTENDEES_MASTER, STANDARD_MASTER, SNIPPET, LANDING, BASE_LINE, SYNC_END, WRAP_START, WRAP_END, LIVE_START, LIVE_END, ENV_START, ENV_END, GUARD_START, GUARD_END, GUARD_STOP
 }

@@ -6,7 +6,7 @@ import {
 import { unzipSync } from 'fflate';
 import { fmt } from './Detail';
 import ContentHistory from './ContentHistory';
-import { TITLES } from './datasets';
+import { ADDED, TITLES } from './datasets';
 
 // Files in a skill zip that are read as resources; anything else (images, binaries) is skipped.
 const TEXT_FILE = /\.(md|markdown|txt|json|ya?ml|csv|tsv|html?|xml|css|js|ts|py|sql)$/i;
@@ -162,12 +162,22 @@ const WRAPUP_SCOPES = [
   { value: 'aem-sites', label: TITLES['aem-sites'] },
 ];
 const SHARED_FALLBACK = ['self-guided', 'facilitator-led'];
+// an assessment that people added has one skill and one template for both audiences
+const wrapupScopes = () => [...WRAPUP_SCOPES, ...ADDED.map((a) => ({ value: a.questions, label: `${a.name} (both audiences)` }))];
+const addedAt = (assessment) => ADDED.find((a) => a.questions === assessment);
+
+export function NotLive({ name }) {
+  return <p className="muted small notice" role="status">{name} isn&rsquo;t live yet, so its content is changed and published through Copilot. Drafts are shown in the history.</p>;
+}
 
 // Says which skill/template a wrap-up of the chosen assessment uses when it differs from what is shown.
 function InUseNote({
   kind, assessment, saved, inUse,
 }) {
   if (!assessment || saved) return null;
+  const added = addedAt(assessment);
+  if (added && !added.published) return null;
+  if (added && kind === 'template' && added.guideOutput === 'plain') return <p className="muted small">No template is needed: the guide output of this assessment is plain, so Claude lays out each guide itself.</p>;
   if (inUse) return <p className="muted small">None saved for this assessment; its wrap-ups use the shared CJA {kind}.</p>;
   return (
     <p className="error small" role="status">
@@ -214,7 +224,9 @@ function TemplateCard({
     setMessage({ ok: true, text: 'Template saved. New wrap-ups will use it.' });
   });
   const show = () => run('preview the template', async () => {
-    const res = await previewTemplate({ token, org, template: { text } });
+    const res = await previewTemplate({
+      token, org, template: { text }, ...(addedAt(assessment) && { assessment }),
+    });
     setPreview({ html: res.html, fields: res.fields });
   });
   const remove = () => run('remove the template', async () => {
@@ -665,10 +677,11 @@ export default function SettingsPage({ token, org, profile }) {
               <label>
                 Wrap-up skill and template for
                 <select value={assessment} onChange={(e) => setAssessment(e.target.value)} disabled={state.loading}>
-                  {WRAPUP_SCOPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {wrapupScopes().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
             </section>
+            {addedAt(assessment) && !addedAt(assessment).published && <NotLive name={addedAt(assessment).name} />}
             <SkillCard
               key={`skill-${assessment}`}
               token={token}

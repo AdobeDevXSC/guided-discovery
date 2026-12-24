@@ -124,7 +124,7 @@ describe('pages as the deploy builds them', () => {
   test('the deploy stops when a page lost a place the actions need', () => {
     const { problems } = require('../scripts/check-built-pages')
     const { builtPages } = require('../actions/lib/assessment-pages')
-    const files = Object.fromEntries(builtPages().map((p) => [p.file, built(p.file)]))
+    const files = Object.fromEntries([...builtPages().map((p) => p.file), 'standard-assessment.html'].map((file) => [file, built(file)]))
     const exists = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
     const read = jest.spyOn(fs, 'readFileSync').mockImplementation((file) => files[path.basename(file)])
     const fine = problems('dist')
@@ -156,7 +156,7 @@ describe('pages as the deploy builds them', () => {
     const copied = copy.mock.calls
     exists.mockRestore()
     copy.mockRestore()
-    expect(copied).toEqual(['self-guided-shared.html', 'facilitator-attendees.html'].map((file) => [path.join(__dirname, '..', 'web-src', file), path.join('dist', file)]))
+    expect(copied).toEqual(['self-guided-shared.html', 'facilitator-attendees.html', 'standard-assessment.html'].map((file) => [path.join(__dirname, '..', 'web-src', file), path.join('dist', file)]))
   })
 })
 

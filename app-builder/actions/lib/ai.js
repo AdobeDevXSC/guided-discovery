@@ -6,6 +6,7 @@
 // sends it with the chosen prompt and stores Claude's reply on the same record. Contact details
 // (name, email, phone) are never part of the input.
 const questions = require('./questions')
+const catalog = require('./assessment-catalog')
 const SCORING = require('./scoring-rules')
 
 const ANALYSES_COLLECTION = 'ai_analyses'
@@ -52,16 +53,22 @@ function computedFacts ({ assessment, response, profile }) {
     email,
     contactLine: [contactName, email].filter(Boolean).join(' | '),
     date: when.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }),
-    readinessPct: typeof r.readinessPct === 'number' ? Math.round(r.readinessPct * 100) : null,
-    band: r.headline ? labelOf(rules.headlines, r.headline) : '',
-    engagement: size ? { label: size.label, title: size.title, duration: size.duration } : (r.engagement ? { label: words(r.engagement), title: '', duration: '' } : null),
-    capabilities: caps,
-    capabilityCount: caps.length,
+    // assessments that people added have no score, so these don't exist for them (SCORE_FIELDS)
+    ...(catalog.partsOf(assessment)
+      ? { assessmentName: (catalog.addedOf(assessment) || {}).name || '' }
+      : {
+          readinessPct: typeof r.readinessPct === 'number' ? Math.round(r.readinessPct * 100) : null,
+          band: r.headline ? labelOf(rules.headlines, r.headline) : '',
+          engagement: size ? { label: size.label, title: size.title, duration: size.duration } : (r.engagement ? { label: words(r.engagement), title: '', duration: '' } : null),
+          capabilities: caps,
+          capabilityCount: caps.length
+        }),
     attendees: attendeeLines(response, p)
   }
 }
 
-const attendeeList = (response) => (Array.isArray(response && response.attendees) ? response.attendees : [])
+// The self-guided audience of an assessment that people added has no attendees.
+const attendeeList = (response) => (Array.isArray(response && response.attendees) && (catalog.partsOf(response.assessment) || {}).type !== 'self-guided' ? response.attendees : [])
   .filter((a) => a && typeof a === 'object')
 
 /**
@@ -113,6 +120,11 @@ const ASSESSMENT_LABELS = {
   'facilitator-led': 'Adobe Analytics to Customer Journey Analytics facilitator-led assessment',
   'aem-sites': 'Adobe Experience Manager Sites modernization assessment'
 }
+const assessmentLabel = (key) => {
+  if (ASSESSMENT_LABELS[key]) return ASSESSMENT_LABELS[key]
+  const [added, parts] = [catalog.addedOf(key), catalog.partsOf(key)]
+  return added && parts ? `${added.fullName} (${parts.type})` : key
+}
 const VIEW_LABELS = { executive: 'executive session', practitioner: 'practitioner session' }
 const words = (id) => String(id || '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())
 const labelOf = (list, id) => ((list || []).find((x) => x.id === id) || {}).label || words(id)
@@ -148,12 +160,12 @@ function resultLines (assessment, result) {
 
 /**
  * The assessment as plain text for the model: every section and question in page order with its
- * full text, its help text when it has one, and the answer labels ("Not answered" when empty), then the scored result.
+ * full text, its help text when it has one, and the answer labels ("Not answered" when empty), then the scored result, if it has one.
  */
 function buildInput ({ assessment, response, sections }) {
   const sheet = questions.answerSheet(sections, response.sections)
   const out = [
-    `Assessment: ${ASSESSMENT_LABELS[assessment] || assessment}${response.view ? ` (${VIEW_LABELS[response.view] || response.view})` : ''}`,
+    `Assessment: ${assessmentLabel(assessment)}${response.view ? ` (${VIEW_LABELS[response.view] || response.view})` : ''}`,
     `Status: ${response.status}${response.completedAt ? `, completed ${response.completedAt}` : ''}`,
     ...[attendeeSummary(response)].filter(Boolean),
     ''
@@ -173,7 +185,8 @@ function buildInput ({ assessment, response, sections }) {
       out.push('')
     }
   }
-  out.push('## Result', '', ...resultLines(assessment, response.result))
+  if (catalog.partsOf(assessment)) out.pop() // no score, so no result
+  else out.push('## Result', '', ...resultLines(assessment, response.result))
   return out.join('\n')
 }
 

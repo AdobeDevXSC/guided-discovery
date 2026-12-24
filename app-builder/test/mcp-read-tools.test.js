@@ -173,14 +173,16 @@ describe('show_questions', () => {
     const total = Number(/Page 1 of (\d+)/.exec(pages[0])[1])
     for (let page = 2; page <= total; page++) pages.push(await read('show_questions', { assessment: 'self-guided', page }))
     const all = pages.map((p) => blockOf('QUESTIONS', p)).join('\n\n')
-    // settings of the page and the scoring, which one sentence at the end covers
+    // settings of the page and the scoring, which one sentence in the question covers
     const SETTINGS = ['bucket', 'capabilities', 'differentFrom', 'filterByQuestion', 'firstForFocus', 'gauge', 'upgradeCapabilities', 'upgradeFrom']
     const NOT_WORDING = ['assessment', 'display', 'createdAt', 'updatedAt', 'updatedBy']
     const texts = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : [])
     const seen = new Set()
     for (const q of data.assessment_questions.filter((x) => x.assessment === 'self-guided')) {
       const part = all.split(/\n\n(?=\d+\. |SECTION)/).find((p) => p.includes(`Key: ${q.questionId}\n`))
-      expect(part).not.toMatch(/saved as:|sourceId/)
+      expect(part).not.toMatch(/for support|sourceId/)
+      const hasSettings = [q, ...(q.options || [])].some((from) => SETTINGS.some((k) => from[k] && texts(from[k]).length))
+      if (hasSettings) expect(part).toContain('Extra settings: this question has some')
       const { options = [], choices = [], section, sectionTitle, ...own } = q
       for (const from of [own, ...options, ...choices]) {
         for (const [key, value] of Object.entries(from)) {
@@ -191,7 +193,7 @@ describe('show_questions', () => {
       }
     }
     expect([...seen]).toEqual(expect.arrayContaining(['groupHeading', 'outsideTitle', 'outsideMessage', 'guidedTitle', 'noteLabel', 'mapping', ...SETTINGS]))
-    expect(pages[0]).toContain('Settings for the scoring and the page aren\'t listed either')
+    expect(all.match(/Extra settings:/g).length).toBeLessThan(20)
     expect(all).toContain('Heading above the question: A few questions to start')
     expect(all).toContain('Mapping field: productListItems.SKU')
   })
@@ -204,7 +206,7 @@ describe('show_questions', () => {
     q.options[1].mapping = { target: 'T', extra: 'E' }
     q.options[2].note = { html: 'Not plain text' }
     const text = await read('show_questions', { assessment: 'aem-sites', question: 'q2-1' })
-    expect(text).toMatch(/text that isn't shown here, saved as: footnote; hint, mapping\.extra, note \(on options\)\n/)
+    expect(text).toMatch(/text that can't be shown or changed here \(for support: footnote; hint, mapping\.extra, note \(on options\)\)\n/)
   })
 
   test('names the valid sections and questions', async () => {

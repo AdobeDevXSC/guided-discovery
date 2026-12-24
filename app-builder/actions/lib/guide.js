@@ -1,6 +1,7 @@
 const ai = require('./ai')
 const settings = require('./settings')
 const template = require('./template')
+const catalog = require('./assessment-catalog')
 const { findOneOrNull } = require('./db')
 const { readOr, readOne } = require('./versions-util')
 
@@ -64,15 +65,18 @@ async function findSetting (store, base, assessment) {
   return null
 }
 
-/** The skill, prompt and template a wrap-up of this assessment uses. */
+/** The skill, prompt and template a wrap-up of this assessment uses. A saved template isn't used where the guide is plain. */
 async function loadConfiguration (client, assessment) {
+  const added = await catalog.ensure(client, assessment)
   const store = client.collection(settings.SETTINGS_COLLECTION)
   return {
     skill: await findSetting(store, settings.SKILL_KEY, assessment),
     prompt: sharedPrompt(await currentPrompts(client, [], { lenient: true })),
-    template: await findSetting(store, settings.TEMPLATE_KEY, assessment)
+    template: added && added.guideOutput === 'plain' ? null : await findSetting(store, settings.TEMPLATE_KEY, assessment)
   }
 }
+
+const defaultPrompt = (assessment) => (catalog.partsOf(assessment) ? ai.WRAPUP_PROMPT.replace('Analytics Modernization Guide', 'guide') : ai.WRAPUP_PROMPT)
 
 function prepare ({ assessment, response, profile, sections, skill, prompt, template: savedTemplate }) {
   const templateText = savedTemplate && savedTemplate.text ? savedTemplate.text : null
@@ -85,10 +89,10 @@ function prepare ({ assessment, response, profile, sections, skill, prompt, temp
   return {
     ...(prompt && prompt.promptId ? { promptId: prompt.promptId } : {}),
     promptName: prompt && prompt.name ? prompt.name : 'Wrap-up guide',
-    promptText: prompt && prompt.text ? prompt.text : ai.WRAPUP_PROMPT,
+    promptText: prompt && prompt.text ? prompt.text : defaultPrompt(assessment),
     skillName: skill.name || '',
     systemText: settings.skillSystemText(skill) +
-      (templateText ? template.outputInstructions(templateText) : ''),
+      (templateText ? template.outputInstructions(templateText, { scored: !catalog.partsOf(assessment) }) : ''),
     input,
     ...(templateText
       ? {
@@ -99,4 +103,4 @@ function prepare ({ assessment, response, profile, sections, skill, prompt, temp
   }
 }
 
-module.exports = { comparePrompts, sharedPrompt, currentPrompts, findSetting, loadConfiguration, prepare }
+module.exports = { comparePrompts, sharedPrompt, currentPrompts, findSetting, loadConfiguration, defaultPrompt, prepare }

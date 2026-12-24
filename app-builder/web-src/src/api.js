@@ -49,6 +49,19 @@ export async function deleteRecords({
   });
 }
 
+/**
+ * Every assessment, the ones people added included, as { assessments, unreadable }; null where the server can't have added
+ * ones. `unreadable`: the server couldn't read the added ones just now, so they are missing from the list.
+ */
+export async function fetchCatalog({ token, org }) {
+  try {
+    return await call(`${ENDPOINT}?dataset=assessment-catalog`, { headers: authHeaders(token, org) });
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+
 /** The question bank for an assessment, in page order. */
 export async function fetchQuestions({ token, org, assessment }) {
   const qs = new URLSearchParams({ dataset: 'questions', assessment });
@@ -276,6 +289,8 @@ export async function saveTemplate({
 }
 
 /** The template filled with placeholder text -> { html, fields }; nothing is saved or sent to Claude. */
-export async function previewTemplate({ token, org, template }) {
-  return postAdmin(token, org, { op: 'template-preview', template });
+export async function previewTemplate({
+  token, org, template, assessment,
+}) {
+  return postAdmin(token, org, { op: 'template-preview', template, ...(assessment && { assessment }) });
 }

@@ -16,6 +16,6 @@ const WHY = {
 const CANNOT_CHECK = 'your access to manage Guided Discovery content can\'t be checked right now. Try again in a few minutes.'
 
 /** Why this person can't manage content. Without a reason, their access couldn't be checked. */
-const refusal = (user, reason) => `You're signed in as ${who(user)}, but ${WHY[reason] || CANNOT_CHECK}`
+const refusal = (user, reason) => `You're signed in as ${who(user)}, but ${Object.hasOwn(WHY, String(reason)) ? WHY[reason] : CANNOT_CHECK}`
 
 module.exports = { textResult, errorResult, who, refusal }

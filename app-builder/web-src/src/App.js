@@ -1,20 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import useShellAuth from './useShellAuth';
 import {
-  fetchRecords, deleteRecord, deleteRecords, fetchAnswersExport,
+  fetchCatalog, fetchRecords, deleteRecord, deleteRecords, fetchAnswersExport,
 } from './api';
 import { toCsv, download } from './csv';
 import Detail from './Detail';
 import QuestionsPage from './QuestionsPage';
 import ApiDocs from './ApiDocs';
-import SettingsPage from './SettingsPage';
+import SettingsPage, { NotLive } from './SettingsPage';
 import LlmLogPage from './LlmLogPage';
 import AnswerErrorsPage from './AnswerErrorsPage';
-import { ASSESSMENTS, ASSESSMENT_GROUPS, answerColumns } from './datasets';
+import createCatalogReader from './catalogReads';
+import { ASSESSMENTS, ASSESSMENT_GROUPS, answerColumns, setAdded } from './datasets';
 import { ENV_NAME } from './apiDocsData';
 import { shellOrgFor } from '../../environments';
 import './App.css';
 
+const readCatalog = createCatalogReader(fetchCatalog);
 const ASSESSMENT_KEYS = Object.keys(ASSESSMENTS);
 // STAGE, PROD, or the standby org's, e.g. MARKETING STAGE
 const ENVIRONMENT_LABEL = ENV_NAME.replace(/Production$/, 'Prod').toUpperCase();
@@ -22,7 +24,9 @@ const ENVIRONMENT_LABEL = ENV_NAME.replace(/Production$/, 'Prod').toUpperCase();
 // The assessment tabs, grouped by product (CJA, AEM Sites). Used by Profiles and Questions.
 function AssessmentTabs({ assessment, onSwitch }) {
   if (ASSESSMENT_KEYS.length < 2) return null;
+  const { added } = ASSESSMENTS[assessment];
   return (
+    <>
     <nav className="tabs no-print" aria-label="Assessment">
       {ASSESSMENT_GROUPS.map((group) => (
         <div key={group.name} className="tab-group" role="group" aria-label={group.name}>
@@ -43,6 +47,8 @@ function AssessmentTabs({ assessment, onSwitch }) {
         </div>
       ))}
     </nav>
+    {added && !added.published && <NotLive name={added.name} />}
+    </>
   );
 }
 
@@ -134,7 +140,10 @@ function Notice({ title, children }) {
 export default function App() {
   const auth = useShellAuth();
   const view = useView();
-  const [assessment, setAssessment] = useState(ASSESSMENT_KEYS[0]);
+  const [chosen, setAssessment] = useState(ASSESSMENT_KEYS[0]);
+  const [, setCatalogReads] = useState(0);
+  // an added assessment that was thrown away has no tab any more
+  const assessment = ASSESSMENTS[chosen] ? chosen : ASSESSMENT_KEYS[0];
   const ds = ASSESSMENTS[assessment];
   const { dataset } = ds;
   const [checked, setChecked] = useState(() => new Set());
@@ -147,6 +156,15 @@ export default function App() {
   const [selected, setSelected] = useState(null);
 
   const { token, org } = auth;
+  useEffect(() => {
+    if (auth.status !== 'ready') return undefined;
+    const refresh = () => readCatalog({ token, org })
+      .then((list) => { if (list !== undefined) { setAdded(list); setCatalogReads((n) => n + 1); } })
+      .catch((e) => console.error('could not load the added assessments:', e.message)); // the tabs that are there stay
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [auth.status, token, org, view]);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);

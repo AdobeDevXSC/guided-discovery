@@ -37,9 +37,9 @@ const needed = (value, what) => {
 /**
  * The data to inject, from the sections of the bank (the Map `sectionsOf` returns, or a draft in the same shape).
  * `skip`: a Set of keys, 'section.question' or 'section.question.option', that the page leaves out.
- * Throws when they can't be shown, so a page never shows half of a broken set.
+ * Throws when they can't be shown, so a page never shows half of a broken set. `mayBeEmpty`: having none in use is fine.
  */
-function liveData (assessment, sections, { preview = false, skip = new Set(), now = new Date() } = {}) {
+function liveData (assessment, sections, { preview = false, mayBeEmpty = false, skip = new Set(), now = new Date() } = {}) {
   const retired = []
   const out = []
   for (const { data } of sections.values()) {
@@ -60,7 +60,7 @@ function liveData (assessment, sections, { preview = false, skip = new Set(), no
     }
     out.push({ section, title: text(data.eyebrow, `${section} title`), questions })
   }
-  if (!out.some((s) => s.questions.length)) throw new Error('no questions')
+  if (!mayBeEmpty && !out.some((s) => s.questions.length)) throw new Error('no questions')
   const version = crypto.createHash('sha256').update(JSON.stringify([out, retired])).digest('hex').slice(0, 16)
   return { v: 1, assessment, version, date: now.toISOString(), ...(preview ? { preview: true } : {}), sections: out, retired }
 }
@@ -101,4 +101,4 @@ async function withLiveQuestions (html, params, assessment, { questions = publis
   }
 }
 
-module.exports = { SLOT, MAX_BYTES, scriptJson, liveData, insertLive, withLiveQuestions }
+module.exports = { SLOT, MAX_BYTES, READ_MS, within, scriptJson, liveData, insertLive, withLiveQuestions }

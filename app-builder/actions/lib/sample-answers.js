@@ -4,6 +4,7 @@ const SCORING = require('./scoring-rules')
 const { computeSummary } = require('./scoring')
 const { sectionsFrom } = require('./questions')
 const { VIEWS } = require('../guided-discovery/schema')
+const { partsOf } = require('./assessment-catalog')
 
 // The attendees have no emails: a guide never uses them.
 const PROFILE = Object.freeze({
@@ -94,13 +95,14 @@ function sampleResponse (assessment, docs, completedAt) {
   const allIds = new Set(docs.map((d) => d.questionId))
   const answers = Object.fromEntries([...sections].map(([id, { data }]) => [id, { answers: answerSection(id, data.questions, wanted, allIds) }]))
   const scored = rules && Object.fromEntries(rules.sections.map((id) => [id, sections.has(id) ? sections.get(id).data : {}]))
-  const withFacilitator = Boolean(VIEWS[assessment])
+  const views = VIEWS[assessment]
+  const withFacilitator = Boolean(views) || (partsOf(assessment) || {}).type === 'facilitator-led'
   return {
     profile: { ...PROFILE },
     sections,
     response: {
       assessment,
-      ...(withFacilitator ? { view: VIEWS[assessment][0], attendees: ATTENDEES.map((a) => ({ ...a })) } : {}),
+      ...(withFacilitator ? { ...(views ? { view: views[0] } : {}), attendees: ATTENDEES.map((a) => ({ ...a })) } : {}),
       status: 'completed',
       completedAt,
       sections: answers,

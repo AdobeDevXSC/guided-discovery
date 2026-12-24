@@ -37,11 +37,30 @@ const EXTRA_COLUMNS = [
   { label: 'Retired', used: (q) => q.retired === true, value: (q) => (q.retired === true ? 'Yes' : 'No') }
 ]
 
+// The CJA pages have this heading of their own for a section whose saved title nobody has changed.
+const PAGE_HEADINGS = { 'Start here · Technology-agnostic': 'Discovery' }
+const pageHeading = (title) => PAGE_HEADINGS[title] || title
+
+/**
+ * The title that visitors see for each section, as a Map by section key. Questions of one section can have different
+ * titles saved, because they were added at different times; the pages show the one of the first question in use.
+ */
+function sectionTitlesOf (questions) {
+  const titles = new Map()
+  const inOrder = [...questions].sort((a, b) => Boolean(a.retired) - Boolean(b.retired) || (a.sectionOrder - b.sectionOrder) || (a.order - b.order) || 0)
+  for (const q of inOrder) {
+    const title = q.sectionTitle || q.section
+    if (!titles.has(q.section)) titles.set(q.section, pageHeading(title))
+  }
+  return titles
+}
+
 const table = (columns, rows) => ({ columns: columns.map(({ label, value }) => ({ label, value })), rows })
 
-/** Every question given, in page order: { columns:[{label, value(row)}], rows }. */
+/** Every question given, in page order, with one title per section: { columns:[{label, value(row)}], rows }. */
 function questionTable (questions) {
-  return table([...COLUMNS, ...EXTRA_COLUMNS.filter((c) => questions.some(c.used))], questions)
+  const titles = sectionTitlesOf(questions)
+  return table([...COLUMNS, ...EXTRA_COLUMNS.filter((c) => questions.some(c.used))], questions.map((q) => ({ ...q, sectionTitle: titles.get(q.section) })))
 }
 
 const NOTES = [
@@ -74,4 +93,4 @@ function templateTable () {
   return table(columns, [...NOTES.map((note) => ({ note })), ...EXAMPLES])
 }
 
-module.exports = { TYPE_LABELS, questionTable, templateTable }
+module.exports = { TYPE_LABELS, pageHeading, sectionTitlesOf, questionTable, templateTable }

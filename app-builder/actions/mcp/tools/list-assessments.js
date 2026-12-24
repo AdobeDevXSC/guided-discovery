@@ -1,4 +1,7 @@
+const { createStore } = require('../../lib/versions')
 const settings = require('../../lib/settings')
+const catalog = require('../../lib/assessment-catalog')
+const ready = require('../../lib/assessment-ready')
 const { isScored } = require('../../lib/scoring-explain')
 const { ADMIN_ASSESSMENT_IDS, ASSESSMENTS, enabled, entryOf, typeOf, nameOf, isDraft, showQuestions, sectionsOf, loadSetting, changed } = require('../content')
 const { pageLinks } = require('../rebuild')
@@ -74,6 +77,31 @@ async function describeWhole (client, entry) {
   ].join('\n')
 }
 
+// The changes in the drafts of an assessment that isn't live yet.
+async function draftChanges (client, id) {
+  const store = createStore(client)
+  const drafts = await Promise.all(ready.ORDER.map(async (kind) => (await store.getState(ready.keyFor(kind, id), kind)).draft))
+  return drafts.flatMap((d, i) => (d ? [{ what: `its ${ready.ORDER[i] === 'assessment' ? 'name or texts' : ready.ORDER[i]}`, doc: { updatedAt: d.updatedAt, updatedBy: d.editor } }] : []))
+}
+
+// An assessment that people added: one skill and one template for both audiences.
+async function describeAdded (client, entry) {
+  const docs = await showQuestions(client, entry.questions)
+  const skill = await loadSetting(client, settings.SKILL_KEY, entry.questions)
+  const template = await loadSetting(client, settings.TEMPLATE_KEY, entry.questions)
+  const status = !entry.published ? 'draft: not live yet, nobody can start it' : entry.offline ? 'offline: nobody can start it' : 'live'
+  return [
+    `${entry.called}${entry.fullName === entry.name ? '' : ` (${entry.fullName})`}, key: ${entry.id}`,
+    `- Status: ${status}`,
+    entry.published ? `${countLine(docs)}, the same for both audiences` : '- Its drafts: show_assessment_status shows what is ready and what is missing',
+    `- Audiences: ${entry.audiences.map((x) => x.type).join(' and ')}, with the same skill and guide output`,
+    ...(entry.published ? [`- Skill: ${used(skill)}`, `- Guide output: ${entry.guideOutput === 'plain' ? 'plain, laid out by Claude' : 'its template'}`] : []),
+    '- Scored: no',
+    lastLine([...asChanges(docs), { what: 'its skill', doc: skill.doc }, { what: 'its template', doc: template.doc }, ...(entry.published ? [] : await draftChanges(client, entry.id))]),
+    ...(entry.published ? entry.audiences.flatMap((x) => pageLinks(x.id).map(([, url]) => `- Page, ${x.type}: ${url}`)) : [])
+  ].join('\n')
+}
+
 const LINKS = 'The question counts leave out the contact form (name, email and so on). The page links open this environment\'s copy of the page, and answers finished there are saved. Customers may use a copy hosted elsewhere.'
 
 module.exports = {
@@ -86,8 +114,11 @@ module.exports = {
     const all = []
     if (enabled()) {
       for (const entry of ASSESSMENTS) all.push(await describeWhole(client, entry))
+      const added = catalog.added()
+      for (const entry of added) all.push(await describeAdded(client, entry))
       return paragraphs(
-        `There are ${plural(ASSESSMENTS.length, 'assessment')}. Each has one list of questions, which all its audiences get. Skill, template and pages are per audience.`,
+        `There are ${plural(all.length, 'assessment')}. Each has one list of questions, which all its audiences get. ${added.length ? 'For CJA and AEM Sites, skill, template and pages are per audience. The assessments that people added have one skill and one template for both.' : 'Skill, template and pages are per audience.'}`,
+        catalog.unreadable() && 'The assessments that people added can\'t be read right now, so they may be missing here. Tell the person, and try again in a few minutes.',
         block('assessments', all.join('\n\n')),
         LINKS
       )

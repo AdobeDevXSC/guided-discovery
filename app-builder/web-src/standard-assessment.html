@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Assessment</title>
+<!-- The standard page: shows any assessment from its questions. The assessment-page action fills #assessment-config,
+     <title> and the live-questions-data slot. Everything it adds is shown as text, never as HTML.
+     Edit pages-master/standard-assessment.html, then run node scripts/build-pages.js. -->
+<link rel="stylesheet" href="https://use.typekit.net/aaz7dvd.css">
+<style>
+:root{
+  --ink:#1d1d1d;--text:#2c2c2c;--soft:#5b616e;--blue:#3b63fb;--blue-dark:#274dea;--blue-pale:#e6f1fd;
+  --paper:#f8f8f8;--line:#dde2ea;--edge:#858585;--error:#b3222a;--radius:10px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding:80px 0 60px}
+body{margin:0;background:var(--paper);color:var(--text);font:16px/1.5 'adobe-clean',arial,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+h1,h2,h3,p,dl,dd,ol,ul,fieldset{margin:0;padding:0}
+h1,h2,h3{color:#000;line-height:1.25}
+fieldset{border:0;min-width:0}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:4px}
+h1:focus,h2:focus{outline:none}
+a{color:var(--blue-dark)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 26px;border:2px solid var(--blue);border-radius:999px;background:var(--blue);color:#fff;font-family:inherit;font-size:16px;line-height:1.3;font-weight:600;cursor:pointer}
+.btn:hover{background:var(--blue-dark);border-color:var(--blue-dark)}
+.btn.ghost{background:#fff;color:var(--ink);border-color:var(--edge)}
+.btn.ghost:hover{background:#eef1f5}
+.btn:focus-visible{border-radius:999px}
+.btn[aria-disabled=true]{opacity:.65;cursor:progress}
+.link{border:0;background:none;padding:6px 2px;min-height:32px;color:var(--blue-dark);font-family:inherit;font-size:15px;line-height:1.3;font-weight:600;text-decoration:underline;cursor:pointer}
+
+.nav{background:#fff;padding:20px}
+.nav img{display:block;width:100px;margin:0 auto 0 0}
+.nav-in,.hero-in{max-width:1380px;margin:0 auto}
+.hero{background:#eaeaea;padding:44px 20px}
+.hero h1{max-width:820px;font-size:clamp(1.7rem,3.4vw,2.2rem);font-weight:800}
+.hero p{max-width:720px;margin-top:14px;font-size:18px;color:#000;white-space:pre-line}
+
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 24px;background:#000;color:#fff}
+.topbar b{flex:1;min-width:0;font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar span{flex:none;font-size:14px;color:#d6d6d6}
+
+.wrap{max-width:860px;margin:0 auto;padding:36px 24px 72px}
+.wrap.narrow{max-width:688px;padding-top:40px}
+.card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:28px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:24px;list-style:none}
+.steps li{display:flex;gap:10px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);font-size:15px;line-height:1.35}
+.steps i{flex:none;width:24px;height:24px;border-radius:50%;background:#000;color:#fff;font:700 13px/24px arial,sans-serif;text-align:center}
+
+.req{color:#c9252d;font-weight:700;margin-left:4px}
+.legend{margin:6px 0 20px;font-size:14px;color:var(--soft)}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:18px 16px}
+.field{min-width:0}
+.field.wide{grid-column:1/-1}
+label.lab{display:block;margin-bottom:6px;font-size:15px;font-weight:600}
+input.in,select.in,textarea.in{display:block;width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--edge);border-radius:6px;background:#fff;color:var(--text);font-family:inherit;font-size:16px;line-height:1.4;box-shadow:inset 0 2px 3px 0 #e6e6e6}
+select.in{appearance:none;padding-right:38px;text-overflow:ellipsis;background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'><path d='M6 9l6 6 6-6' stroke='%23333' stroke-width='2'/></svg>") no-repeat right 12px center/16px}
+textarea.in{min-height:120px;resize:vertical}
+.in:focus-visible{outline-offset:0;border-radius:6px}
+.in[aria-invalid=true]{border-color:var(--error);box-shadow:0 0 0 1px var(--error)}
+.in:disabled{background:#f1f3f6;color:#4a4f5a}
+.err{margin-top:6px;font-size:14px;font-weight:600;color:var(--error)}
+.err:empty{display:none}
+.summary{margin:0 0 20px;padding:12px 16px;border:1px solid var(--error);border-radius:8px;background:#fdecec;color:#8a1717;font-weight:600}
+.summary:empty{display:none}
+.legal{margin:22px 0;font-size:13px;color:var(--soft)}
+
+.progress-text{font-size:14px;font-weight:600;color:var(--soft)}
+.bar{height:8px;margin:8px 0 28px;border-radius:999px;background:#dfe3ea;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:999px;background:var(--blue)}
+.title{font-size:clamp(1.5rem,3vw,1.9rem);font-weight:800;margin-bottom:20px}
+.lede{margin:-10px 0 24px;color:var(--soft)}
+.q{margin-bottom:20px;padding:24px}
+.q legend,.q .qlab{display:block;width:100%;padding:0;font-size:18px;font-weight:600;line-height:1.4;color:#000;white-space:pre-line}
+.help{margin-top:6px;font-size:15px;color:var(--soft);white-space:pre-line}
+.hint{margin-top:6px;font-size:14px;color:var(--soft)}
+.q textarea{margin-top:14px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:16px}
+.opt{position:relative;display:block;cursor:pointer}
+.opt input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.opt span{display:flex;align-items:center;gap:12px;height:100%;min-height:54px;padding:13px 14px;border:1.5px solid var(--edge);border-radius:8px;background:#fff;font-size:15px;font-weight:500;line-height:1.35}
+.opt span::before{content:"";flex:none;width:20px;height:20px;border:2px solid #6b6b6b;border-radius:4px;background:#fff}
+.opt input[type=radio]+span::before{border-radius:50%}
+.opt:hover span{border-color:var(--blue);background:var(--blue-pale)}
+.opt input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff}
+.opt input:checked+span::before{border-color:#fff;background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'><path d='M5 12.5l4.5 4.5L19 7.5' stroke='%233b63fb' stroke-width='4'/></svg>") center/14px no-repeat}
+.opt input:focus-visible+span{outline:3px solid #000;outline-offset:2px}
+.q.bad{border-color:var(--error);box-shadow:0 0 0 1px var(--error)}
+.q .link{margin-top:10px}
+.actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;margin-top:28px}
+.actions .btn:only-child{margin-left:auto}
+
+.block{margin-bottom:16px;padding:20px 22px}
+.block-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:6px}
+.block h2{font-size:18px;font-weight:700}
+.block h2::before{content:"";display:inline-block;width:8px;height:8px;margin-right:10px;border-radius:50%;background:var(--blue);vertical-align:middle}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;padding:12px 0;border-top:1px solid var(--line)}
+.row dt{font-size:15px;color:var(--soft)}
+.row dd{font-size:15px;font-weight:600;white-space:pre-line}
+.row dd.none{font-weight:400;font-style:italic;color:var(--soft)}
+.row ul{list-style:none}
+.row li+li{margin-top:4px}
+.row .lost{color:var(--error)}
+
+.mg-status-card{margin-top:28px;padding:30px;border-radius:14px;background:var(--ink);color:#fff}
+.mg-status-title{font-size:22px;font-weight:700}
+.mg-status-copy{margin-top:8px;color:rgba(255,255,255,.8)}
+.mg-progress{height:6px;margin-top:20px;border-radius:999px;background:rgba(255,255,255,.2);overflow:hidden}
+.mg-progress i{display:block;width:35%;height:100%;border-radius:999px;background:#8ea6ff;animation:slide 1.6s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+.mg-status-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.mg-status-actions:empty{display:none}
+.mg-status-card :focus-visible{outline-color:#fff}
+
+dialog{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);padding:30px;border:0;border-radius:14px;color:var(--text);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h2{font-size:24px;font-weight:800}
+dialog p{margin-top:12px}
+dialog .actions{justify-content:flex-start}
+#toast{position:fixed;left:50%;bottom:28px;z-index:30;width:max-content;max-width:calc(100vw - 32px);padding:12px 20px;border-radius:8px;background:var(--ink);color:#fff;font-size:15px;transform:translateX(-50%)}
+#toast:empty{display:none}
+#live-draft-banner{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 16px;background:#ffd666;color:#3a2a00;font-weight:600;font-size:15px;text-align:center}
+body.draft{padding-bottom:64px}
+body.draft #toast{bottom:76px}
+.gone{max-width:640px;margin:15vh auto;padding:0 24px;text-align:center}
+.gone p{margin-top:12px;font-size:18px}
+
+/* >>> facilitator only: the attendee list */
+.ja{margin-bottom:24px;padding:16px 20px}
+.ja-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.ja-bar h2{font-size:16px;font-weight:600}
+.ja-chips{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 180px;min-width:0;list-style:none}
+.ja-chips li{max-width:100%;padding:3px 12px;border-radius:999px;background:#eef1f5;font-size:14px}
+.ja-chips li:first-child{background:var(--text);color:#fff}
+.ja-panel{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.ja-panel h3{font-size:16px}
+.ja-row{display:grid;grid-template-columns:1fr 1fr 1.6fr 1.2fr 44px;gap:10px;align-items:end;margin-top:14px}
+.ja-row .lab{margin-bottom:4px;font-size:13px}
+.ja-x{width:44px;height:44px;border:0;border-radius:50%;background:none;color:var(--soft);font-size:22px;line-height:1;cursor:pointer}
+.ja-x:hover{background:#eef1f5;color:#000}
+.ja-row .err{grid-column:1/-1;margin:0}
+@media(max-width:760px){.ja-row{grid-template-columns:1fr 1fr 44px;padding-bottom:14px;border-bottom:1px solid var(--line)}.ja-row .field:nth-child(2){grid-column:2/-1}.ja-row .mail{grid-column:1/-1}.ja-row .role{grid-column:1/3}}
+/* <<< facilitator only */
+
+@media(max-width:600px){
+  .fields,.steps,.row{grid-template-columns:1fr}
+  .hero{padding:32px 20px}
+  .wrap,.wrap.narrow{padding:26px 16px 56px}
+  .card,.mg-status-card{padding:20px 16px}
+  .topbar{padding:8px 16px}
+  .actions .btn{flex:1 1 auto}
+}
+@media(prefers-reduced-motion:reduce){.mg-progress i{animation:none;width:100%}}
+@media(forced-colors:active){.opt input:checked+span{outline:3px solid Highlight}.bar i{background:Highlight}}
+</style>
+<script type="application/json" id="assessment-config">{}</script>
+</head>
+<body>
+<noscript><p class="gone">Turn on JavaScript in your browser to take this assessment.</p></noscript>
+<header id="header"></header>
+<main id="main">
+  <div id="view"></div>
+  <div class="wrap" id="page-modernization-guide" hidden>
+    <h1 class="title" id="guide-heading" tabindex="-1">Your guide</h1>
+    <p class="lede" id="guide-lede">Thank you. Your answers are saved, and they are the basis of your personalized guide.</p>
+    <aside class="mg-status-card" id="mg-status-card" data-status="idle" aria-labelledby="mg-status-title">
+      <h2 class="mg-status-title" id="mg-status-title" style="color:#fff"></h2>
+      <p class="mg-status-copy" id="mg-status-copy"></p>
+      <div class="mg-progress" id="mg-progress" aria-hidden="true"><i></i></div>
+      <div class="mg-status-actions" id="mg-status-actions"></div>
+      <div id="mg-status-announcement" class="sr" role="status"></div>
+    </aside>
+    <div class="actions" id="guide-actions"></div>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+(function(){
+'use strict';
+const API_HOST_OUTSIDE_APP_BUILDER='https://4441287-575darkurial-stage.adobeio-static.net'; // when hosted outside App Builder: set to https://4441287-575darkurial.adobeio-static.net for production
+const BASE=(location.hostname.endsWith('.adobeio-static.net')?location.origin:API_HOST_OUTSIDE_APP_BUILDER)+'/api/v1/web/marketingprototype';
+const SOURCE='app-builder:/standard-assessment.html';
+const LIVE=/*live-questions-data*/null/*end-live-questions-data*/;
+const OPTIONS=/*profile-options*/{"countries":["Australia","Germany","France","Japan","India","United States","Canada","United Kingdom","Other"],"primaryProducts":["Acrobat","Acrobat Sign","Adobe Analytics","Adobe Audience Manager","Adobe Brand Concierge","Adobe Brand Intelligence","Adobe Brand Visibility","Adobe Campaign","Adobe Commerce","Adobe Customer Journey Analytics B2B Edition","Adobe Experience Manager","Adobe Experience Manager Assets","Adobe Experience Manager Forms","Adobe Experience Manager Sites","Adobe Experience Platform","Adobe Experience Platform Agents","Adobe Express","Adobe Firefly Foundry","Adobe GenStudio","Adobe GenStudio for Commerce Media Networks","Adobe GenStudio for Content Marketing","Adobe GenStudio for Performance Marketing","Adobe Journey Optimizer","Adobe Journey Optimizer B2B Edition","Adobe Journey Optimizer Loyalty","Adobe Learning Manager","Adobe LLM Optimizer","Adobe Mix Modeler","Adobe Real-Time CDP Collaboration","Adobe Target","Creative Cloud","Customer Journey Analytics","Experience Platform Launch","Firefly","Frame.io","Intelligent Services","Marketo Engage","Real-Time CDP","Substance","Workfront"],"industries":["Advertising","Agriculture \u0026 Forestry","Construction","Education - Higher Ed","Education - K12","Energy, Mining, Oil \u0026 Gas","Financial Services","Government-Federal","Government Local","Government Military","Government State","Health Care","Insurance","Manufacturing Aerospace","Manufacturing Automotive","Manufacturing Consumergoods","Manufacturing Industrial","Media Entertainment","Membership Organizations","Non Profit","Pharmaceuticals Biotech","Professional Technicalservices","Realestate Rental Leasing","Retail","Technology Hardware","Technology Software Services","Telecommunications","Transportation Warehousing","Travel Leisure Hospitality","Utilities"]}/*end-profile-options*/; // actions/assessments/options.json, added by the build
+
+/* ---------- small helpers ---------- */
+const $=(id)=>document.getElementById(id);
+const text=(value)=>typeof value==='string'?value.trim():typeof value==='number'?String(value):'';
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// Text only ever goes in as text: strings become text nodes.
+function el(tag,props,...kids){
+  const node=document.createElement(tag);
+  for(const [name,value] of Object.entries(props||{})){
+    if(value===undefined||value===null||value===false)continue;
+    if(name==='class')node.className=value;
+    else if(name.startsWith('on'))node.addEventListener(name.slice(2),value);
+    else if(name==='value'||name==='checked'||name==='disabled')node[name]=value;
+    else node.setAttribute(name,value===true?'':value);
+  }
+  node.append(...kids.flat().filter((kid)=>kid!==null&&kid!==undefined&&kid!==false));
+  return node;
+}
+const button=(label,onclick,kind)=>el('button',{type:'button',class:kind===undefined?'btn':kind,onclick},label);
+const required=()=>[el('span',{class:'req','aria-hidden':'true'},'*'),el('span',{class:'sr'},' (required)')];
+
+/* ---------- the assessment ---------- */
+function readConfig(){
+  let raw=null;
+  try{raw=JSON.parse($('assessment-config').textContent);}catch(e){}
+  if(!raw||typeof raw!=='object'||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(raw.assessment||''))return null;
+  const audience=raw.audience==='facilitator-led'?'facilitator-led':'self-guided';
+  const name=text(raw.name)||text(raw.title)||'Assessment';
+  return {assessment:raw.assessment,audience,name,title:text(raw.title)||name,intro:text(raw.intro),
+    attendees:raw.attendees===true&&audience==='facilitator-led',closed:raw.closed===true,apiBase:apiBase(raw.apiBase)};
+}
+// Only an App Builder address over https is taken; anything else means the usual rule (BASE).
+function apiBase(value){
+  try{
+    const url=new URL(text(value));
+    if(url.protocol==='https:'&&url.hostname.endsWith('.adobeio-static.net'))return url.origin+(url.pathname==='/'?new URL(BASE).pathname:url.pathname.replace(/\/$/,''));
+  }catch(e){}
+  return '';
+}
+// The three kinds this page has. Anything else becomes the closest one, so no question is lost.
+function kindOf(q,options){
+  const kind=text(q.display)||text(q.type);
+  if(!options.length)return 'text';
+  if(kind==='text')return 'text';
+  return /(^|-)single$|^slider$/.test(kind)||text(q.type)==='single'?'single':'multiple';
+}
+function readSections(data){
+  const list=data&&Array.isArray(data.sections)?data.sections:[];
+  return list.filter((s)=>s&&text(s.section)).map((s)=>({
+    id:text(s.section),
+    title:text(s.title)||'Questions',
+    questions:(Array.isArray(s.questions)?s.questions:[]).filter((q)=>q&&text(q.question)&&!q.retired).map((q)=>{
+      const seen=new Set();
+      const options=(Array.isArray(q.options)?q.options:[]).filter((o)=>o&&!o.retired&&text(o.key)&&!seen.has(o.key)&&seen.add(o.key)).map((o)=>({key:String(o.key),label:text(o.label)||String(o.key)}));
+      return {id:text(s.section)+'.'+text(q.question),section:text(s.section),question:text(q.question),text:text(q.text)||'Question',help:text(q.help),required:q.required===true,kind:kindOf(q,options),options};
+    })
+  })).filter((s)=>s.questions.length);
+}
+const CFG=readConfig();
+let SECTIONS=CFG?readSections(LIVE):[];
+const DRAFT=!!(LIVE&&LIVE.preview);
+if(!CFG||!SECTIONS.length&&(DRAFT||!CFG.closed)){
+  $('main').replaceChildren(el('div',{class:'gone'},el('h1',null,"This assessment isn't available."),el('p',null,'Ask your Adobe contact for the right link.')));
+  if(DRAFT)draftBanner();
+  return;
+}
+const API_BASE=CFG.apiBase||BASE;
+document.title=CFG.title;
+
+function draftBanner(){
+  document.body.classList.add('draft');
+  document.body.append(el('div',{id:'live-draft-banner',role:'status'},'Draft: these questions are not published. Nothing you enter is saved.'));
+}
+
+/* ---------- state, kept in this browser for 7 days ---------- */
+const KEY=['standard-assessment',CFG.assessment,new URL(API_BASE).host,location.pathname].join(':');
+const TTL=7*24*60*60*1000;
+const fresh=()=>({startedAt:0,restart:false,submissionId:null,userId:null,responseId:null,createdFrom:'',profile:{},answers:{},sent:{},revs:{},progress:[],attendees:[],sentAttendees:[],page:'start',guide:'',completed:false});
+let state=fresh();
+// Storage can be blocked, full or missing (a sandboxed preview); the page then works without resume.
+const store={
+  get(kind,key){try{return window[kind].getItem(key);}catch(e){return null;}},
+  set(kind,key,value){try{window[kind].setItem(key,value);return true;}catch(e){return false;}},
+  drop(kind,key){try{window[kind].removeItem(key);}catch(e){}}
+};
+const object=(value)=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+// Two tabs can have the same assessment open and share one record. `known` is the record as this tab last read or
+// wrote it: what differs from it here was changed in this tab, everything else is taken from the record.
+let known=null;
+let apart=false; // another tab started again or removed the record, so this one no longer writes it
+let kept=false; // the answers are in this browser's storage
+function absorb(theirs){
+  const base=object(JSON.parse(known||'{}'));
+  for(const name of ['answers','sent']){
+    const next={};
+    for(const id of new Set([...Object.keys(state[name]),...Object.keys(object(theirs[name]))])){
+      const value=same(state[name][id],object(base[name])[id])?object(theirs[name])[id]:state[name][id];
+      if(Array.isArray(value))next[id]=value;
+    }
+    state[name]=next;
+  }
+  for(const [id,rev] of Object.entries(object(theirs.revs)))state.revs[id]=Math.max(state.revs[id]||0,Number(rev)||0);
+  for(const name of ['attendees','sentAttendees','progress'])if(same(state[name],base[name])&&Array.isArray(theirs[name]))state[name]=theirs[name];
+  for(const name of ['guide','completed'])if(state[name]===base[name])state[name]=theirs[name];
+}
+// Takes over what another tab wrote. False when this tab must leave the record alone.
+function sync(){
+  const raw=store.get('localStorage',KEY);
+  if(apart)return false;
+  if(raw===known)return true;
+  let theirs=null;
+  try{theirs=JSON.parse(raw);}catch(e){}
+  const newer=theirs&&(theirs.startedAt||0)>state.startedAt;
+  if(newer||(!theirs&&known)){
+    apart=true;
+    kept=false;
+    toast(newer?'You started this assessment again in another tab. Only the newer one is kept on this device.':'Your answers were removed from this device in another tab.');
+    return false;
+  }
+  if(theirs&&theirs.startedAt===state.startedAt){
+    absorb(theirs);
+    setTimeout(refresh);
+  }
+  known=raw;
+  return true;
+}
+const begun=()=>!!(state.submissionId||state.restart);
+function persist(){
+  if(DRAFT||!begun()||!sync())return;
+  const raw=JSON.stringify({...state,savedAt:Date.now()});
+  kept=store.set('localStorage',KEY,raw);
+  if(kept)known=raw;
+  store.set('sessionStorage',KEY+':tab','1');
+}
+window.addEventListener('storage',(event)=>{if((event.key===KEY||event.key===null)&&begun())sync();});
+function forget(){
+  state=fresh(); // leaving the page must not write the old answers again
+  known=null;
+  store.drop('localStorage',KEY);
+  store.drop('sessionStorage',KEY+':tab');
+  store.drop('sessionStorage',KEY+':form');
+}
+function recall(){
+  const raw=store.get('localStorage',KEY);
+  if(!raw)return {};
+  try{
+    const saved=JSON.parse(raw);
+    if(!saved||!(text(saved.submissionId)||saved.restart===true)||typeof saved.savedAt!=='number')throw new Error('incomplete');
+    if(Date.now()-saved.savedAt>TTL){forget();return {notice:'Saved answers are kept for 7 days, and yours have expired. Please begin again.'};}
+    const next={...fresh(),...saved};
+    for(const name of ['profile','answers','sent','revs'])next[name]=object(next[name]);
+    for(const name of ['progress','attendees','sentAttendees'])if(!Array.isArray(next[name]))next[name]=[];
+    for(const [id,value] of Object.entries(next.answers))if(!Array.isArray(value)||value.some((v)=>typeof v!=='string'))delete next.answers[id];
+    known=raw;
+    kept=true;
+    return {saved:next};
+  }catch(e){
+    forget();
+    return {notice:'We could not read the answers saved on this device. Please begin again.'};
+  }
+}
+
+/* ---------- API ---------- */
+let vanished=false; // the server no longer has this response
+async function api(path,method='GET',body){
+  if(DRAFT)throw new Error('Draft preview: nothing is saved.');
+  // Without a limit, a request that never ends would hold up everything after it. The guide's requests may take longer.
+  const limit=new AbortController();
+  const wait=setTimeout(()=>limit.abort(),path.includes('wrapup-')||(body&&body.op==='wrapup-send')?75000:30000);
+  let res;
+  let data=null;
+  try{
+    res=await fetch(API_BASE+path,{method,signal:limit.signal,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    try{data=await res.json();}catch(e){if(limit.signal.aborted)throw e;}
+  }catch(error){
+    if(!limit.signal.aborted)throw error;
+    throw Object.assign(new Error('No reply in time.'),{status:504});
+  }finally{clearTimeout(wait);}
+  if(!res.ok||!data||data.ok===false){
+    const error=new Error('HTTP '+res.status+(data&&data.error?': '+data.error:''));
+    error.status=res.ok?502:res.status;
+    error.body=data;
+    // Final only in the action's own words: an action that isn't deployed or a page from the CDN is a 404 too.
+    error.gone=res.status===404&&!!body&&!!body.responseId&&!!data&&data.ok===false&&data.error==='not found';
+    if(error.gone&&body.responseId===state.responseId)vanished=true;
+    throw error;
+  }
+  return data;
+}
+const post=(body)=>api('/guided-discovery','POST',body);
+const offline=(error)=>error instanceof TypeError;
+
+/* ---------- saving: one request at a time, a section at a time ----------
+   Every save carries the section's next revision, and the server refuses one that isn't newer than what it has. So
+   the save sent while the page closes can't be overwritten by an older one that arrives late. */
+const refused={}; // question id -> the answer the server did not take; not sent again until it changes or the person moves on
+const accepted={}; // the same, for what the person chose to go on without
+let refusedList='';
+let refusedProgress='';
+const questions=()=>SECTIONS.flatMap((s)=>s.questions);
+const questionOf=(id)=>questions().find((q)=>q.id===id);
+const answerOf=(q)=>{
+  const value=state.answers[q.id]||[];
+  if(q.kind==='text')return value.map((v)=>v.trim()).filter(Boolean).slice(0,1);
+  return value.filter((key)=>q.options.some((o)=>o.key===key)).slice(0,q.kind==='single'?1:100);
+};
+// Its option was withdrawn after the guide was started. The answer stays as it is until the person goes back to it.
+const withdrawn=(q)=>q.kind!=='text'&&(state.answers[q.id]||[]).some((key)=>!q.options.some((o)=>o.key===key));
+const pending=(q)=>!withdrawn(q)&&!same(answerOf(q),state.sent[q.id]||[]);
+const wasRefused=(q)=>pending(q)&&refused[q.id]===JSON.stringify(answerOf(q));
+const lost=()=>questions().filter(wasRefused);
+const changed=()=>questions().filter((q)=>pending(q)&&!wasRefused(q));
+const listPending=()=>CFG.attendees&&!same(state.attendees,state.sentAttendees);
+const listRefused=()=>listPending()&&refusedList===JSON.stringify(state.attendees);
+const listChanged=()=>listPending()&&!listRefused();
+const unsaved=()=>!!state.responseId&&!DRAFT&&(changed().length>0||listChanged());
+const quote=(q)=>'\u201c'+(q.text.length>80?q.text.slice(0,78)+'\u2026':q.text)+'\u201d';
+// The sections that are complete on the server once the given ones are saved
+const doneWith=(ids)=>SECTIONS.filter((s)=>s.questions.some((q)=>answerOf(q).length)&&!missing(s).length&&
+  s.questions.every((q)=>!q.required||!pending(q)||(ids.includes(s.id)&&!wasRefused(q)))).map((s)=>s.id).slice(0,40);
+// A section as the server has it, and as it should become. Its saves replace the section, so questions this page
+// doesn't show are sent along unchanged.
+function storedIn(section){
+  const out={};
+  for(const [id,value] of Object.entries(state.sent))if(id.startsWith(section+'.')&&value.length)out[id.slice(section.length+1)]=value;
+  return out;
+}
+function answersIn(section){
+  const out=storedIn(section);
+  for(const q of questions().filter((q)=>q.section===section&&!wasRefused(q)&&!withdrawn(q))){
+    const value=answerOf(q);
+    if(value.length)out[q.question]=value;else delete out[q.question];
+  }
+  return out;
+}
+const nextRev=(section)=>{state.revs[section]=(state.revs[section]||0)+1;persist();return state.revs[section];};
+async function put(section,answers,more){
+  for(let tries=1;;tries++){
+    const run=state;
+    const rev=nextRev(section);
+    const now=answers();
+    try{
+      await post({op:'save',responseId:state.responseId,section,rev,data:{answers:now},...more});
+      if(state!==run)return;
+      for(const id of Object.keys(state.sent))if(id.startsWith(section+'.'))delete state.sent[id];
+      for(const [question,value] of Object.entries(now))state.sent[section+'.'+question]=value;
+      return;
+    }catch(error){
+      if(error.status!==409||tries>5||state!==run)throw error;
+      // The save from closing the page, or another tab, was first: send the latest answers with a newer revision.
+      sync();
+      state.revs[section]=Math.max(state.revs[section]||0,Number(object(error.body).rev)||0);
+    }
+  }
+}
+
+let running=null;
+let timer=null;
+function save(){
+  clearTimeout(timer);
+  if(DRAFT||!state.responseId)return Promise.resolve();
+  const next=(running||Promise.resolve()).catch(()=>{}).then(saveNow);
+  running=next;
+  const done=()=>{if(running===next)running=null;paintSaved();};
+  next.then(done,done);
+  paintSaved();
+  return next;
+}
+const refuseList=(people,error)=>{
+  console.error('List of people not saved:',error);
+  refusedList=JSON.stringify(people);
+  toast('The list of people could not be saved. Your answers are not affected.');
+};
+async function saveNow(){
+  const run=state;
+  if(!SECTIONS.length){if(listChanged()){await alone(state.attendees);if(state===run)persist();}return;}
+  while(state===run&&state.responseId){
+    const first=SECTIONS[0].id; // the list of people goes with this section, so it has a revision too
+    const next=changed()[0];
+    const people=listChanged()?state.attendees:null;
+    const section=next?next.section:first;
+    const done=doneWith(next?[section]:[]);
+    const progress=!questions().some(withdrawn)&&!same(done,state.progress)&&refusedProgress!==JSON.stringify(done);
+    if(!next&&!people&&!progress)return;
+    const more={...(progress?{progress:{completed:done}}:{}),...(people&&section===first?{attendees:people}:{})};
+    try{
+      await put(section,()=>answersIn(section),more);
+      if(state!==run)return;
+      if(more.progress)state.progress=done;
+      if(more.attendees)state.sentAttendees=people;
+    }catch(error){
+      if(error.status!==400||state!==run)throw error;
+      const about=object(error.body);
+      if(more.attendees&&(/^attendees/.test(about.error||'')||Object.keys(object(about.errors)).some((key)=>key.startsWith('attendees'))))refuseList(people,error);
+      else if(next)await sift(section); // a section is taken whole or not at all
+      else await alone(people,progress&&done);
+    }
+    if(state===run)persist();
+  }
+}
+// Progress and the list of people are not answers: when the server refuses them, the assessment goes on.
+async function alone(people,done){
+  const one=(body)=>post({op:'save',responseId:state.responseId,...body});
+  if(people)try{await one({attendees:people});state.sentAttendees=people;}catch(error){
+    if(error.status!==400)throw error;
+    refuseList(people,error);
+  }
+  if(done)try{await one({progress:{completed:done}});state.progress=done;}catch(error){
+    if(error.status!==400)throw error;
+    refusedProgress=JSON.stringify(done);
+  }
+}
+// Finds the answers the server refuses and saves the others.
+async function sift(section){
+  const run=state;
+  const one=(q)=>put(section,()=>{
+    const out=storedIn(section);
+    const value=answerOf(q);
+    if(value.length)out[q.question]=value;else delete out[q.question];
+    return out;
+  });
+  let current=null;
+  const failed=[];
+  const dropped=[];
+  for(const q of changed().filter((q)=>q.section===section)){
+    let value=JSON.stringify(answerOf(q));
+    try{await one(q);continue;}catch(error){if(error.status!==400)throw error;}
+    // Refused: the questions may have changed since this page was opened. Leave out what is no longer offered.
+    if(!current){
+      try{current=readSections(await api('/guided-discovery?op=questions&assessment='+encodeURIComponent(CFG.assessment)));}catch(error){
+        if(!(error.status>=400&&error.status<500)||error.status===429)throw error;
+        current=SECTIONS;
+      }
+    }
+    if(state!==run)return;
+    const now=current.flatMap((s)=>s.questions).find((other)=>other.id===q.id);
+    const offered=(key)=>(state.sent[q.id]||[]).includes(key)||(now&&now.options.some((o)=>o.key===key));
+    if(!now){
+      SECTIONS=SECTIONS.map((s)=>({...s,questions:s.questions.filter((other)=>other.id!==q.id)})).filter((s)=>s.questions.length);
+      delete state.answers[q.id];
+      dropped.push(q);
+      continue;
+    }
+    if(q.kind!=='text'&&!answerOf(q).every(offered)){
+      q.options=q.options.filter((o)=>offered(o.key));
+      state.answers[q.id]=answerOf(q);
+      dropped.push(q);
+      if(!pending(q))continue;
+      value=JSON.stringify(answerOf(q));
+      try{await one(q);continue;}catch(error){if(error.status!==400)throw error;}
+    }
+    refused[q.id]=value;
+    failed.push(q);
+  }
+  if(failed.length)toast((failed.length===1?'This answer could not be saved: ':'These answers could not be saved: ')+failed.map(quote).join(', ')+'.');
+  else if(dropped.length)tellDropped(dropped);
+  if(dropped.length)refresh();
+}
+const tellDropped=(list)=>toast('An answer you picked is no longer offered, so it was removed: '+list.map(quote).join(', ')+'.');
+// The same for answers kept in this browser: options can disappear before the person comes back.
+function dropGone(){
+  const list=[];
+  for(const q of questions().filter(withdrawn)){
+    state.answers[q.id]=answerOf(q);
+    list.push(q);
+  }
+  if(list.length)tellDropped(list);
+}
+function soon(){
+  persist();
+  paintSaved();
+  clearTimeout(timer);
+  if(!DRAFT&&state.responseId&&!vanished)timer=setTimeout(()=>save().catch(later),1500);
+}
+let warned=false;
+function later(error){
+  console.error('Save failed:',error);
+  clearTimeout(timer);
+  if(error.gone){askGone();return;}
+  if(!warned)toast('Your latest answers are not saved yet. We will keep trying.');
+  warned=true;
+  timer=setTimeout(()=>save().then(()=>{warned=false;},later),10000);
+}
+function paintSaved(){
+  const node=$('save-state');
+  const some=lost();
+  if(node)node.textContent=DRAFT?'Draft':vanished?'Not saved':running?'Saving\u2026':unsaved()?'Not saved yet':some.length||listRefused()?'Some changes not saved':'Saved';
+  document.querySelectorAll('.q').forEach((card)=>{
+    const q=questionOf(card.question.id);
+    if(q&&wasRefused(q))settle(()=>{if(wasRefused(q))mark(card,'This answer could not be saved. Change it, or select Continue to try again.');});
+  });
+  if(!DRAFT)$('guide-lede').textContent=some.length
+    ?'Thank you. Your answers are saved, except for '+some.map(quote).join(', ')+'. Your guide is based on the saved answers.'
+    :'Thank you. Your answers are saved, and they are the basis of your personalized guide.';
+}
+window.addEventListener('beforeunload',(event)=>{
+  if(people)people.take();
+  persist();
+  const left=state.guide!=='started'&&!DRAFT&&(lost().some((q)=>accepted[q.id]!==refused[q.id])||(people&&people.wrong()));
+  if(unsaved()||left)event.preventDefault();
+});
+// The page may be closing: send what isn't saved, also when a save is running. It isn't marked as saved, because the
+// reply may never be seen; the page sends it again if it stays open or is opened again.
+let flushed='';
+function flush(){
+  if(DRAFT||!state.responseId)return;
+  if(people)people.take();
+  persist();
+  if(vanished||!unsaved()||!SECTIONS.length)return;
+  const first=SECTIONS[0].id;
+  const list=listChanged()?state.attendees:undefined;
+  const ids=SECTIONS.map((s)=>s.id).filter((id)=>(id===first&&list)||changed().some((q)=>q.section===id));
+  const parts=ids.map((id)=>({section:id,data:{answers:answersIn(id)},...(id===first&&list?{attendees:list}:{})}));
+  if(flushed===JSON.stringify(parts))return;
+  flushed=JSON.stringify(parts);
+  const completed=doneWith(ids);
+  parts.forEach((part)=>{
+    // text/plain needs no preflight request, which a closing page would not wait for
+    fetch(API_BASE+'/guided-discovery',{method:'POST',keepalive:true,headers:{'Content-Type':'text/plain;charset=UTF-8'},
+      body:JSON.stringify({op:'save',responseId:state.responseId,rev:nextRev(part.section),progress:{completed},...part})}).catch(()=>{});
+  });
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();else{flushed='';if(unsaved())soon();}});
+window.addEventListener('pagehide',flush);
+
+/* ---------- messages ---------- */
+let toastTimer=null;
+function showToast(message){
+  if(!message)return;
+  $('toast').textContent=message;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{$('toast').textContent='';},Math.max(7000,message.length*90));
+}
+const toast=(message)=>window.showToast(message);
+window.showToast=showToast;
+// Resolves with the value of the button used; Escape gives the last one, unless `stay` is set.
+function ask(title,message,choices,stay){
+  return new Promise((resolve)=>{
+    const before=document.activeElement;
+    const close=(value)=>{box.close();box.remove();if(before&&before.isConnected)before.focus();resolve(value);};
+    const box=el('dialog',{'aria-labelledby':'ask-title','aria-describedby':'ask-text'},
+      el('h2',{id:'ask-title'},title),el('p',{id:'ask-text'},message),
+      el('div',{class:'actions'},choices.map(([label,value],i)=>button(label,()=>close(value),i?'btn ghost':'btn'))));
+    box.addEventListener('cancel',(event)=>{event.preventDefault();if(!stay)close(choices[choices.length-1][1]);});
+    document.body.append(box);
+    box.showModal();
+  });
+}
+// One thing at a time: a second click on any button that saves or moves on does nothing.
+let busy=false;
+async function once(node,label,work){
+  if(busy)return;
+  busy=true;
+  const before=node&&node.textContent;
+  if(node){node.setAttribute('aria-disabled','true');node.textContent=label;}
+  $('main').setAttribute('aria-busy','true');
+  try{return await work();}finally{
+    busy=false;
+    $('main').removeAttribute('aria-busy');
+    if(node&&node.isConnected){node.removeAttribute('aria-disabled');node.textContent=before;}
+  }
+}
+// Saves before moving on. False when it failed and the person chose to stay, or an answer that is needed was refused.
+async function saved(last){
+  for(const id of Object.keys(refused))delete refused[id]; // the person asked, so try these once more
+  refusedList=refusedProgress='';
+  for(;;){
+    try{await save();warned=false;return await goOn(last);}catch(error){
+      console.error('Save failed:',error);
+      if(error.gone){await askGone();return false;}
+      const where=kept?'They are kept on this device, so nothing is lost. ':'Keep this page open. ';
+      const again=await ask('Your answers could not be saved yet.',where+(offline(error)?'Check your connection and try again.':'There is a problem on our side. Try again in a minute.'),[['Try again',true],['Stay on this page',false]]);
+      if(!again){later(error);return false;}
+    }
+  }
+}
+function showRefused(q){
+  if(state.page!=='section:'+q.section)open('section:'+q.section);
+  paintSaved();
+  const card=[...document.querySelectorAll('.q')].find((node)=>node.question.id===q.id);
+  if(!card)return;
+  card.scrollIntoView({block:'center'});
+  card.querySelector('input,textarea').focus({preventScroll:true});
+}
+async function goOn(last){
+  const all=lost();
+  const needed=all.find((q)=>q.required);
+  if(needed){
+    showRefused(needed);
+    $('section-error').textContent='A required answer could not be saved: '+quote(needed)+'. Change it or try again to continue.';
+    return false;
+  }
+  const names=all.filter((q)=>last||accepted[q.id]!==refused[q.id]).map(quote);
+  if(listRefused()&&(last||accepted.people!==refusedList))names.push('the list of people');
+  if(!names.length)return true;
+  const go=await ask('Not everything could be saved',"This isn't saved and will not be part of your guide: "+names.join(', ')+'. You can go on without it, or go back and change it.',[['Continue without it',true],['Go back',false]]);
+  if(!go){if(all.length)showRefused(all[0]);return false;}
+  all.forEach((q)=>{accepted[q.id]=refused[q.id];});
+  accepted.people=refusedList;
+  return true;
+}
+// The response was removed from the server, so it can't be saved however often we try.
+let asking=null;
+function askGone(){
+  paintSaved();
+  if(!asking)asking=(async()=>{
+    const title='Your saved assessment is no longer on our server';
+    if(CFG.closed)await ask(title,'It was removed, so new answers cannot be saved. This assessment is not taking new responses right now. Ask your Adobe contact if you have questions.',[['Close',false]]);
+    else if(await ask(title,'It was removed, so new answers cannot be saved to it. You can start over with your details and answers already filled in.',[['Start over with my answers',true],['Stay on this page',false]]))startAgain();
+  })().finally(()=>{asking=null;});
+  return asking;
+}
+function startAgain(){
+  if(people)people.take();
+  people=null;
+  const {profile,answers,attendees}=state;
+  state={...fresh(),profile,answers,attendees,restart:true,startedAt:Date.now()};
+  clearTimeout(timer);
+  vanished=apart=false;
+  known=store.get('localStorage',KEY); // the new one replaces it
+  MODERNIZATION_GUIDE.status='idle';
+  persist();
+  try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
+  startView(profile);
+  window.scrollTo(0,0);
+  document.querySelector('#view h1').focus({preventScroll:true});
+  toast('Your details and answers are filled in. Submit the form to go on.');
+}
+// A message that appears moves what is below it. During a click that would move the button away from under the
+// pointer, so it waits until the click is done.
+let pressing=false;
+const waiting=[];
+const settle=(work)=>{if(pressing)waiting.push(work);else work();};
+for(const name of ['pointerdown','mousedown'])document.addEventListener(name,()=>{pressing=true;},true);
+for(const name of ['pointerup','pointercancel','mouseup','dragend'])document.addEventListener(name,()=>setTimeout(()=>{
+  pressing=false;
+  waiting.splice(0).forEach((work)=>work());
+}),true);
+
+/* ---------- start form ---------- */
+const NAME=/^[\p{L}\p{M}][\p{L}\p{M}\s.'\u2019-]*$/u;
+const WORDS=/[\p{L}\p{N}]/u;
+const NAME_RULE=' can contain only letters, spaces, hyphens and apostrophes.';
+const words=(max,long,bad)=>(v)=>v.length>max?long+' must be '+max+' characters or fewer.':WORDS.test(v)?'':bad;
+const person=(label)=>(v)=>v.length>50?label+' must be 50 characters or fewer.':NAME.test(v)?'':label+NAME_RULE;
+function emailProblem(v){
+  if(/\s/.test(v))return 'Email address cannot contain spaces.';
+  const parts=v.split('@');
+  if(parts.length<2)return 'Email address must include an "@" (for example, name@company.com).';
+  if(parts.length>2)return 'Email address can contain only one "@".';
+  if(v.endsWith('.'))return 'Email address cannot end with a period.';
+  const [local,domain]=parts;
+  const good=v.length<=254&&local.length<=64&&/^[A-Za-z0-9._%+'-]+$/.test(local)&&!/^\.|\.$|\.\./.test(local)&&/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/.test(domain);
+  return good?'':'Enter a valid email address (for example, name@company.com).';
+}
+function phoneProblem(v){
+  if(v.length>30)return 'Phone number must be 30 characters or fewer.';
+  if(!/^[0-9+()\-.\s]+$/.test(v))return 'Phone number can contain only digits, spaces and + ( ) - .';
+  const digits=v.replace(/\D/g,'').length;
+  return digits>=7&&digits<=15?'':'Enter a valid phone number (7 to 15 digits).';
+}
+function postalProblem(v,form){
+  if(form.country==='United States')return /^\d{5}(-\d{4})?$/.test(v)?'':'Enter a valid US ZIP code (12345 or 12345-6789).';
+  if(form.country==='Canada')return /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/.test(v)?'':'Enter a valid Canadian postal code (for example, A1A 1A1).';
+  return /^[A-Za-z0-9][A-Za-z0-9 -]{1,9}$/.test(v)?'':'Enter a valid ZIP/postal code (2 to 10 letters, numbers, spaces or hyphens).';
+}
+// name, label, message when empty, check, autocomplete, and a list or an input type
+const FIELDS=[
+  ['firstName','First name','Enter your first name.',person('First name'),'given-name'],
+  ['lastName','Last name','Enter your last name.',person('Last name'),'family-name'],
+  ['email','Business email','Enter your business email address.',emailProblem,'email','email'],
+  ['phone','Business phone','Enter your business phone number.',phoneProblem,'tel','tel'],
+  ['jobTitle','Job title or role','Enter your job title or role.',words(100,'Job title','Enter a valid job title.'),'organization-title'],
+  ['department','Department','Enter your department.',words(100,'Department','Enter a valid department.'),'off'],
+  ['organization','Organization name','Enter your organization name.',words(100,'Organization name','Enter a valid organization name.'),'organization'],
+  ['country','Country','Select your country.',null,'country-name',OPTIONS.countries],
+  ['countryOther','Your country','Enter your country.',(v)=>v.length>100?'Country must be 100 characters or fewer.':NAME.test(v)?'':'Country'+NAME_RULE,'country-name'],
+  ['state','State/province','Enter your state or province.',words(60,'State/province','Enter a valid state or province.'),'address-level1'],
+  ['postalCode','ZIP/postal code','Enter your ZIP/postal code.',postalProblem,'postal-code'],
+  ['primaryProduct','Primary product of interest','Select your primary product of interest.',null,'off',OPTIONS.primaryProducts],
+  ['industry','Industry','Select your industry.',null,'off',OPTIONS.industries]
+];
+function readForm(){
+  const form={};
+  for(const [name] of FIELDS){
+    if(name==='countryOther'&&form.country!=='Other')continue;
+    form[name]=$('f-'+name).value.trim();
+  }
+  return form;
+}
+function fieldProblem([name,,empty,check],form){
+  if(!(name in form))return '';
+  if(!form[name])return empty;
+  return check?check(form[name],form):'';
+}
+function showProblem(input,errorId,message){
+  $(errorId).textContent=message;
+  if(message)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');
+}
+function startView(draft){
+  const grid=el('div',{class:'fields'});
+  for(const field of FIELDS){
+    const [name,label,,,autocomplete,kind]=field;
+    const attrs={id:'f-'+name,name,class:'in',autocomplete,'aria-required':'true','aria-describedby':'e-'+name};
+    const input=Array.isArray(kind)
+      ?el('select',attrs,el('option',{value:''},'Select an option'),kind.map((option)=>el('option',{value:option},option)))
+      :el('input',{...attrs,type:kind||'text',maxlength:'254'});
+    if(typeof draft[name]==='string')input.value=draft[name];
+    const recheck=()=>showProblem(input,'e-'+name,fieldProblem(field,readForm()));
+    input.addEventListener('input',()=>{
+      if(name==='country'){
+        toggleOther();
+        const postal=FIELDS.find((f)=>f[0]==='postalCode');
+        if($('f-postalCode').value.trim())showProblem($('f-postalCode'),'e-postalCode',fieldProblem(postal,readForm()));
+      }
+      if(input.hasAttribute('aria-invalid'))recheck();
+      if(!DRAFT)store.set('sessionStorage',KEY+':form',JSON.stringify(readForm()));
+    });
+    input.addEventListener('blur',()=>settle(()=>{if(input.isConnected&&input.value.trim())recheck();}));
+    // a sandboxed preview allows no form submit, so Enter is handled here
+    input.addEventListener('keydown',(event)=>{if(event.key==='Enter'&&input.tagName==='INPUT'){event.preventDefault();submit();}});
+    grid.append(el('div',{class:'field'+(name==='countryOther'||name==='industry'?' wide':''),id:'w-'+name},
+      el('label',{class:'lab',for:'f-'+name},label,required()),input,el('div',{class:'err',id:'e-'+name})));
+  }
+  const toggleOther=()=>{$('w-countryOther').hidden=$('f-country').value!=='Other';};
+  const send=button('Submit',submit);
+  send.id='submit';
+  $('header').className='';
+  $('header').replaceChildren(
+    el('div',{class:'nav'},el('div',{class:'nav-in'},el('img',{src:'https://landing.adobe.com/dam/uploads/2023-APS/Global/adobe-summit-logo-Red.svg',alt:'Adobe'}))));
+  show(el('div',null,
+    el('div',{class:'hero'},el('div',{class:'hero-in'},el('h1',{tabindex:'-1'},CFG.title),CFG.intro&&el('p',null,CFG.intro))),
+    el('div',{class:'wrap narrow'},
+      el('ol',{class:'steps'},['Tell us a bit about you','Work through the questions','Get your personalized guide'].map((step,i)=>el('li',null,el('i',{'aria-hidden':'true'},String(i+1)),step))),
+      el('form',{class:'card',novalidate:true,'aria-labelledby':'form-title',onsubmit:(event)=>event.preventDefault()},
+        el('h2',{id:'form-title'},"Let's get started - just a few details first:"),
+        el('p',{class:'legend'},el('span',{class:'req','aria-hidden':'true',style:'margin:0'},'*'),' Required field. Fill in every field with this mark to continue.'),
+        el('div',{class:'summary',id:'form-error',role:'alert'}),
+        grid,
+        el('p',{class:'legal'},"The Adobe family of companies would like to bring you great content like this and keep you informed with personalized communications about Adobe's products and services via email and telephone. By submitting this form, you agree to receive these communications at the email address and phone numbers you provided. See our ",
+          el('a',{href:'https://www.adobe.com/privacy/policy.html',target:'_blank',rel:'noopener noreferrer'},'Privacy Policy',el('span',{class:'sr'},' (opens in a new tab)')),' for more details or to opt-out at any time.'),
+        el('div',{class:'actions'},send)))));
+  toggleOther();
+}
+// What the server says about a field, in this page's words
+function serverProblem([name,label,empty],problem){
+  const max=/^max (\d+)/.exec(problem);
+  if(problem==='required')return empty;
+  if(max)return label+' must be '+max[1]+' characters or fewer.';
+  if(name==='email')return 'Enter a valid email address (for example, name@company.com).';
+  if(name==='phone')return 'Enter a valid phone number.';
+  return problem==='not an allowed value'?'This choice is not accepted. Choose another one.':'This was not accepted. Please check it.';
+}
+const attention=(n)=>n===1?'1 field needs your attention.':n+' fields need your attention.';
+function startFailed(error){
+  const errors=object(object(error.body).errors);
+  const wrong=FIELDS.filter(([name])=>typeof errors[name]==='string'&&$('f-'+name)&&!$('w-'+name).hidden);
+  wrong.forEach((field)=>showProblem($('f-'+field[0]),'e-'+field[0],serverProblem(field,errors[field[0]])));
+  $('form-error').textContent=wrong.length?attention(wrong.length)
+    :offline(error)?'We could not reach the server. Check your internet connection, then submit again. Your details are still here.'
+      :error.status===400?'The server did not accept your details. Please check them and submit again.'
+        :'Something went wrong on our side, not with your details. Please submit again in a minute.';
+  $(wrong.length?'f-'+wrong[0][0]:'submit').focus();
+}
+// Offline: people who started can still finish, nobody new can start.
+function closedView(){
+  $('header').className='';
+  $('header').replaceChildren();
+  show(el('div',{class:'gone'},el('h1',{tabindex:'-1'},"This assessment isn't taking new responses right now."),el('p',null,'Ask your Adobe contact if you have questions.')));
+}
+function submit(){
+  const form=readForm();
+  if(!DRAFT){
+    const wrong=FIELDS.filter((field)=>{
+      const problem=fieldProblem(field,form);
+      showProblem($('f-'+field[0]),'e-'+field[0],problem);
+      return problem;
+    });
+    $('form-error').textContent=wrong.length?attention(wrong.length):'';
+    if(wrong.length){$('f-'+wrong[0][0]).focus();return undefined;}
+  }
+  return once($('submit'),'Submitting\u2026',async()=>{
+    if(!DRAFT){
+      try{
+        state.profile=form;
+        await begin();
+      }catch(error){
+        console.error('Start failed:',error);
+        if(object(object(error.body).errors).assessment){
+          closedView();
+          document.querySelector('#view h1').focus();
+          return;
+        }
+        startFailed(error);
+        return;
+      }
+    }else state.profile=form;
+    store.drop('sessionStorage',KEY+':form');
+    if(DRAFT)toast('Draft preview: nothing is saved.');
+    shown=true;
+    // the browser's Back button then leaves the page
+    open(!SECTIONS.length||Object.keys(state.answers).length?firstOpen():'section:'+SECTIONS[0].id,true);
+    if(unsaved())save().catch(later);
+  });
+}
+// The person is created once: a second try after a failed start goes on from there, unless the details changed.
+async function begin(){
+  const details=JSON.stringify(state.profile);
+  if(!state.submissionId||state.createdFrom!==details){
+    const made=await api('/assessments','POST',{op:'create',consent:true,assessment:CFG.assessment,source:SOURCE,profile:state.profile});
+    if(!made.submissionId||!made.userId)throw new Error('No submission was created.');
+    state.submissionId=made.submissionId;
+    state.userId=made.userId;
+    state.createdFrom=details;
+    state.startedAt=state.startedAt||Date.now();
+    persist();
+  }
+  if(!state.responseId){
+    const started=await post({op:'start',assessment:CFG.assessment,leadRef:state.submissionId,source:SOURCE,contentVersion:'structured-content'});
+    if(!started.responseId||!started.linked){
+      state.submissionId=null; // the server doesn't know this person any more: the next try creates them again
+      throw new Error('The response could not be linked.');
+    }
+    state.responseId=started.responseId;
+    state.restart=false;
+    persist();
+  }
+}
+
+/* ---------- questions ---------- */
+const missing=(section)=>section.questions.filter((q)=>q.required&&!answerOf(q).length);
+let count=0;
+function questionView(q){
+  const n='q'+(++count);
+  const hints=[];
+  const note=(cls,value)=>{const id=n+'-'+cls+hints.length;hints.push(id);return el('p',{class:cls,id},value);};
+  const error=el('p',{class:'err',id:n+'-error'});
+  const card=el('div',{class:'card q',id:n});
+  card.question=q;
+  const update=(value)=>{
+    state.answers[q.id]=value;
+    if(card.classList.contains('bad')&&(answerOf(q).length||!q.required))mark(card,'');
+    soon();
+  };
+  if(q.kind==='text'){
+    const left=el('p',{class:'hint'});
+    const area=el('textarea',{class:'in',id:n+'-in',maxlength:'500',rows:'4','aria-required':q.required&&'true',oninput:()=>{update([area.value]);paint();}});
+    const paint=()=>{left.textContent=(500-area.value.length)+' characters left';};
+    area.value=(state.answers[q.id]||[])[0]||'';
+    paint();
+    card.append(el('label',{class:'qlab',for:n+'-in'},q.text,q.required&&required()),...(q.help?[note('help',q.help)]:[]),area,left,error);
+    area.setAttribute('aria-describedby',[...hints,n+'-error'].join(' '));
+    card.current=()=>answerOf({...q,kind:'text'}).length||area.value.trim()?same([area.value.trim()],answerOf(q)):true;
+    return card;
+  }
+  const single=q.kind==='single';
+  const picked=answerOf(q);
+  const clear=single&&!q.required?button('Clear answer',()=>{
+    boxes.forEach((box)=>{box.checked=false;});
+    clear.hidden=true;
+    boxes[0].focus();
+    update([]);
+  },'link'):null;
+  const boxes=q.options.map((option)=>el('input',{type:single?'radio':'checkbox',name:n,value:option.key,checked:picked.includes(option.key),onchange:()=>{
+    if(clear)clear.hidden=false;
+    update(boxes.filter((box)=>box.checked).map((box)=>box.value));
+  }}));
+  if(clear)clear.hidden=!picked.length;
+  const group=el('fieldset',{role:single?'radiogroup':'group','aria-required':single&&q.required&&'true'},
+    el('legend',null,q.text,q.required&&required()),
+    q.help&&note('help',q.help),
+    note('hint',single?'Choose one.':'Choose all that apply.'),
+    el('div',{class:'opts'},boxes.map((box,i)=>el('label',{class:'opt'},box,el('span',null,q.options[i].label)))),clear,error);
+  group.setAttribute('aria-describedby',[...hints,n+'-error'].join(' '));
+  card.append(group);
+  card.current=()=>same(boxes.map((box)=>box.value),q.options.map((o)=>o.key))&&same(boxes.filter((box)=>box.checked).map((box)=>box.value).sort(),[...answerOf(q)].sort());
+  return card;
+}
+function mark(card,message){
+  card.classList.toggle('bad',!!message);
+  card.querySelector('.err').textContent=message;
+  const target=card.querySelector('textarea,fieldset[role=radiogroup]');
+  if(target){if(message)target.setAttribute('aria-invalid','true');else target.removeAttribute('aria-invalid');}
+}
+function bar(step,label){
+  const total=SECTIONS.length+1;
+  return [el('p',{class:'progress-text',id:'progress-label'},label),
+    el('div',{class:'bar',role:'progressbar','aria-label':'Progress','aria-valuemin':'1','aria-valuemax':String(total),'aria-valuenow':String(step),'aria-valuetext':label},el('i',{style:'width:'+(step/total*100)+'%'}))];
+}
+function sectionView(section){
+  const index=SECTIONS.indexOf(section);
+  const next=button('Continue',()=>once(next,'Saving\u2026',async()=>{
+    if(!listOk()||!complete(section)||!await saved())return;
+    // saving can find that an answer is no longer offered
+    const now=SECTIONS.find((s)=>s.id===section.id);
+    if(now&&!complete(now))return;
+    const after=SECTIONS.findIndex((s)=>s.id===section.id);
+    const following=SECTIONS[now?after+1:index];
+    open(following?'section:'+following.id:'review');
+  }));
+  show(el('div',{class:'wrap'},
+    bar(index+1,'Section '+(index+1)+' of '+SECTIONS.length),
+    el('h1',{class:'title',tabindex:'-1'},section.title),
+    index===0&&attendeeView(),
+    section.questions.some((q)=>q.required)&&el('p',{class:'legend'},el('span',{class:'req','aria-hidden':'true',style:'margin:0'},'*'),' Required question.'),
+    el('div',{class:'summary',id:'section-error',role:'alert'}),
+    section.questions.map(questionView),
+    el('div',{class:'actions'},index>0&&button('Back',()=>go('section:'+SECTIONS[index-1].id),'btn ghost'),next)),section.title);
+}
+// Marks what is missing on the screen; true when the section can be left.
+function complete(section){
+  const wanted=missing(section);
+  const cards=[...document.querySelectorAll('.q')];
+  cards.forEach((card)=>mark(card,wanted.some((q)=>q.id===card.question.id)?(card.question.kind==='text'?'Enter an answer to continue.':'Choose an answer to continue.'):''));
+  $('section-error').textContent=wanted.length?(wanted.length===1?'1 required question still needs an answer.':wanted.length+' required questions still need an answer.'):'';
+  const first=cards.find((card)=>card.classList.contains('bad'));
+  if(first){first.scrollIntoView({block:'center'});first.querySelector('input,textarea').focus({preventScroll:true});}
+  return !wanted.length;
+}
+
+/* ---------- review ---------- */
+function reviewView(){
+  const finish=button('Finish and get my guide',()=>once(finish,'Saving\u2026',async()=>{
+    if(!listOk()||!await saved(true))return;
+    const gap=SECTIONS.find((s)=>missing(s).length);
+    if(gap){open('section:'+gap.id);complete(gap);return;}
+    state.guide='started';
+    open('guide');
+    window.generateModernizationGuide();
+  }));
+  show(el('div',{class:'wrap'},
+    bar(SECTIONS.length+1,'Last step: review'),
+    el('h1',{class:'title',tabindex:'-1'},'Review your answers'),
+    el('p',{class:'lede'},SECTIONS.length?'Check your answers and change anything you like. When you finish, we use them to write your guide.':'There are no questions right now. The answers you already gave are saved. When you finish, we use them to write your guide.'),
+    attendeeView(),
+    el('div',{id:'review'},answersView()),
+    el('div',{class:'actions'},SECTIONS.length?button('Back',()=>go('section:'+SECTIONS[SECTIONS.length-1].id),'btn ghost'):null,finish)),'Review your answers');
+}
+function answersView(){
+  const answer=(q)=>{
+    const value=answerOf(q);
+    if(!value.length)return el('dd',{class:'none'},'Not answered');
+    const note=wasRefused(q)&&el('p',{class:'lost'},'Not saved');
+    if(q.kind==='text')return el('dd',null,value[0],note);
+    const labels=value.map((key)=>q.options.find((o)=>o.key===key).label);
+    return el('dd',null,labels.length>1?el('ul',null,labels.map((label)=>el('li',null,label))):labels[0],note);
+  };
+  return SECTIONS.map((s)=>el('section',{class:'card block'},
+    el('div',{class:'block-head'},el('h2',null,s.title),el('button',{type:'button',class:'link','aria-label':'Edit '+s.title,onclick:()=>go('section:'+s.id)},'Edit')),
+    el('dl',null,s.questions.map((q)=>el('div',{class:'row'},el('dt',null,q.text),answer(q))))));
+}
+
+/* ---------- guide ---------- */
+const CONFIG={client:{get name(){return state.profile.organization||'Your organization';}}};
+const MODERNIZATION_GUIDE=window.MODERNIZATION_GUIDE={status:'idle',error:'',downloadUrl:'',fileName:'',fileType:''};
+const GUIDE_NAME='-'+(CFG.name.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').slice(0,60)||'Assessment')+'-Guide';
+window.renderModernizationGuidePage=function renderModernizationGuidePage(){
+  const {status,error,downloadUrl}=MODERNIZATION_GUIDE;
+  if(!DRAFT){state.guide=status==='error'?'error':'started';persist();}
+  const gone=status==='error'&&vanished;
+  const words=gone?['Your saved assessment is no longer on our server',CFG.closed?'It was removed, so we cannot prepare your guide. Ask your Adobe contact if you have questions.':'It was removed, so we cannot prepare your guide from it. You can start over with your details and answers already filled in.']:{
+    ready:['Your guide is ready','Download it to keep, print or share. It stays available on this device for 7 days.'],
+    draft:['No guide in a draft preview','When people finish the published assessment, their guide appears here.'],
+    error:['We could not prepare your guide',error||'Please try preparing the guide again.']
+  }[status]||['Preparing your guide',"We're turning your answers into a personalized guide. This usually takes a few minutes. Keep this page open."];
+  $('mg-status-card').dataset.status=status;
+  $('mg-status-title').textContent=words[0];
+  $('mg-status-copy').textContent=words[1];
+  $('mg-progress').hidden=['ready','error','draft'].includes(status);
+  if($('mg-status-announcement').textContent!==words.join('. '))$('mg-status-announcement').textContent=words.join('. ');
+  const buttons=[];
+  if(status==='ready'&&downloadUrl){
+    buttons.push(button('Download guide',()=>window.downloadModernizationGuide()));
+  }
+  if(gone&&!CFG.closed)buttons.push(button('Start over with my answers',startAgain));
+  if(status==='error'&&!gone)buttons.push(button('Try again',()=>{$('guide-heading').focus();window.generateModernizationGuide();}),button('Back to your answers',()=>go('review'),'btn ghost'));
+  $('mg-status-actions').replaceChildren(...buttons);
+  $('guide-actions').replaceChildren(...(status==='ready'&&!DRAFT&&!CFG.closed?[button('Start a new assessment',startOver,'btn ghost')]:[]));
+};
+const renderModernizationGuidePage=()=>window.renderModernizationGuidePage();
+window.generateModernizationGuide=function generateModernizationGuide(){
+  MODERNIZATION_GUIDE.status=DRAFT?'draft':'error';
+  MODERNIZATION_GUIDE.error='Your answers are not saved yet. Please try again.';
+  renderModernizationGuidePage();
+};
+window.downloadModernizationGuide=function downloadModernizationGuide(){
+  const link=el('a',{href:MODERNIZATION_GUIDE.downloadUrl,download:MODERNIZATION_GUIDE.fileName});
+  document.body.append(link);
+  link.click();
+  link.remove();
+};
+async function startOver(){
+  if(await ask('Start a new assessment?','This removes the answers and the guide from this device. Download your guide first if you want to keep it.',[['Start again',true],['Cancel',false]])){
+    forget();
+    location.replace(location.pathname+location.search);
+  }
+}
+
+/* ---------- the list of people, when the page has one ---------- */
+let people=null; // the list on the screen: take() its changes, wrong() rows, refresh() what is shown
+// False, with the focus on the first row to correct, when the open list can't be saved as it is.
+function listOk(){
+  const row=people&&people.wrong(true);
+  if(row){row.scrollIntoView({block:'center'});row.querySelector('[aria-invalid]').focus({preventScroll:true});return false;}
+  if(people)people.take();
+  return true;
+}
+/* >>> facilitator only: "Anyone joining you today?" */
+function attendeeView(){
+  if(!CFG.attendees)return null;
+  const MAX=11; // and the person who filled in the form
+  const me=state.profile;
+  const chips=el('ul',{class:'ja-chips'});
+  const total=el('span',{class:'sr',role:'status'});
+  const rows=el('div');
+  const panel=el('div',{class:'ja-panel',id:'ja-panel',hidden:true});
+  const toggle=button('',()=>{if(panel.hidden)openPanel();else closePanel();},'btn ghost');
+  toggle.setAttribute('aria-controls','ja-panel');
+  let made=0;
+  let wait=null;
+  const read=()=>[...rows.children].map((row)=>Object.fromEntries([...row.querySelectorAll('input')].map((input)=>[input.name,input.value.trim()])));
+  const usable=(p)=>p.firstName&&p.lastName;
+  const list=()=>read().filter(usable).map((p)=>({...p,email:p.email&&emailProblem(p.email)?'':p.email}));
+  const take=()=>{clearTimeout(wait);if(!panel.hidden)state.attendees=list();};
+  const keep=()=>settle(()=>{if(!panel.isConnected)return;take();paint();soon();});
+  function paint(){
+    const people=state.attendees;
+    const short=(first,last)=>first+(last?' '+last[0]+'.':'');
+    chips.replaceChildren(el('li',null,short(me.firstName||'You',me.lastName)+(me.firstName?' (you)':'')),...people.map((p)=>el('li',null,short(p.firstName,p.lastName))));
+    toggle.textContent=panel.hidden?(people.length?'Edit attendees':'+ Add attendees'):'Close';
+    toggle.setAttribute('aria-expanded',String(!panel.hidden));
+    add.hidden=rows.children.length>=MAX;
+  }
+  // The first thing wrong with a row: the message and the field it is about
+  function problemOf(row){
+    const p=Object.fromEntries([...row.querySelectorAll('input')].map((input)=>[input.name,input.value.trim()]));
+    if(!Object.values(p).some(Boolean))return ['',''];
+    if(!p.firstName)return ['Add a first name for this attendee.','firstName'];
+    if(!p.lastName)return ['Add a last name for this attendee.','lastName'];
+    return p.email&&emailProblem(p.email)?['This email address does not look right.','email']:['',''];
+  }
+  function check(row){
+    const [problem,bad]=problemOf(row);
+    row.querySelector('.err').textContent=problem;
+    row.querySelectorAll('input').forEach((input)=>{if(input.name===bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');});
+    return !problem;
+  }
+  function addRow(p){
+    const n='ja-'+(++made);
+    const row=el('div',{class:'ja-row',role:'group','aria-label':'Attendee '+(rows.children.length+2)});
+    for(const [name,label,max,cls] of [['firstName','First name',100,''],['lastName','Last name',100,''],['email','Email (optional)',200,'mail'],['role','Role or team',120,'role']]){
+      const input=el('input',{class:'in',id:n+name,name,maxlength:String(max),autocomplete:'off',type:name==='email'?'email':'text','aria-describedby':n+'err',
+        oninput:()=>{clearTimeout(wait);wait=setTimeout(keep,800);if(input.hasAttribute('aria-invalid'))check(row);},
+        onchange:()=>{keep();if(name==='email')settle(()=>check(row));}});
+      input.value=p[name]||'';
+      row.append(el('div',{class:'field '+cls},el('label',{class:'lab',for:n+name},label),input));
+    }
+    row.append(el('button',{type:'button',class:'ja-x','aria-label':'Remove attendee',onclick:()=>{
+      row.remove();
+      if(!rows.children.length)addRow({});
+      keep();
+      total.textContent='Attendee removed.';
+      add.focus();
+    }},'\u00d7'),el('p',{class:'err',id:n+'err'}));
+    rows.append(row);
+    return row;
+  }
+  const add=button('+ Add another attendee',()=>{addRow({}).querySelector('input').focus();paint();},'link');
+  function openPanel(){
+    rows.replaceChildren();
+    state.attendees.forEach(addRow);
+    if(!rows.children.length)addRow({});
+    panel.hidden=false;
+    paint();
+    rows.lastElementChild.querySelector('input').focus();
+  }
+  function closePanel(){
+    if(!listOk())return;
+    soon();
+    panel.hidden=true;
+    paint();
+    toggle.focus();
+    total.textContent=(state.attendees.length+1)+(state.attendees.length?' attendees':' attendee');
+  }
+  panel.append(el('h3',null,"Who's in the room?"),
+    el('p',{class:'hint'},"Everyone listed appears on the guide. Email is optional: it is stored with your answers and never printed in the guide. Names and roles do appear, so add only people who are comfortable being listed. Up to 12 attendees, including you."),
+    rows,el('div',{class:'actions'},add,button('Done',closePanel,'btn ghost')));
+  paint();
+  people={
+    take,
+    wrong:(tell)=>{
+      if(panel.hidden)return null;
+      const list=[...rows.children].filter((row)=>problemOf(row)[0]);
+      if(tell)[...rows.children].forEach(check);
+      return list[0]||null;
+    },
+    refresh:()=>{if(panel.hidden)paint();}
+  };
+  return el('section',{class:'card ja','aria-labelledby':'ja-title'},el('div',{class:'ja-bar'},el('h2',{id:'ja-title'},'Anyone joining you today?'),chips,toggle),panel,total);
+}
+/* <<< facilitator only */
+
+/* ---------- moving between screens ---------- */
+const slug=(page)=>'#'+page.replace(':','-');
+const pages=()=>[...SECTIONS.map((s)=>'section:'+s.id),'review','guide'];
+function allowed(page){
+  if(!pages().includes(page))return false;
+  if(state.guide==='started')return page==='guide';
+  if(page==='guide')return state.guide==='error';
+  const until=page==='review'?SECTIONS.length:SECTIONS.findIndex((s)=>'section:'+s.id===page);
+  return SECTIONS.slice(0,until).every((s)=>!missing(s).length);
+}
+function show(node,name){
+  $('page-modernization-guide').hidden=true;
+  $('view').replaceChildren(node);
+  document.title=name?name+' | '+CFG.title:CFG.title;
+}
+let shown=false;
+function draw(page){
+  state.page=page;
+  if(people){people.take();people=null;}
+  if(page!=='guide')dropGone();
+  persist();
+  if(!$('save-state')){
+    $('header').className='topbar';
+    $('header').replaceChildren(el('b',{title:CFG.title},CFG.title),el('span',{id:'save-state'}));
+  }
+  if(page==='guide'){
+    show('','Your guide');
+    $('page-modernization-guide').hidden=false;
+    renderModernizationGuidePage();
+  }else if(page==='review')reviewView();
+  else sectionView(SECTIONS.find((s)=>'section:'+s.id===page));
+  paintSaved();
+  if(shown)window.scrollTo(0,0);
+  shown=true;
+  const heading=document.querySelector(page==='guide'?'#guide-heading':'#view h1');
+  heading.focus({preventScroll:true});
+}
+// Something changed outside this screen: in another tab, or in the questions. Only what differs is drawn again, so
+// the focus and what is being typed stay.
+function refresh(){
+  if(!$('save-state')||!SECTIONS.length||busy&&state.guide==='started')return;
+  if(state.guide==='started'&&state.page!=='guide'){open('guide',true);window.generateModernizationGuide();return;}
+  if(state.page!=='guide')dropGone();
+  if(state.page==='review')$('review').replaceChildren(...answersView());
+  document.querySelectorAll('.q').forEach((card)=>{
+    const q=questionOf(card.question.id);
+    if(!q){card.remove();return;}
+    if(card.current())return;
+    const at=[...card.querySelectorAll('input,textarea')].indexOf(document.activeElement);
+    const next=questionView(q);
+    card.replaceWith(next);
+    if(at>=0)(next.querySelectorAll('input,textarea')[at]||next.querySelector('input,textarea')).focus({preventScroll:true});
+  });
+  if(people)people.refresh();
+  paintSaved();
+}
+function open(page,replace){
+  draw(page);
+  try{history[replace?'replaceState':'pushState']({page},'',slug(page));}catch(e){}
+}
+const go=(page)=>{if(!busy&&listOk())open(page);};
+const firstOpen=()=>pages().find((p)=>p!=='guide'&&allowed(p)&&(p==='review'||missing(SECTIONS.find((s)=>'section:'+s.id===p)).length))||pages()[0];
+window.addEventListener('popstate',()=>{
+  if(!DRAFT&&!state.responseId)return;
+  if(!$('save-state'))return;
+  const page=pages().find((p)=>slug(p)===location.hash);
+  if(page===state.page)return;
+  if(!busy&&page&&allowed(page)&&listOk()){draw(page);return;}
+  try{history.pushState({page:state.page},'',slug(state.page));}catch(e){}
+});
+
+/* ---------- opening the page ---------- */
+// A saved copy of this page can be older than the last time the assessment was closed or opened again. Without an answer
+// the page stays as it was made.
+async function checkOpen(){
+  if(DRAFT)return;
+  const limit=new AbortController();
+  const late=setTimeout(()=>limit.abort(),5000);
+  try{
+    const res=await fetch(API_BASE+'/guided-discovery?op=questions&assessment='+encodeURIComponent(CFG.assessment),{signal:limit.signal});
+    const now=res.ok?await res.json():null;
+    if(now&&typeof now.closed==='boolean')CFG.closed=now.closed||!SECTIONS.length;
+  }catch(error){
+    console.warn('Could not check if this assessment is open:',error);
+  }finally{clearTimeout(late);}
+}
+async function boot(){
+  if(DRAFT)draftBanner();
+  const {saved:found,notice}=DRAFT?{}:recall();
+  if(found&&found.responseId){
+    if(store.get('sessionStorage',KEY+':tab'))checkOpen();
+    else await checkOpen(); // what the question below says depends on it
+  }
+  if(CFG.closed&&!DRAFT&&!(found&&found.responseId)){
+    closedView();
+    await checkOpen();
+    if(CFG.closed)return;
+  }
+  const closed=CFG.closed&&!DRAFT;
+  if(found&&!store.get('sessionStorage',KEY+':tab')){
+    if(closed)closedView();else startView({});
+    const resume=closed?await ask('Welcome back','Your answers are saved on this device. You can continue where you left off. This assessment is not taking new responses, so if you remove your answers you cannot start again.',[['Resume',true],['Remove my answers',false]],true):await ask('Welcome back','Your answers are saved on this device. Continue where you left off, or start over. Starting over removes the saved answers on this device.',[['Resume',true],['Start over',false]],true);
+    if(!resume&&closed){forget();toast('Your answers were removed from this device.');return;}
+    if(!resume){forget();toast('Starting over. Your earlier answers were removed from this device.');}
+    else state=found;
+  }else if(found)state=found;
+  if(state.responseId){
+    persist();
+    const page=allowed(state.page)?state.page:state.guide==='started'?'guide':firstOpen();
+    if(page==='guide'&&state.guide==='error'){MODERNIZATION_GUIDE.status='error';MODERNIZATION_GUIDE.error='Please try preparing the guide again.';}
+    const again=page==='guide'&&state.guide==='started'; // the server returns the guide it is writing or has written
+    open(page,true);
+    if(again)window.generateModernizationGuide();
+    else if(unsaved())save().catch(later);
+    return;
+  }
+  let draft=state.profile;
+  if(!Object.keys(draft).length)try{draft=object(JSON.parse(store.get('sessionStorage',KEY+':form')));}catch(e){}
+  startView(draft);
+  if(notice)toast(notice);
+  if(!DRAFT){
+    await checkOpen();
+    if(CFG.closed&&!busy&&!state.responseId)closedView();
+  }
+}
+// after the code below has set up the guide
+Promise.resolve().then(boot);
+
+/* >>> app-builder wrap-up: managed by scripts/build-pages.js, do not edit here (source: web-src/wrapup-guide.snippet.js) */
+/* ---- wrap-up guide (Finish & Wrap Up): the guide is written by Claude, not simulated ----
+   Source of truth for the block that goes at the END of the App Builder sync IIFE in the page
+   (just before its closing `})();`), because it uses that block's private state, api and save.
+   Copy it into the master HTML so the facilitator pages are rebuilt with it.
+
+   Flow: save answers -> POST /guided-discovery {op:'wrapup-send'}: the server completes the
+   response, sends the answers and profile (no contact details) to Claude with the wrap-up skill from
+   Settings, and returns an analysisId -> poll GET ?op=wrapup-status until done or failed. The reply
+   (Markdown) becomes the downloadable guide behind the "Your guide is ready" card. Without a
+   connected response (state.responseId) the page's original simulated behaviour is kept. */
+{
+  const priorGenerate = window.generateModernizationGuide;
+  const POLL_MS = 8000;
+  const GIVE_UP_MS = 11 * 60 * 1000; // a little over the 10 minute action timeout
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // App Builder limits requests per minute across everyone using the page, so a busy moment can answer
+  // 429 or 5xx (or drop the connection) for a few seconds: wait and ask again rather than fail.
+  // The server's own 429 (too many attempts for this assessment) is final.
+  const tooManyAttempts = (err) => !!(err && err.status === 429 && err.body && /too many attempts/i.test(String(err.body.error || '')));
+  const transient = (err) => !tooManyAttempts(err) && (err instanceof TypeError || err.status === 429 || err.status >= 500);
+  async function patiently(call, until) {
+    for (let wait = 2000; ; wait = Math.min(wait * 2, 15000)) {
+      try {
+        return await call();
+      } catch (err) {
+        if (!transient(err) || Date.now() + wait > until) throw err;
+        console.warn('Wrap-up guide: asking again after', err);
+        await sleep(wait + Math.random() * 1000);
+      }
+    }
+  }
+
+  window.WRAPUP_GUIDE = { text: '', analysisId: '' };
+
+  // Download guide: an HTML deck opens in a new tab to print as PDF; anything else downloads as before
+  const priorDownload = window.downloadModernizationGuide;
+  window.downloadModernizationGuide = function downloadModernizationGuide() {
+    if (window.WRAPUP_GUIDE.printable && MODERNIZATION_GUIDE.status === 'ready' && MODERNIZATION_GUIDE.downloadUrl) {
+      if (!window.open(MODERNIZATION_GUIDE.downloadUrl, '_blank')) showToast('Allow pop-ups for this page to save your guide as a PDF.');
+      return undefined;
+    }
+    return priorDownload.apply(this, arguments);
+  };
+
+  // Elapsed time and a short reference key under the card text, so people can see it is working and
+  // quote the key to support; the key is the first 8 characters of the query's id in the LLM log.
+  const meta = { start: 0, key: '', timer: null };
+  const clock = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+  function paintMeta() {
+    let el = document.getElementById('mg-wrapup-meta');
+    if (!el) {
+      const copy = document.getElementById('mg-status-copy');
+      if (!copy) return;
+      el = document.createElement('p');
+      el.id = 'mg-wrapup-meta';
+      el.className = 'mg-status-copy';
+      el.style.cssText = 'margin-top:10px;font-size:13px;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.6)';
+      copy.insertAdjacentElement('afterend', el);
+    }
+    el.textContent = (meta.timer ? 'Elapsed ' : 'Took ') + clock(Date.now() - meta.start) + (meta.key ? ' \u00b7 Reference: ' + meta.key : '');
+  }
+  function startMeta() {
+    clearInterval(meta.timer);
+    meta.start = Date.now();
+    meta.key = '';
+    meta.timer = setInterval(paintMeta, 1000);
+    paintMeta();
+  }
+  function stopMeta() {
+    clearInterval(meta.timer);
+    meta.timer = null;
+    paintMeta();
+  }
+
+  window.generateModernizationGuide = async function generateModernizationGuide() {
+    if (!state.responseId) return priorGenerate.apply(this, arguments);
+    if (MODERNIZATION_GUIDE.status === 'generating' || MODERNIZATION_GUIDE.status === 'ready') return undefined;
+    MODERNIZATION_GUIDE.status = 'generating';
+    MODERNIZATION_GUIDE.error = '';
+    renderModernizationGuidePage();
+    startMeta();
+    try {
+      const started = Date.now();
+      const giveUpAt = started + GIVE_UP_MS;
+      await patiently(() => save(), started + 60000);
+      // sending again is safe: a queued or running guide for this response is returned, not re-sent
+      const sent = await patiently(() => api('/guided-discovery', 'POST', { op: 'wrapup-send', responseId: state.responseId, retry: !!window.WRAPUP_TEST_RERUN }), started + 60000);
+      state.completed = true;
+      meta.key = String(sent.analysisId || '').slice(0, 8);
+      paintMeta();
+      let res;
+      for (;;) {
+        await sleep(POLL_MS * (0.75 + Math.random() * 0.5)); // spread out so pages don't ask all at once
+        res = await patiently(() => api('/guided-discovery?op=wrapup-status&responseId=' + encodeURIComponent(state.responseId)
+          + '&analysisId=' + encodeURIComponent(sent.analysisId)), giveUpAt);
+        if (res.status === 'done' || res.status === 'failed') break;
+        if (Date.now() > giveUpAt) throw new Error('The guide is taking longer than expected. Please try again.');
+      }
+      if (res.status === 'failed') throw new Error('We could not write your guide right now. Please try again.');
+      if (!res.output) throw new Error('The guide came back empty. Please try again.');
+      window.WRAPUP_GUIDE = { text: res.output, analysisId: sent.analysisId, printable: false };
+      // the server typesets the reply as a PDF; if that fails the Markdown is still downloadable
+      // a skill can ask for a finished HTML document (e.g. a slide deck); that is delivered as .html, not typeset
+      const isHtml = /^\s*(```(html)?\s*)?(<!doctype html|<html[\s>])/i.test(res.output);
+      let pdf = '';
+      if (!isHtml) try {
+        const typeset = await api('/guided-discovery?op=wrapup-status&format=pdf&responseId=' + encodeURIComponent(state.responseId)
+          + '&analysisId=' + encodeURIComponent(sent.analysisId));
+        pdf = typeset.pdf || '';
+      } catch (pdfErr) { console.error('Wrap-up guide PDF error:', pdfErr); }
+      if (MODERNIZATION_GUIDE.downloadUrl && MODERNIZATION_GUIDE.downloadUrl.startsWith('blob:')) URL.revokeObjectURL(MODERNIZATION_GUIDE.downloadUrl);
+      const base = CONFIG.client.name.replace(/\s+/g, '-') + GUIDE_NAME;
+      if (isHtml) {
+        // an HTML deck is a link: Download guide opens the hosted deck in a new tab (the same link can be shared);
+        // the deck's own Save as PDF button saves it as a PDF
+        MODERNIZATION_GUIDE.downloadUrl = API_BASE + '/guided-discovery?op=wrapup-status&format=html&responseId=' + encodeURIComponent(state.responseId)
+          + '&analysisId=' + encodeURIComponent(sent.analysisId);
+        MODERNIZATION_GUIDE.fileName = base + '.pdf';
+        MODERNIZATION_GUIDE.fileType = 'application/pdf';
+        window.WRAPUP_GUIDE.printable = true;
+      } else if (pdf) {
+        const bytes = Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0));
+        MODERNIZATION_GUIDE.downloadUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        MODERNIZATION_GUIDE.fileName = base + '.pdf';
+        MODERNIZATION_GUIDE.fileType = 'application/pdf';
+      } else {
+        MODERNIZATION_GUIDE.downloadUrl = URL.createObjectURL(new Blob([res.output], { type: 'text/markdown' }));
+        MODERNIZATION_GUIDE.fileName = base + '.md';
+        MODERNIZATION_GUIDE.fileType = 'text/markdown';
+      }
+      MODERNIZATION_GUIDE.status = 'ready';
+    } catch (err) {
+      MODERNIZATION_GUIDE.status = 'error';
+      // server errors carry HTTP details; show people a plain message and keep the detail in the console
+      MODERNIZATION_GUIDE.error = err instanceof Error && !err.status ? err.message
+        : tooManyAttempts(err) ? 'This guide has been requested several times already. Please contact your Adobe team.'
+          : 'We could not prepare your guide right now. Please try again.';
+      // on the test link, show what the server said
+      if (window.WRAPUP_TEST_RERUN && err && err.message) MODERNIZATION_GUIDE.error += ' [' + String(err.message).slice(0, 200) + ']';
+      console.error('Wrap-up guide error:', err);
+    }
+    stopMeta();
+    renderModernizationGuidePage();
+    return undefined;
+  };
+}
+/* <<< app-builder wrap-up */
+})();
+</script>
+</body>
+</html>

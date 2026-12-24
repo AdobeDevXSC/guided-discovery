@@ -24,7 +24,16 @@ test('custom layouts add their choices and source question', () => {
   const perItem = { questionId: 'gaps', section: 'estate', title: 'Gaps?', display: 'per-item', itemsFrom: 'channels', choices: [{ id: 'gap', label: 'Gap' }] }
   const [first, second] = cells(questionTable([channels, perItem]))
   expect(first['Choices for each option']).toBe('')
-  expect(second).toMatchObject({ Section: 'estate', 'Answer type': 'Choice per item', 'Choices for each option': 'gap | Gap', 'Options come from question': 'channels' })
+  expect(second).toMatchObject({ Section: 'Current estate', 'Answer type': 'Choice per item', 'Choices for each option': 'gap | Gap', 'Options come from question': 'channels' })
+})
+
+test('every row of a section has the title that visitors see', () => {
+  const q = (questionId, order, sectionTitle, more) => ({ questionId, section: 's', sectionOrder: 0, order, sectionTitle, title: questionId, display: 'text', ...more })
+  const titles = (list) => new Set(cells(questionTable(list)).map((r) => r.Section))
+  expect(titles([q('c', 2, 'Later'), q('b', 1, 'Shown'), q('a', 0, 'Old', { retired: true })])).toEqual(new Set(['Shown']))
+  // the CJA pages call this one Discovery until it is renamed
+  expect(titles([q('a', 0, 'Start here · Technology-agnostic'), q('b', 1, 'Discovery')])).toEqual(new Set(['Discovery']))
+  expect(titles([q('a', 0, 'Your goals'), q('b', 1, 'Discovery')])).toEqual(new Set(['Your goals']))
 })
 
 test('a Retired column is added only when a question is retired', () => {

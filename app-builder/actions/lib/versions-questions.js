@@ -17,6 +17,17 @@ const { ID_RE, RESERVED_SECTIONS, NEW_TYPES, TYPE_OF_DISPLAY } = questionBank
 const MAX_QUESTIONS = 1000 // the bank is read with this limit everywhere
 const KEY_CHARS = 50
 const TYPE_OF_NEW_DISPLAY = Object.fromEntries(Object.entries(NEW_TYPES).map(([type, display]) => [display, type]))
+// what a layout that can't be copied looks like, for people
+const LAYOUTS = {
+  'cards-single': 'the answers are cards',
+  'cards-multi': 'the answers are cards',
+  slider: 'the answer is given with a slider',
+  swipe: 'the answers are cards to swipe',
+  inventory: 'the answers are a list to tick off',
+  sort: 'the answers are sorted into groups',
+  'per-item': 'there is an answer for each item in a list',
+  'owner-cards': 'an owner is chosen for each card'
+}
 const BOOKKEEPING = ['_id', 'assessment', 'createdAt', 'updatedAt', 'updatedBy']
 const EDITABLE = ['title', 'help', 'sectionTitle', 'required', 'options', 'order', 'sectionOrder', 'retired']
 const FIXED = ['questionId', 'section', 'display']
@@ -265,6 +276,12 @@ function sameKey (key, a, b) {
   }
   const core = ({ order, sectionOrder, sectionTitle, retired, ...rest }) => rest
   return same(core(x), core(y))
+}
+
+/** The same for wording that may have changed: a question with this key in the same section and of the same type. */
+function sameThing (key, a, b) {
+  const [x, y] = [byKey(a).get(key.split('/')[0]), byKey(b).get(key.split('/')[0])]
+  return Boolean(x && y) && x.section === y.section && x.display === y.display
 }
 
 /** Gives the questions and options in `clash` (a Set of keys) new keys that aren't in `taken`. Returns { content, warnings }. */
@@ -536,7 +553,7 @@ function copyFrom (content, source, { questionIds, section, sectionTitle, assess
       skipped.push({ question: q.questionId, title: q.title || '', reason })
       warnings.push({ code: 'not-copied', question: q.questionId, message: `${name(q)} was not copied: ${reason}.` })
     }
-    if (!type) { skip(`it has a custom layout (${TYPE_OF_DISPLAY[q.display] || q.display}) that only exists where it was built`); continue }
+    if (!type) { skip(`it has a custom layout (${LAYOUTS[q.display] || 'one of its own'}) that only exists where it was built`); continue }
     const input = {
       title: q.title,
       help: q.help,
@@ -580,6 +597,7 @@ module.exports = {
   carryOver,
   newKeys,
   sameKey,
+  sameThing,
   rekey,
   addQuestion,
   updateQuestion,

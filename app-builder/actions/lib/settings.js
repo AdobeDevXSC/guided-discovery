@@ -7,6 +7,7 @@
 // private key (AI_KEY_PRIVATE) and decrypts it, server to server. The browser sees whether a key is
 // saved and its last four characters, never the key.
 const crypto = require('crypto')
+const { contentKeyOf } = require('./assessment-catalog')
 
 const SETTINGS_COLLECTION = 'app_settings'
 const PROMPTS_COLLECTION = 'ai_prompts'
@@ -104,11 +105,11 @@ const TEMPLATE_KEY = 'template'
 // Skills and templates are kept per assessment, under 'skill:<assessment>' / 'template:<assessment>'. The
 // unsuffixed 'skill' / 'template' documents are the shared ones written for the CJA assessments: those
 // assessments use them when they have none of their own. Any other assessment (e.g. aem-sites) must have its
-// own; it never falls back to the CJA ones.
+// own; it never falls back to the CJA ones. An assessment that people added has one for both of its audiences.
 const SHARED_SETTING_ASSESSMENTS = ['self-guided', 'facilitator-led']
 
 /** The app_settings key a skill/template is saved under: the shared document when no assessment is given. */
-const settingKey = (base, assessment) => (assessment ? `${base}:${assessment}` : base)
+const settingKey = (base, assessment) => (assessment ? `${base}:${contentKeyOf(assessment)}` : base)
 
 /** The app_settings keys to look in, in order, for an assessment's skill/template. */
 function settingKeys (base, assessment) {

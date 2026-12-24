@@ -1,10 +1,11 @@
 // Changes to content in plain words. The assistant repeats what is here to people who aren't developers.
-const { diffQuestions, diffSkill, diffPrompt, diffTemplate } = require('../lib/versions-diff')
-const { TYPE_LABELS } = require('../lib/question-csv')
+const { diffQuestions, diffSkill, diffPrompt, diffTemplate, diffAssessment } = require('../lib/versions-diff')
+const { TYPE_LABELS, pageHeading, sectionTitlesOf } = require('../lib/question-csv')
 const { CODE_CONTROLLED, PAGE_RULES } = require('../lib/code-controlled-questions')
+const { DIFFERS, HAS, overall, questionStates, textState } = require('./carried')
 const { inline, plural } = require('./text')
 
-const DIFFS = { questions: diffQuestions, skill: diffSkill, prompt: diffPrompt, template: diffTemplate }
+const DIFFS = { questions: diffQuestions, skill: diffSkill, prompt: diffPrompt, template: diffTemplate, assessment: diffAssessment }
 function diffOf (kind, before, after) {
   const diff = DIFFS[kind](before, after)
   if (kind !== 'questions') return diff
@@ -20,22 +21,24 @@ const questionPlaces = (content, section) => placesOf(inOrder(content).filter((q
 
 /**
  * The diff with the questions and sections someone asked to move as the moved ones (`moved`, see edit() in drafts.js).
- * Two orders only show that some changed places, not which of them was meant.
+ * Two orders only show that some changed places, not which of them was meant. Sections nobody was asked about keep what
+ * the orders show, and what was asked but undone since isn't listed.
  */
 function withMoves (diff, before, after, moved = []) {
   const asked = (what) => [...new Set(moved.map((m) => m[what]).filter(Boolean))]
   const going = (from, to) => (from && to && from !== to ? [{ from, to, asked: true }] : [])
   const now = byId(after)
   const questions = asked('question').flatMap((id) => {
-    const { title, section } = now.get(id)
+    const { title, section } = now.get(id) || {}
+    if (!diff.moved.some((m) => m.section === section)) return []
     return going(questionPlaces(before, section).get(id), questionPlaces(after, section).get(id)).map((m) => ({ question: id, title, section, ...m }))
   })
   const [was, is] = [before, after].map((c) => placesOf(inOrder(c).map((q) => q.section)))
-  const sections = asked('section').flatMap((section) => going(was.get(section), is.get(section))
+  const sections = asked('section').flatMap((section) => going(diff.sections.moved.length && was.get(section), is.get(section))
     .map((m) => ({ section, title: inOrder(after).find((q) => q.section === section).sectionTitle || section, ...m })))
   return {
     ...diff,
-    moved: questions.length ? questions : diff.moved,
+    moved: [...questions, ...diff.moved.filter((m) => !questions.some((q) => q.section === m.section))],
     sections: { ...diff.sections, moved: sections.length ? sections : diff.sections.moved }
   }
 }
@@ -59,8 +62,8 @@ function fieldLines (f, q, future) {
     const list = ((q && q[f.field]) || []).map((o) => quote(o.label)).join(', ')
     return [
       ...f.relabelled.map((o) => `The ${one} ${quote(o.before)} ${future ? 'would read' : 'now reads'} ${quote(o.after)}`),
-      ...f.added.map((o) => `New ${one}: ${label(o)}`),
-      ...f.removed.map((o) => `Without the ${one} ${label(o)}`),
+      ...f.added.map((o) => (future ? `The ${one} ${label(o)} would be added` : `New ${one}: ${label(o)}`)),
+      ...f.removed.map((o) => (future ? `The ${one} ${label(o)} would no longer be there` : `Without the ${one} ${label(o)}`)),
       ...(f.reordered ? [`The ${one}s ${future ? 'would be' : 'are'} in a new order${list ? `: ${list}` : ''}`] : []),
       ...(f.settingsChanged.length ? [`Settings behind ${plural(f.settingsChanged.length, one)} ${future ? 'would change' : 'changed'}`] : [])
     ]
@@ -102,17 +105,26 @@ function swappedWith (diff, after, { question, section, from, to, asked }) {
 }
 
 // `rows` (question key -> row in a spreadsheet) is said before each question.
+// `inDraft`: the content of a draft that was started before these changes. After each change it says whether the draft has it.
 // `keepsLater`: "removed" can only mean added live after the draft began, and publishing keeps those.
-function questionsText (diff, before, after, { keepsLater, rows, future } = {}) {
+function questionsText (diff, before, after, { keepsLater, rows, future, inDraft } = {}) {
+  const states = []
+  const state = inDraft && questionStates(after, inDraft)
+  const said = (make, by = '    ') => {
+    if (!state) return []
+    states.push(make(state))
+    return [`${by}(${states[states.length - 1]})`]
+  }
   const heading = (past, then) => (future ? `QUESTIONS THAT WOULD ${then}` : past)
   const named = (q) => `${rows && rows.has(q.question) ? `Row ${rows.get(q.question)}: ` : ''}${nameLine(q)}`
   const now = byId(after)
-  const sections = new Map([...((before && before.questions) || []), ...((after && after.questions) || [])].map((q) => [q.section, q.sectionTitle || q.section]))
+  const sections = new Map([before, after].flatMap((c) => [...sectionTitlesOf((c && c.questions) || [])]))
+  const oldTitle = (s) => (pageHeading(s.before) === s.after ? s.before : pageHeading(s.before))
   const groups = [
-    [heading('NEW QUESTIONS', 'BE ADDED'), diff.added.flatMap((q) => [`- ${named(q)}, in the section ${quote(sections.get(q.section))}`, ...(now.has(q.question) ? newQuestionLines(now.get(q.question)) : [])])],
-    [heading('CHANGED QUESTIONS', 'CHANGE'), diff.changed.flatMap((q) => [`- ${named(q)}`, ...q.fields.flatMap((f) => fieldLines(f, now.get(q.question), future)).map((l) => `    ${l}`)])],
-    [`${heading('RETIRED QUESTIONS', 'BE RETIRED')} (no longer asked, saved answers are kept)`, diff.retired.map((q) => `- ${named(q)}`)],
-    [heading('QUESTIONS BROUGHT BACK', 'COME BACK'), diff.unretired.map((q) => `- ${named(q)}`)],
+    [heading('NEW QUESTIONS', 'BE ADDED'), diff.added.flatMap((q) => [`- ${named(q)}, in the section ${quote(sections.get(q.section))}${(now.get(q.question) || {}).retired ? ' (already retired, so not asked)' : ''}`, ...(now.has(q.question) ? newQuestionLines(now.get(q.question)) : []), ...said((s) => s.added(q.question))])],
+    [heading('CHANGED QUESTIONS', 'CHANGE'), diff.changed.flatMap((q) => [`- ${named(q)}`, ...q.fields.flatMap((f) => [...fieldLines(f, now.get(q.question), future).map((l) => `    ${l}`), ...said((s) => s.field(q.question, f), '      ')])])],
+    [`${heading('RETIRED QUESTIONS', 'BE RETIRED')} (no longer asked, saved answers are kept)`, diff.retired.flatMap((q) => [`- ${named(q)}`, ...said((s) => s.retired(q.question))])],
+    [heading('QUESTIONS BROUGHT BACK', 'COME BACK'), diff.unretired.flatMap((q) => [`- ${named(q)}`, ...said((s) => s.retired(q.question))])],
     [heading('MOVED QUESTIONS', 'MOVE'), [
       ...diff.moved.map((q) => {
         const other = swappedWith(diff, after, q)
@@ -120,17 +132,17 @@ function questionsText (diff, before, after, { keepsLater, rows, future } = {}) 
           ? `- ${named(q)} and ${nameLine(other)} ${future ? 'would change' : 'changed'} places in the section ${quote(sections.get(q.section))}`
           : `- ${named(q)}: from place ${q.from} to place ${q.to} in the section ${quote(sections.get(q.section))}`
       }),
-      ...[...new Set(diff.moved.map((q) => q.section))].map((s) => `  New order in ${quote(sections.get(s))}: ${orderIn(after, s)}`)
+      ...[...new Set(diff.moved.map((q) => q.section))].flatMap((s) => [`  ${future ? 'The order' : 'New order'} in ${quote(sections.get(s))}${future ? ' would be' : ''}: ${orderIn(after, s)}`, ...said((x) => x.order(s))])
     ]],
     ['SECTIONS', [
-      ...diff.sections.added.map((s) => `- New section: ${quote(s.title)}`),
-      ...diff.sections.renamed.map((s) => `- The section ${quote(s.before)} ${future ? 'would be' : 'is now'} called ${quote(s.after)}`),
-      ...diff.sections.moved.map((s) => `- The section ${quote(s.title)} ${future ? 'would move' : 'moved'} from place ${s.from} to place ${s.to}`)
+      ...diff.sections.added.flatMap((s) => [future ? `- The section ${quote(s.title)} would be added` : `- New section: ${quote(s.title)}`, ...said((x) => x.newSection(s.section))]),
+      ...diff.sections.renamed.flatMap((s) => [`- The section ${quote(oldTitle(s))} ${future ? 'would be' : 'is now'} called ${quote(s.after)}`, ...said((x) => x.sectionTitle(s.section))]),
+      ...diff.sections.moved.flatMap((s) => [`- The section ${quote(sections.get(s.section) || s.title)} ${future ? 'would move' : 'moved'} from place ${s.from} to place ${s.to}`, ...said((x) => x.sectionOrder())])
     ]],
-    [keepsLater ? 'ADDED LIVE IN THE MEANTIME (kept as they are)' : 'NOT IN THIS VERSION', diff.removed.map((q) => `- ${named(q)}`)]
+    [keepsLater ? 'ADDED LIVE IN THE MEANTIME (kept as they are)' : 'NOT IN THIS VERSION', diff.removed.flatMap((q) => [`- ${named(q)}`, ...said((s) => s.removed(q.question))])]
   ].filter(([, lines]) => lines.length)
   if (!groups.length) return diff.same ? 'No changes.' : 'Only the internal numbering changed. People see the same questions in the same order.'
-  return groups.map(([title, lines]) => [title, ...lines].join('\n')).join('\n\n')
+  return [states.length && overall(states), ...groups.map(([title, lines]) => [title, ...lines].join('\n'))].filter(Boolean).join('\n\n')
 }
 
 /* ---- texts ---- */
@@ -184,29 +196,57 @@ function textLines (diff, before, after) {
   return out
 }
 
-function longText (kind, diff, before, after, { future } = {}) {
+// The name and texts of an added assessment.
+function assessmentText ({ fields }, { future, inDraft } = {}) {
+  const say = (text) => (text ? quote(text) : '(none)')
+  return fields.map((f) => `${f.label.toUpperCase()}\n${f.before ? `${future ? 'Is now' : 'Was'}: ${say(f.before)}\n${future ? 'Would become' : 'Is now'}: ${say(f.after)}` : say(f.after)}${inDraft ? `\n(${(inDraft[f.field] || '') === f.after ? HAS : DIFFERS})` : ''}`).join('\n\n') || 'No changes.'
+}
+
+// `owner` (see ownerOf in content.js) tells what is used when there is nothing of its own.
+const beforeIt = (kind, owner, future) => {
+  if (kind === 'prompt') return future ? 'The built-in prompt is used now.' : 'The built-in prompt was used before.'
+  if (owner === 'shared') return future ? `There is no shared ${kind} now.` : `There was no shared ${kind} before.`
+  if (owner === 'fallback') return future ? `It uses the shared ${kind} now. It would get a ${kind} of its own.` : `It used the shared ${kind} before. This gave it a ${kind} of its own.`
+  return future ? `There is no ${kind} of its own now.` : `There was no ${kind} of its own before.`
+}
+const withoutIt = (kind, owner, future) => {
+  if (kind === 'prompt') return future ? 'The prompt would be removed.' : 'The prompt is removed.'
+  if (owner === 'shared') return future ? `The shared ${kind} would be removed.` : `The shared ${kind} is removed.`
+  if (owner === 'fallback') return future ? `It would go back to the shared ${kind}. Its own ${kind} would no longer be used.` : `It went back to the shared ${kind}. Its own ${kind} is no longer used.`
+  return future ? `There would be no ${kind} any more.` : `There is no ${kind} any more.`
+}
+
+function longText (kind, diff, before, after, { future, owner, inDraft, base } = {}) {
   const CUT = `Lines that start with - ${future ? 'would be' : 'were'} taken out, lines that start with + ${future ? 'would be' : 'were'} added.`
   const what = { skill: 'INSTRUCTIONS', prompt: 'PROMPT', template: 'TEMPLATE' }[kind]
   const old = before || {}
   const now = after || {}
   const parts = []
-  if (diff.created) parts.push(future ? `There is no ${kind} of its own now.` : `There was no ${kind} of its own before.`)
-  if (diff.deleted && future) return kind === 'prompt' ? 'The prompt would be removed.' : `There would be no separate ${kind} any more. An assessment that can use the shared ${kind} would go back to that one.`
-  if (diff.deleted) return kind === 'prompt' ? 'The prompt is removed.' : `There is no separate ${kind} any more. An assessment that can use the shared ${kind} goes back to that one.`
-  if (diff.name) parts.push(`NAME\n${diff.name.before ? `${future ? 'Is now' : 'Was'}: ${quote(diff.name.before)}\n${future ? 'Would become' : 'Is now'}: ${quote(diff.name.after)}` : quote(diff.name.after)}`)
-  if (!diff.text.same) parts.push(`${what} (${CUT})\n${textLines(diff.text, old.text, now.text).join('\n')}`)
+  const states = []
+  const said = (state) => {
+    if (!inDraft) return ''
+    states.push(state)
+    return `\n(${state})`
+  }
+  if (diff.created) parts.push(beforeIt(kind, owner, future))
+  if (diff.deleted) return `${withoutIt(kind, owner, future)}${said(DIFFERS)}`
+  if (diff.name) parts.push(`NAME\n${diff.name.before ? `${future ? 'Is now' : 'Was'}: ${quote(diff.name.before)}\n${future ? 'Would become' : 'Is now'}: ${quote(diff.name.after)}` : quote(diff.name.after)}${said((inDraft || {}).name === diff.name.after ? HAS : DIFFERS)}`)
+  if (!diff.text.same) parts.push(`${what} (${CUT})\n${textLines(diff.text, old.text, now.text).join('\n')}${said(textState((base || {}).text, now.text, (inDraft || {}).text))}`)
   if (diff.files) {
-    const at = (content, path) => ((content.files || []).find((f) => f.path === path) || {}).text || ''
-    if (diff.files.added.length) parts.push(`FILES ${future ? 'THAT WOULD BE ' : ''}ADDED\n${diff.files.added.map((p) => `- ${p}: ${plural(at(now, p).length, 'character')}`).join('\n')}`)
-    if (diff.files.removed.length) parts.push(`FILES ${future ? 'THAT WOULD BE ' : ''}REMOVED\n${diff.files.removed.map((p) => `- ${p}`).join('\n')}`)
-    for (const f of diff.files.changed) parts.push(`FILE ${f.path} (${CUT})\n${textLines(f.text, at(old, f.path), at(now, f.path)).join('\n')}`)
+    const fileIn = (content, path) => (content.files || []).find((f) => f.path === path)
+    const at = (content, path) => (fileIn(content, path) || {}).text || ''
+    const own = inDraft || {}
+    if (diff.files.added.length) parts.push(`FILES ${future ? 'THAT WOULD BE ' : ''}ADDED\n${diff.files.added.map((p) => `- ${p}: ${plural(at(now, p).length, 'character')}${said(fileIn(own, p) && at(own, p) === at(now, p) ? HAS : DIFFERS)}`).join('\n')}`)
+    if (diff.files.removed.length) parts.push(`FILES ${future ? 'THAT WOULD BE ' : ''}REMOVED\n${diff.files.removed.map((p) => `- ${p}${said(fileIn(own, p) ? DIFFERS : HAS)}`).join('\n')}`)
+    for (const f of diff.files.changed) parts.push(`FILE ${f.path} (${CUT})\n${textLines(f.text, at(old, f.path), at(now, f.path)).join('\n')}${said(textState(at(base || {}, f.path), at(now, f.path), at(own, f.path)))}`)
     if (diff.files.reordered) parts.push(`The files ${future ? 'would be' : 'are'} in a new order.`)
   }
-  return parts.join('\n\n') || 'No changes.'
+  return [states.length && overall(states), ...parts].filter(Boolean).join('\n\n') || 'No changes.'
 }
 
-/** What `diff` changes, as text for inside block(). `before` and `after` are the contents it was made from. options: { future, keepsLater, rows }. */
+/** What `diff` changes, as text for inside block(). `before` and `after` are the contents it was made from. options: { future, keepsLater, rows, owner, inDraft, base }: the last two are the draft that may already have these changes, and what it was started from. */
 function changesText (kind, diff, before, after, options) {
+  if (kind === 'assessment') return assessmentText(diff, options)
   return kind === 'questions' ? questionsText(diff, before, after, options) : longText(kind, diff, before, after, options)
 }
 
@@ -288,7 +328,7 @@ const warningLines = (warnings) => [...new Set((warnings || []).map((w) => inlin
 
 const PROBLEM_FIELDS = {
   title: 'question wording', help: 'help text', options: 'options', required: 'required setting', sectionTitle: 'section title', section: 'section', questionId: 'question',
-  text: 'text', name: 'name', files: 'resource files', position: 'position', type: 'answer type', prompt: 'prompt', note: 'note', retired: 'question', display: 'answer type'
+  text: 'text', name: 'name', intro: 'introduction', guideOutput: 'guide output', files: 'resource files', position: 'position', type: 'answer type', prompt: 'prompt', note: 'note', retired: 'question', display: 'answer type'
 }
 
 // "options.2.label" and "questions.q1.title" as words

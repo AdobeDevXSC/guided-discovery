@@ -35,6 +35,8 @@ const crypto = require('crypto')
 const questionBank = require('./questions')
 const kinds = require('./versions-kinds')
 const { ADMIN_ASSESSMENT_IDS } = require('../assessments/schema')
+const catalog = require('./assessment-catalog')
+const { ORDER, keyFor, isThere } = require('./assessment-ready')
 const { questionSetOf } = require('./question-sets')
 const { ensureIndexes } = require('./db')
 const { ContentError, SHARED, same, clone, hashOf, isNotFound, readOr, readOne } = require('./versions-util')
@@ -46,9 +48,12 @@ const INDEXES = [
   { spec: { assessment: 1, kind: 1, record: 1, status: 1, version: -1 }, options: {} },
   { spec: { versionId: 1 }, options: {} }
 ]
-const KINDS = Object.keys(kinds)
+// of an added assessment itself, not of its content: only in orgs that can have them (assessment-catalog.js)
+const CATALOG_KINDS = ['assessment', 'availability']
+const KINDS = Object.keys(kinds).filter((k) => !CATALOG_KINDS.includes(k))
 
 const MAX_NOTE = 500
+const SAME_ENVIRONMENTS = 'same_environments' // a value of keepKeys, see reserve
 // the database takes documents up to 16 MB, and a publish in progress holds two snapshots
 const MAX_BYTES = 4 * 1024 * 1024
 const MAX_PAGE = 100
@@ -56,6 +61,8 @@ const BATCH = 10
 const LOCK_MS = 60000
 const WAIT_MS = 5000
 const POLL_MS = 250
+// how long a write that got no answer may still be saved: well over the minute an action can run
+const LATE_MS = 5 * 60 * 1000
 
 const NO_CONTENT_HASH = hashOf(null)
 
@@ -118,6 +125,8 @@ function summaryOf (r, shared) {
   if (r.revision) own.revision = r.revision
   if (r.baseSharedHash) own.baseSharedHash = r.baseSharedHash
   if (r.restoredFrom) own.restoredFrom = r.restoredFrom
+  if (r.moved && r.moved.length) own.moved = r.moved
+  if (r.status === 'discarded' && r.discardedBy) own.discardedBy = r.discardedBy
   if (r.status === 'failed') own.error = r.error || ''
   return own
 }
@@ -133,6 +142,7 @@ const withContent = (r, shared) => ({ ...summaryOf(r, shared), content: r.none ?
  *   skill     { name, text, files: [{ path, text }] }
  *   template  { text }
  *   prompt    { promptId, name, text }, shared by all assessments (the assessment argument is ignored)
+ *   assessment { name, title, intro, guideOutput } and availability { offline }, of an added assessment, by its id
  *
  * A skill or template saved without an assessment is the shared one, which the CJA assessments use while they have none
  * of their own. It is an item of its own: give '' (or nothing) as the assessment.
@@ -157,14 +167,19 @@ function createStore (client, options = {}) {
   // The questions of an assessment are one item whichever of its audiences is named. `stored` takes the name as it is saved,
   // to repair or look at questions that were kept separately before.
   function itemOf (assessment, kind, { stored = asStored } = {}) {
-    if (typeof kind !== 'string' || !has(kinds, kind)) throw new ContentError('invalid', `There is no content of this kind. Use one of: ${KINDS.join(', ')}.`, { errors: { kind: 'unknown' } })
+    if (typeof kind !== 'string' || !has(kinds, kind) || (CATALOG_KINDS.includes(kind) && !catalog.enabled())) throw new ContentError('invalid', `There is no content of this kind. Use one of: ${KINDS.join(', ')}.`, { errors: { kind: 'unknown' } })
     const adapter = kinds[kind]
+    if (CATALOG_KINDS.includes(kind)) {
+      if (!catalog.isId(assessment)) throw new ContentError('invalid', 'There is no added assessment with this name.', { errors: { assessment: 'unknown' } })
+      return { adapter, kind, assessment, shared: false, where: { assessment, kind }, id: `${assessment}:${kind}` }
+    }
     const given = assessment === undefined || assessment === null || assessment === '' || assessment === SHARED
-    if (given ? !(adapter.shared || adapter.sharedToo) : !ADMIN_ASSESSMENT_IDS.includes(assessment)) {
-      throw new ContentError('invalid', `There is no assessment with this name. Use one of: ${ADMIN_ASSESSMENT_IDS.join(', ')}.`, { errors: { assessment: 'unknown' } })
+    if (!asStored && catalog.partsOf(assessment) && !catalog.addedOf(assessment) && catalog.unreadable()) throw new Error(catalog.TRY_LATER)
+    if (given ? !(adapter.shared || adapter.sharedToo) : !ADMIN_ASSESSMENT_IDS.includes(assessment) && !catalog.addedOf(assessment) && !(asStored && catalog.partsOf(assessment))) {
+      throw new ContentError('invalid', `There is no assessment with this name. Use one of: ${[...ADMIN_ASSESSMENT_IDS, ...catalog.added().map((a) => a.questions)].join(', ')}.`, { errors: { assessment: 'unknown' } })
     }
     const shared = adapter.shared || given
-    const key = shared ? SHARED : kind === 'questions' && !stored ? questionSetOf(assessment) : assessment
+    const key = shared ? SHARED : kind === 'questions' && !stored ? questionSetOf(assessment) : catalog.contentKeyOf(assessment)
     return { adapter, kind, assessment: key, shared, where: { assessment: key, kind }, id: `${key}:${kind}` }
   }
 
@@ -530,6 +545,13 @@ function createStore (client, options = {}) {
     return stored
   }
 
+  // Whether an added assessment was never live, so nobody can have used what is saved for it. Such parts are left over from
+  // a first publish that broke off, and only they may ever be removed.
+  async function neverLive (id) {
+    if (await readOne(client.collection(catalog.COLLECTION), { key: catalog.aboutKey(id) })) return false
+    return !await readOne(col, { assessment: id, kind: 'assessment', record: 'history', status: { $in: ['published', 'publishing'] }, none: { $ne: true } })
+  }
+
   // Brings the history up to date with the live content: version 1 on first use, and a new version when live content
   // was changed some other way. Returns { live, latest, nextNumber }.
   async function sync (item, { editor, note } = {}) {
@@ -540,14 +562,16 @@ function createStore (client, options = {}) {
     let nextNumber = ((last && last.version) || 0) + 1
     if (!latest || latest.hash !== live.hash) {
       const before = latest ? contentOf(latest) : null
-      if (item.kind === 'questions' && before && before.questions.length && !live.content.questions.length) {
+      const parts = catalog.enabled() && catalog.partsOf(item.assessment)
+      const withdrawn = Boolean(parts) && !item.adapter.unitsOf(live.content).size && item.adapter.unitsOf(before).size > 0 && await neverLive(parts.id)
+      if (!withdrawn && item.kind === 'questions' && before && before.questions.length && !live.content.questions.length) {
         throw new ContentError('busy', 'No questions could be read, although there were some before. Nothing was changed. Try again in a few minutes.')
       }
       const left = last && last.status === 'failed' && (last.kept || []).length
       latest = await recordLive(item, live, nextNumber, latest
         ? {
-            source: 'outside',
-            note: note || (left ? 'Kept from a publish that failed, because it may have been answered' : 'Changed outside the content tools'),
+            source: withdrawn ? 'withdrawn' : 'outside',
+            note: note || (withdrawn ? 'Removed again before the assessment was ever live' : left ? 'Kept from a publish that failed, because it may have been answered' : 'Changed outside the content tools'),
             summary: item.adapter.diff(before, live.content).summary,
             editor,
             before
@@ -566,6 +590,14 @@ function createStore (client, options = {}) {
     }
   }
 
+  // A part of an added assessment that someone threw away, while this request still knew it: what is saved for it now could
+  // never be found again.
+  async function stillExists ({ assessment, kind }) {
+    const parts = !asStored && !CATALOG_KINDS.includes(kind) && catalog.enabled() && catalog.partsOf(assessment)
+    if (!parts || await readOne(client.collection(catalog.COLLECTION), { key: catalog.aboutKey(parts.id) }) || await readOne(col, { _id: `draft:${parts.id}:assessment` })) return
+    throw new ContentError('invalid', 'This assessment doesn’t exist any more, because someone threw it away. Nothing was saved.', { reason: 'withdrawn' })
+  }
+
   // Runs one change with the lock held, after repairing, tidying and updating the history.
   async function change (assessment, kind, fn) {
     const item = itemOf(assessment, kind)
@@ -574,6 +606,7 @@ function createStore (client, options = {}) {
     await alsoIndex(item)
     const held = await lock(item, true)
     try {
+      await stillExists(item)
       const repaired = await repair(item, held)
       const state = await sync(item)
       let draft = await readOne(col, { _id: `draft:${item.id}` })
@@ -627,12 +660,18 @@ function createStore (client, options = {}) {
    * Makes sure no question or option gets a key that anything in the history had, failed publishes and discarded
    * drafts included: answers may be stored under it. Such a key is replaced, with a warning, or refused with
    * `keepKeys`. The same question again (a second try of a failed save, or the same draft) keeps its key.
+   * With keepKeys SAME_ENVIRONMENTS (content copied from Stage, where the key is the question's own already), a question
+   * that was only ever in a draft that was thrown away here is also the same when its wording changed since: nobody could
+   * answer it. In the draft that comes from it, this stays so for what was copied (fromStage) and is still in it, and for
+   * nothing that people add to it themselves.
    */
   async function reserve (ctx, content, { draft, keepKeys } = {}) {
     const { item, live } = ctx
     const fresh = item.adapter.newKeys && content ? item.adapter.newKeys(content, live.content) : []
     if (!fresh.length) return { content, warnings: [] }
     const records = await pastKeys(ctx)
+    const inDraft = new Set(draft && draft.fromStage && draft.content ? item.adapter.newKeys(contentOf(draft), null) : [])
+    const copied = new Set(keepKeys === SAME_ENVIRONMENTS ? fresh : ((draft && draft.fromStage) || []).filter((k) => inDraft.has(k)))
     const clash = new Set()
     const loaded = new Map()
     for (const r of records) {
@@ -641,7 +680,8 @@ function createStore (client, options = {}) {
       for (const key of fresh.filter((k) => had.has(k) && !clash.has(k))) {
         if (!loaded.has(r._id)) loaded.set(r._id, await readOne(col, { _id: r._id }))
         const old = loaded.get(r._id)
-        if (!old || !item.adapter.sameKey(key, contentOf(old), content)) clash.add(key)
+        const same = copied.has(key) && r.status === 'discarded' ? item.adapter.sameThing : item.adapter.sameKey
+        if (!old || !same(key, contentOf(old), content)) clash.add(key)
       }
     }
     if (!clash.size) return { content, warnings: [] }
@@ -723,7 +763,7 @@ function createStore (client, options = {}) {
   /* ---- publishing ---- */
 
   // Makes `content` live as the next version. The caller has checked it and holds the lock.
-  async function makeLive (ctx, content, { source, editor, note, warnings = [], fromDraft, restoredFrom }) {
+  async function makeLive (ctx, content, { source, editor, note, warnings = [], fromDraft, restoredFrom, moved }) {
     const { item, held, latest, nextNumber } = ctx
     const changes = changesBetween(item, ctx.live.content, content)
     if (item.kind === 'questions' && changes.some((c) => !c.next)) throw Error('a publish must keep every saved question')
@@ -753,6 +793,7 @@ function createStore (client, options = {}) {
       summary: diff.summary,
       ...(fromDraft ? { fromDraft } : {}),
       ...(restoredFrom ? { restoredFrom } : {}),
+      ...(moved && moved.length ? { moved } : {}),
       fence: held.fence,
       ...(live.content === null ? { previousNone: true, previous: null } : { previous: live.content }),
       previousMeta: changes.filter((c) => c.prev).map((c) => clone({ key: c.key, ...live.units.get(c.key).meta })),
@@ -867,10 +908,11 @@ function createStore (client, options = {}) {
 
   /**
    * Starts the shared draft from the live content (or from what is used instead while nothing is saved), or from
-   * `content`. When there is a draft already, returns it with created: false; with `content`, that is a conflict.
-   * Returns { draft, created, warnings }.
+   * `content`. `moved` is what people asked to move, as [{ question, title } | { section, title }]: the content only shows
+   * that some changed places. It is kept with the draft and with the version it becomes. When there is a draft already, returns it with created: false; with `content`, that is a conflict.
+   * `keepKeys` refuses a key that was used before instead of replacing it (see reserve). Returns { draft, created, warnings }.
    */
-  async function startDraft (assessment, kind, { editor, note, content } = {}) {
+  async function startDraft (assessment, kind, { editor, note, content, moved, keepKeys } = {}) {
     const text = noteOf(note)
     return change(assessment, kind, async (ctx) => {
       const { item, live, latest, draft } = ctx
@@ -886,7 +928,7 @@ function createStore (client, options = {}) {
       let start = live.content
       let warnings = []
       if (content !== undefined) {
-        ;({ content: start, warnings } = await reserve(ctx, checked(item, content, { ref: live.content, live })))
+        ;({ content: start, warnings } = await reserve(ctx, checked(item, content, { ref: live.content, live }), { keepKeys }))
       } else if (start === null) {
         const fallback = await item.adapter.fallback(client, item.assessment)
         start = fallback ? fallback.content : null
@@ -907,6 +949,8 @@ function createStore (client, options = {}) {
         ...(sharedHash ? { baseSharedHash: sharedHash } : {}),
         editor: editorOf(editor),
         note: text,
+        ...(moved && moved.length ? { moved } : {}),
+        ...(keepKeys === SAME_ENVIRONMENTS && item.adapter.newKeys && start ? { fromStage: item.adapter.newKeys(start, live.content) } : {}), // for reserve, on every later save
         createdAt: at,
         updatedAt: at
       }
@@ -923,7 +967,7 @@ function createStore (client, options = {}) {
    * still the shared content. Returns { draft, warnings }. Continue from the returned draft: a new question or
    * option whose key was used before has got another one ('new-key' warning).
    */
-  async function saveDraft (assessment, kind, content, { versionId, revision, editor, note, rebase } = {}) {
+  async function saveDraft (assessment, kind, content, { versionId, revision, editor, note, rebase, moved } = {}) {
     needRevision(versionId, revision)
     const text = note === undefined ? undefined : noteOf(note)
     return change(assessment, kind, async (ctx) => {
@@ -956,7 +1000,8 @@ function createStore (client, options = {}) {
         editor: editorOf(editor),
         updatedAt: iso(),
         saveId: uuid(),
-        ...(text === undefined ? {} : { note: text })
+        ...(text === undefined ? {} : { note: text }),
+        ...(moved === undefined ? {} : { moved })
       }
       const read = () => readOne(col, { _id: draft._id })
       const ok = await updateIf(col, { _id: draft._id, versionId: draft.versionId, revision }, { $set: saved }, async () => {
@@ -989,23 +1034,124 @@ function createStore (client, options = {}) {
    */
   async function discardDraft (assessment, kind, { versionId, revision, editor } = {}) {
     needRevision(versionId, revision)
-    return change(assessment, kind, async ({ item, live, draft }) => {
-      needDraft(item, draft)
-      checkRevision(item, draft, { versionId, revision })
-      const at = iso()
-      const { saveId, ...kept } = draft
-      // what was in it, for the history: discarded drafts can't be told apart without
-      const summary = await summaryOfDraft(item, live, draft)
-      const stored = await insertOnce(col, {
-        ...kept, _id: `d:${draft.versionId}:${draft.revision}`, record: 'history', ...newKeysOf(item, contentOf(draft), live.content), status: 'discarded', source: 'draft', discardedBy: editorOf(editor), summary, recordedAt: at, updatedAt: at
+    return change(assessment, kind, async (ctx) => {
+      needDraft(ctx.item, ctx.draft)
+      checkRevision(ctx.item, ctx.draft, { versionId, revision })
+      return throwAway(ctx, editor)
+    })
+  }
+
+  async function throwAway ({ item, live, draft }, editor) {
+    const at = iso()
+    const { saveId, withdrawing, ...kept } = draft
+    // what was in it, for the history: discarded drafts can't be told apart without
+    const summary = await summaryOfDraft(item, live, draft)
+    const stored = await insertOnce(col, {
+      ...kept, _id: `d:${draft.versionId}:${draft.revision}`, record: 'history', ...newKeysOf(item, contentOf(draft), live.content), status: 'discarded', source: 'draft', discardedBy: editorOf(editor), summary, recordedAt: at, updatedAt: at
+    })
+    await removeDraft(draft)
+    return { discarded: summaryOf(stored, item.shared) }
+  }
+
+  // The kinds and keys of an added assessment's parts, in the order in which their locks are taken when they are held together.
+  // Publishing them one by one holds one lock at a time, so nobody waits for each other in a circle.
+  const partsFor = (id) => ORDER.filter((kind) => kind !== 'assessment').map((kind) => ({ kind, key: keyFor(kind, id) }))
+
+  // Refuses while the last publish of this assessment may still arrive: a write that got no answer can be saved later.
+  async function noRecentPublish ({ item, nextNumber }) {
+    const last = await numbered(item, nextNumber - 1)
+    const left = last && last.status === 'failed' ? new Date(last.createdAt).getTime() + LATE_MS - ms() : 0
+    if (left <= 0) return
+    const minutes = Math.ceil(left / 60000)
+    throw new ContentError('conflict', `Someone tried to publish this assessment a moment ago, and it isn’t certain yet that this failed: it can still go live. So it can’t be thrown away yet, and nothing was thrown away. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`, { reason: 'publish_unclear', retryAt: new Date(ms() + left).toISOString() })
+  }
+
+  /**
+   * Discards the draft of an added assessment that was never live, together with the parts that a publish which broke off
+   * already saved. Its draft goes last, so when this breaks off, calling it again finishes it. The locks of the
+   * assessment and of all its parts are held from before the first removal to the end and proven before every batch, so
+   * nothing can be published or saved for it meanwhile. The history keeps a copy of everything. Refused when the
+   * assessment was ever live, may still go live from a recent publish, or another part has a draft.
+   * Returns { discarded, removed: the kinds of the parts that were removed }.
+   */
+  async function withdrawUnpublished (id, { versionId, revision, editor } = {}) {
+    needRevision(versionId, revision)
+    const parts = partsFor(id)
+    const holding = (i, held, fn) => (i === parts.length
+      ? fn(held)
+      : change(parts[i].key, parts[i].kind, (ctx) => holding(i + 1, [...held, ctx], fn)))
+    return change(id, 'assessment', async (whole) => {
+      needDraft(whole.item, whole.draft)
+      checkRevision(whole.item, whole.draft, { versionId, revision })
+      const wasLive = () => new ContentError('conflict', 'The assessment is live, so it can’t be thrown away.', { reason: 'was_live' })
+      if (!await neverLive(id)) throw wasLive()
+      await noRecentPublish(whole)
+      return holding(0, [], async (all) => {
+        for (const { item, draft } of all) {
+          if (draft) throw new ContentError('conflict', `The ${item.adapter.label} ${item.kind === 'questions' ? 'have' : 'has'} a draft that isn’t published. Nothing was thrown away now. Look at that draft first. To throw everything away, discard it, then this one.`, { reason: 'draft_exists' })
+        }
+        const stillUnpublished = async () => {
+          for (const { held } of [whole, ...all]) await guard(held)
+          if (!await neverLive(id)) throw wasLive()
+        }
+        const saved = all.map((ctx) => ({ ...ctx, units: changesBetween(ctx.item, ctx.live.content, null) })).filter((ctx) => ctx.units.length)
+        if (saved.length) {
+          // a removal can arrive late, after a later publish: that publish sees this and makes sure it finds nothing (outpace)
+          const withdrawing = uuid()
+          const marked = await updateIf(col, { _id: whole.draft._id, versionId, revision }, { $set: { withdrawing } }, async () => {
+            const doc = await readOne(col, { _id: whole.draft._id })
+            return Boolean(doc && doc.withdrawing === withdrawing)
+          })
+          if (!marked) throw Error('the draft can’t be marked')
+        }
+        for (const { item, held, live, units } of saved) {
+          try {
+            for (let i = 0; i < units.length; i += BATCH) {
+              await stillUnpublished()
+              await inBatches(held, units.slice(i, i + BATCH), (c) => writeUnit(item, c.key, live, null, {}))
+            }
+          } finally {
+            questionBank.forget(item.assessment)
+          }
+          await sync(item, { editor: editorOf(editor) })
+        }
+        await stillUnpublished()
+        return { ...await throwAway(whole, editor), removed: saved.map(({ item }) => item.kind) }
       })
-      await removeDraft(draft)
-      return { discarded: summaryOf(stored, item.shared) }
     })
   }
 
   /**
-   * What the draft would change. Reads only. { draft, diff, comparedWith, conflict, warnings, liveChanges }:
+   * Before an assessment goes live that someone began to throw away: gives every document of its parts a new time. A removal
+   * that is still on its way requires the old one, so it no longer matches. Refused when one was already removed.
+   */
+  async function outpace (whole, id) {
+    const started = iso()
+    const { guideOutput } = contentOf(whole.draft)
+    for (const { kind, key } of partsFor(id)) {
+      await change(key, kind, async ({ item, held, live, latest }) => {
+        const removed = ['outside', 'withdrawn'].includes(latest.source) && latest.recordedAt >= started
+        const missing = !isThere(kind, live.content) && !(kind === 'template' && guideOutput === 'plain')
+        if (removed || missing) throw new ContentError('conflict', `The ${item.adapter.label} changed at the same moment, so the assessment isn’t live. Look at it again before publishing.`, { reason: 'parts_changed' })
+        const units = changesBetween(item, live.content, null)
+        const stamps = new Map(units.map((c) => [c.key, freshStamp(live.units.get(c.key).meta.updatedAt)]))
+        try {
+          for (let i = 0; i < units.length; i += BATCH) {
+            await guard(whole.held)
+            await inBatches(held, units.slice(i, i + BATCH), (c) => writeUnit(item, c.key, live, c.prev, { ...live.units.get(c.key).meta, updatedAt: stamps.get(c.key) }))
+          }
+          const now = await liveAgain(item, live.content, units)
+          if (!units.every((c) => same(valueAt(now, c.key), c.prev) && now.units.get(c.key).meta.updatedAt === stamps.get(c.key))) throw Error('a part changed at the same moment')
+        } catch (e) {
+          if (e instanceof LockLost) throw e
+          throw new ContentError('publish_failed', 'The assessment couldn’t be published. It isn’t live. Try again in a few minutes.', { restored: true, cause: e.message })
+        }
+      })
+    }
+  }
+
+  /**
+   * What the draft would change. Reads only. { draft, diff, comparedWith, conflict, warnings, base, liveChanges }:
    * comparedWith is 'live', or 'shared' / 'built-in' when nothing of its own is live; liveChanges is the diff of the
    * live content since the draft began, when that is a conflict.
    */
@@ -1023,6 +1169,7 @@ function createStore (client, options = {}) {
       conflict: draft.conflict,
       live: { version: live.version, hash: live.hash, editor: live.editor, updatedAt: live.updatedAt },
       warnings: item.adapter.warnings ? item.adapter.warnings(item.assessment, from, content) : [],
+      base,
       liveChanges: base === undefined ? null : item.adapter.diff(base, live.content)
     }
   }
@@ -1061,8 +1208,9 @@ function createStore (client, options = {}) {
       content = kept.content
       warnings = [...warnings, ...kept.warnings]
       if (hashOf(content) === live.hash) throw nothingNew('The draft is the same as the live content, so there is nothing to publish.')
+      if (draft.withdrawing) await outpace(ctx, item.assessment)
       const result = await makeLive(ctx, content, {
-        source: 'publish', editor: editorOf(editor), note: text || draft.note, warnings, fromDraft: { versionId: draft.versionId, revision }
+        source: 'publish', editor: editorOf(editor), note: text || draft.note, warnings, fromDraft: { versionId: draft.versionId, revision }, moved: draft.moved
       })
       // if this fails, the next change removes it
       try { await removeDraft(draft) } catch (e) { /* see wasPublished */ }
@@ -1180,9 +1328,9 @@ function createStore (client, options = {}) {
   /**
    * One version explained. Reads only. { version (with content), changes, diff, warnings, live: { version, hash } }:
    * changes is what it changed from the version before it (null for the first); diff is what restoring it would
-   * change in the live content now, with the same warnings restore gives.
+   * change in the live content now, with the same warnings restore gives. `withBefore` adds the content it was made from.
    */
-  async function explain (assessment, kind, version) {
+  async function explain (assessment, kind, version, { withBefore } = {}) {
     const item = itemOf(assessment, kind)
     const record = await findVersion(item, version)
     const content = contentOf(record)
@@ -1198,6 +1346,7 @@ function createStore (client, options = {}) {
     return {
       version: withContent(record, item.shared),
       changes: before ? item.adapter.diff(contentOf(before), content) : null,
+      ...(withBefore && before ? { before: contentOf(before) } : {}),
       diff: item.adapter.diff(live.content, next),
       warnings,
       live: { version: latest && latest.hash === live.hash ? latest.version : null, hash: live.hash }
@@ -1259,7 +1408,7 @@ function createStore (client, options = {}) {
     return out
   }
 
-  return { getState, startDraft, saveDraft, discardDraft, diffDraft, publish, restore, saveLive, aside, history, getVersion, explain, compare, recover }
+  return { getState, startDraft, saveDraft, discardDraft, withdrawUnpublished, diffDraft, publish, restore, saveLive, aside, history, getVersion, explain, compare, recover }
 }
 
-module.exports = { createStore, ContentError, COLLECTION, INDEXES, KINDS, SHARED, MAX_NOTE, MAX_BYTES, NO_CONTENT_HASH, hashOf }
+module.exports = { createStore, ContentError, COLLECTION, INDEXES, KINDS, CATALOG_KINDS, SHARED, MAX_NOTE, MAX_BYTES, NO_CONTENT_HASH, SAME_ENVIRONMENTS, hashOf }

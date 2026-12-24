@@ -8,7 +8,7 @@
 // unchanged changes nothing, whatever is saved.
 const bank = require('../../lib/versions-questions')
 const { inPageOrder } = require('../../lib/versions-diff')
-const { questionTable, templateTable, TYPE_LABELS } = require('../../lib/question-csv')
+const { questionTable, sectionTitlesOf, templateTable, TYPE_LABELS } = require('../../lib/question-csv')
 const { NEW_TYPES, RESERVED_SECTIONS } = require('../../lib/questions')
 const { problemLines, quote, warningLines } = require('../describe')
 const { inline, plural } = require('../text')
@@ -24,6 +24,8 @@ const tidy = (text) => String(text === undefined || text === null ? '' : text).r
 const fold = (text) => inline(text).toLowerCase()
 const cellsOf = ({ columns, rows }) => rows.map((r) => Object.fromEntries(columns.map((c) => [c.label, tidy(c.value(r))])))
 const guided = (row) => row.values.Section === 'NOTE' || row.values.Section === 'EXAMPLE'
+/** Whether this row is guidance of the template and not a question. */
+const isGuidance = (row) => guided(row) && !row.values['Question key']
 const GUIDANCE = new Set(cellsOf(templateTable()).map((r) => fold(r.Question)))
 
 /** Whether a cell still says what the download had for `saved`, with or without the apostrophe the download may add. */
@@ -209,7 +211,7 @@ function planImport (table, before, assessment) {
   const say = (row, text) => problems.push({ row, text: `Row ${row}: ${text}` })
 
   // guidance of the template
-  const skipped = table.rows.filter((r) => guided(r) && !r.values['Question key'])
+  const skipped = table.rows.filter(isGuidance)
   const edited = skipped.filter((r) => !GUIDANCE.has(fold(typed(r.values.Question || ''))))
   if (edited.length) warnings.push(`${edited.length > 1 ? 'Rows' : 'Row'} ${ranges(edited.map((r) => r.row))} ${edited.length > 1 ? 'are' : 'is'} marked NOTE or EXAMPLE in the Section column but ${edited.length > 1 ? 'have' : 'has'} other text than the template. Such rows are never imported. If it is a real question, write the name of its section there.`)
   const rows = table.rows.filter((r) => !skipped.includes(r))
@@ -255,14 +257,16 @@ function planImport (table, before, assessment) {
 
   /*
    * Sections. The questions of one section can have different names for it, because questions were added from different
-   * files. Each of those names stands for the section, and stays as it is; a file renames a section, or gives it one
-   * name, only when every row of it says so.
+   * files. A download has the one that visitors see in every row; older downloads had each question's own. All of them stand
+   * for the section and change nothing. A file renames a section only when every row of it says so.
    */
   const sectionTitles = new Map() // key -> title after the import
   for (const q of inPageOrder(saved)) if (!sectionTitles.has(q.section)) sectionTitles.set(q.section, q.sectionTitle || q.section)
   const oldTitles = new Map(sectionTitles)
   const savedNames = new Map([...sectionTitles.keys()].map((s) => [s, new Set()])) // key -> every name its questions have
   for (const q of saved) savedNames.get(q.section).add(fold(q.sectionTitle || q.section))
+  const visible = new Map([...sectionTitlesOf(saved)].map(([key, title]) => [key, tidy(title)]))
+  visible.forEach((title, key) => savedNames.get(key).add(fold(title)))
   const renamed = new Map()
   const inFile = new Map()
   for (const o of olds) {
@@ -270,9 +274,11 @@ function planImport (table, before, assessment) {
     const key = r.values['Section key'] || ''
     if (key && key !== was.section) { say(r.row, `The section key was changed from "${was.section}" to "${clip(key)}". A saved question can't move to another section, because answers are saved by section. Put the key back.`); continue }
     const cell = r.values.Section || ''
-    const now = was.sectionTitle || was.section
+    const own = tidy(was.sectionTitle || was.section)
+    const seen = visible.get(was.section)
+    const now = isSame(cell, own) ? own : seen
     if (!inFile.has(was.section)) inFile.set(was.section, [])
-    inFile.get(was.section).push({ row: r.row, title: isSame(cell, tidy(now)) ? null : typed(cell), cell, now: tidy(now) })
+    inFile.get(was.section).push({ row: r.row, title: isSame(cell, now) ? null : typed(cell), cell, now, own })
   }
   const wanted = new Map() // section -> { row, title, was }, the names that were given in every row
   for (const [section, list] of inFile) {
@@ -281,7 +287,7 @@ function planImport (table, before, assessment) {
     const isKnown = (x) => savedNames.get(section).has(fold(x.title === null ? x.now : x.title))
     const other = changed.filter((x) => !isKnown(x))
     const empty = changed.find((x) => !x.title)
-    const damaged = other.find((x) => isDamaged(x.cell, x.now))
+    const damaged = other.find((x) => isDamaged(x.cell, x.now) || isDamaged(x.cell, x.own))
     if (empty) { say(empty.row, `The Section column is empty. Put back ${name(empty.now)}.`); continue }
     if (damaged) { say(damaged.row, `Column "Section": ${DAMAGED}`); continue }
     const now = list.find((x) => x.title === null) // the spelling of a name that is already there comes first
@@ -294,9 +300,9 @@ function planImport (table, before, assessment) {
     }
     const ofSection = saved.filter((q) => q.section === section)
     const complete = ofSection.every((q) => q.retired || rowOf.has(q.questionId))
-    if (!other.length && !(agree && complete)) {
+    if (!other.length && (title === visible.get(section) || !(agree && complete))) {
       const [{ row, title }] = changed
-      warnings.push(`Row ${row}: ${name(title)} is already a name of this section (key: ${section}), so the names of the section stay as they are. To give the section one name, write it in every row of the section, in a file with all its questions.`)
+      warnings.push(`Row ${row}: ${name(title)} is already a name of this section (key: ${section}), so its name stays as it is. To rename the section, write the new name in every row of it, in a file with all its questions.`)
       continue
     }
     if (ofSection.every((q) => tidy(q.sectionTitle || q.section) === title)) continue
@@ -496,4 +502,4 @@ function ranges (numbers) {
   return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ')
 }
 
-module.exports = { planImport, ranges }
+module.exports = { planImport, inFileOrder, isGuidance, ranges }

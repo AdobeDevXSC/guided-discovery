@@ -18,7 +18,7 @@
 //                    ref is the snapshot it started from; live is the result of read()
 //   fallback(client, assessment) -> { from, content } used while nothing is saved, or null
 //   diff(before, after), and optionally
-//   warnings, forRestore, carryOver, newKeys, sameKey, rekey: see lib/versions-questions.js
+//   warnings, forRestore, carryOver, newKeys, sameKey, sameThing, rekey: see lib/versions-questions.js
 //   keepAnswered(client, assessment, changes, since) -> Map key -> what must stay live when a publish is undone
 //   inUse(read, content): whether content is what the assessments really use after a write
 //
@@ -31,6 +31,7 @@ const guide = require('./guide')
 const ai = require('./ai')
 const questionBank = require('./questions')
 const bank = require('./versions-questions')
+const catalog = require('./assessment-catalog')
 const { audiencesOf } = require('./question-sets')
 const diffs = require('./versions-diff')
 const { ContentError, SHARED, same, readOr, readOne } = require('./versions-util')
@@ -136,6 +137,7 @@ const questions = {
   carryOver: bank.carryOver,
   newKeys: bank.newKeys,
   sameKey: bank.sameKey,
+  sameThing: bank.sameThing,
   rekey: bank.rekey,
   async keepAnswered (client, assessment, changes, since) {
     const kept = new Map()
@@ -315,4 +317,42 @@ const prompt = {
   inUse: (read, content) => same(read.content, content)
 }
 
-module.exports = { questions, skill, prompt, template }
+// Two documents of an added assessment: its name and texts, and whether it is offline. They are kept apart so that taking it
+// offline doesn't depend on a draft of its texts, and restoring old texts doesn't change whether it is online.
+const inCatalog = (label, part, keyOf, contentOf, check, diff) => ({
+  label,
+  shared: false,
+  collection: catalog.COLLECTION,
+  indexes: catalog.INDEXES,
+  async read (client, id) {
+    const units = await this.readUnits(client, id)
+    return { content: units.size ? units.get(part).value : null, units }
+  },
+  async readUnits (client, id, keys, { strict } = {}) {
+    const doc = await readOne(client.collection(catalog.COLLECTION), { key: keyOf(id) }, { strict })
+    return new Map(doc ? [[part, { value: contentOf(doc), meta: metaOf(doc) }]] : [])
+  },
+  unitsOf: (content) => new Map(content ? [[part, content]] : []),
+  where: (id) => ({ key: keyOf(id), kind: part, assessmentId: id }),
+  check,
+  fallback: async () => null,
+  diff
+})
+
+const assessment = inCatalog('name and texts of the assessment', 'about', catalog.aboutKey,
+  (d) => ({ name: d.name, title: d.title, intro: d.intro || '', guideOutput: d.guideOutput }),
+  (content) => {
+    if (content === null) return { content, errors: { assessment: 'an assessment can\'t be deleted, only taken offline' } }
+    const { errors, ...clean } = catalog.validateAssessment(content)
+    return { content: clean, errors }
+  }, diffs.diffAssessment)
+
+const availability = inCatalog('availability of the assessment', 'availability', catalog.availabilityKey,
+  (d) => ({ offline: d.offline === true }),
+  (content) => ({ content: { offline: Boolean(content && content.offline === true) }, errors: {} }),
+  (before, after) => {
+    const offline = (c) => Boolean(c && c.offline)
+    return { kind: 'availability', same: offline(before) === offline(after), summary: offline(after) ? 'Taken offline' : 'Online' }
+  })
+
+module.exports = { questions, skill, prompt, template, assessment, availability }

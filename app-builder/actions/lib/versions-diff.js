@@ -56,6 +56,24 @@ function steps (a, b) {
   return out
 }
 
+/** What changed from one text to another, as [{ start, end, lines }]: the lines start to end (from 0, end not included) of the first text became `lines`. */
+function hunksOf (before, after) {
+  const out = []
+  let at = 0
+  let open = null
+  for (const s of steps(linesOf(before), linesOf(after))) {
+    if (s.op === 'same') {
+      open = null
+      at += 1
+      continue
+    }
+    if (!open) out.push(open = { start: at, end: at, lines: [] })
+    if (s.op === 'added') open.lines.push(s.text)
+    else open.end = at += 1
+  }
+  return out
+}
+
 /**
  * Line differences: { same, added, removed, lines, truncated }. `lines` holds the changed lines with
  * two unchanged lines around them; `truncated` is true when some were left out or cut short.
@@ -129,6 +147,17 @@ function diffSkill (before, after) {
     files.reordered && 'File order changed'
   ].filter(Boolean).join('. ') || 'No changes'
   return { kind: 'skill', same: same(before, after), ...presence(before, after), summary, name, text, files }
+}
+
+const ASSESSMENT_FIELDS = { name: 'Name', title: 'Title', intro: 'Introduction', guideOutput: 'Guide output' }
+
+/** Name and texts of an added assessment: { kind, same, summary, fields: [{ field, label, before, after }] }. */
+function diffAssessment (before, after) {
+  const fields = Object.entries(ASSESSMENT_FIELDS)
+    .map(([field, label]) => ({ field, label, before: (before || {})[field] || '', after: (after || {})[field] || '' }))
+    .filter((f) => f.before !== f.after)
+  const summary = before === null ? 'New assessment' : fields.map((f) => `${f.label} changed`).join('. ') || 'No changes'
+  return { kind: 'assessment', same: same(before, after), ...presence(before, after), summary, fields }
 }
 
 // The smallest set of items that moved between two orders of the same items.
@@ -254,9 +283,10 @@ function diffQuestions (before, after) {
     sections
   }
   const isSame = same(a, b)
+  const unasked = out.added.filter((q) => now.get(q.question).retired).length
   const count = (n, words) => n && `${plural(n, 'question')} ${words}`
   const parts = [
-    count(out.added.length, 'added'), count(out.changed.length, 'changed'), count(out.moved.length, 'moved'),
+    count(out.added.length - unasked, 'added'), count(unasked, 'added but already retired'), count(out.changed.length, 'changed'), count(out.moved.length, 'moved'),
     count(out.retired.length, 'retired'), count(out.unretired.length, 'brought back'), count(out.removed.length, 'not in this version'),
     sections.added.length && `${plural(sections.added.length, 'section')} added`,
     sections.moved.length && `${plural(sections.moved.length, 'section')} moved`,
@@ -267,4 +297,4 @@ function diffQuestions (before, after) {
   return { kind: 'questions', same: isSame, summary: isSame ? 'No changes' : parts.join(', ') || 'Order numbers changed, page order unchanged', ...out, renumbered }
 }
 
-module.exports = { diffText, diffTemplate, diffPrompt, diffSkill, diffQuestions, inPageOrder }
+module.exports = { hunksOf, diffText, diffTemplate, diffPrompt, diffSkill, diffQuestions, diffAssessment, inPageOrder }

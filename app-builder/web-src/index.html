@@ -390,22 +390,23 @@ FORM: User-selected Adobe Spectrum, applied as a responsive two-column link hub 
         <section class="environment copilot" aria-labelledby="marketing-copilot-heading">
           <div class="environment-heading">
             <h2 id="marketing-copilot-heading">Connect GitHub Copilot</h2>
-            <span class="environment-label">Read only</span>
+            <span class="environment-label">Manage content</span>
           </div>
           <div class="environment-content">
-            <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. You can ask it to show the questions, skill, prompt, templates, and scoring, and to give you the questions as a spreadsheet. It can't change anything yet, and it never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings.</p>
+            <p class="copilot-intro">Manage the assessments by chatting with GitHub Copilot: view and change questions, skills, prompts and templates, preview them, publish them, and go back to an earlier version. Changes are saved as a draft until someone publishes them. It never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings. Stage and Production each have their own list.</p>
+            <p><a href="https://github.com/AdobeDevXSC/guided-discovery/blob/main/app-builder/docs/content-guide.md" target="_blank" rel="noopener noreferrer">Read the guide for content owners</a></p>
             <h3>Server details</h3>
+            <p>Add Stage to try things out, and Production to change what people see. The type of both is HTTP.</p>
             <dl class="server-details">
-              <dt>Name</dt><dd><code>guided-discovery</code></dd>
-              <dt>Type</dt><dd>HTTP</dd>
-              <dt>URL</dt><dd><code>https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/mcp</code></dd>
+              <dt>Stage</dt><dd><code>guided-discovery-stage</code><br><code>https://4441287-575darkurial-stage.adobeio-static.net/api/v1/web/marketingprototype/mcp</code></dd>
+              <dt>Production</dt><dd><code>guided-discovery</code><br><code>https://4441287-575darkurial.adobeio-static.net/api/v1/web/marketingprototype/mcp</code></dd>
             </dl>
             <div class="copilot-steps">
               <div>
                 <h3 class="copilot-client">In the GitHub Copilot app</h3>
                 <ol>
                   <li>Open <strong>Customize</strong>, then <strong>Installed</strong>.</li>
-                  <li>Add an MCP server with the details above. Leave any client ID or secret blank.</li>
+                  <li>Add an MCP server with the name and URL above. Leave any client ID or secret blank.</li>
                   <li>Choose <strong>Sign in</strong> next to the server and use your Adobe work account.</li>
                 </ol>
               </div>

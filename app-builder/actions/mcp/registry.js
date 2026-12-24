@@ -3,6 +3,7 @@
 // A tool is { name, title, description, inputSchema, annotations, open?, handler }:
 //   inputSchema  see validate.js for what it can use
 //   open: true   any signed-in Adobe user may call it. Leave it out and only people on the access list can.
+//   noAccess     optional: () => a sentence added to the refusal of someone who isn't on the access list
 //   handler      async ({ client, user, args, params, checkAccess }) => a string, or an MCP result { content, isError? }
 //     client       the open database; null for an open tool (the database may be down)
 //     user         the profile Adobe returned for the token: { sub, name, email }
@@ -12,6 +13,7 @@
 //   For a problem the person can fix, return errorResult('…') from messages.js. Anything thrown is logged by name only
 //   and reported as a general error.
 const { withDb } = require('../lib/db')
+const catalog = require('../lib/assessment-catalog')
 const access = require('../lib/access')
 const { checkSchema, validate } = require('./validate')
 const { textResult, errorResult, refusal } = require('./messages')
@@ -45,7 +47,7 @@ const fitting = (reply) => ({ ...reply, content: reply.content.map((c) => (typeo
 
 async function run (tool, context) {
   const problems = validate(tool.inputSchema, context.args)
-  if (problems.length) return fitting(errorResult(problems.slice(0, 10).join('\n')))
+  if (problems.length) return fitting(errorResult([...new Set(problems)].slice(0, 10).concat('Nothing was changed.').join('\n')))
   try {
     const reply = await tool.handler(context)
     if (typeof reply === 'string') return fitting(textResult(reply))
@@ -78,10 +80,10 @@ function createRegistry (tools) {
     }
     let outcome
     try {
-      await withDb(params, async (client) => {
+      await catalog.withAssessments(params, async (client) => {
         const { allowed, reason } = await access.check(client, user)
-        outcome = allowed === true ? await run(tool, { client, user, args, params }) : errorResult(refusal(user, reason))
-      })
+        outcome = allowed === true ? await run(tool, { client, user, args, params }) : errorResult([refusal(user, reason), tool.noAccess && tool.noAccess()].filter(Boolean).join(' '))
+      }, { all: true })
     } catch (error) {
       logError(`${tool.name} access check or database`, error)
     }

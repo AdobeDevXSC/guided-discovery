@@ -378,12 +378,12 @@ test('switching primary to marketing makes it the org shown off its own hosts', 
   assert.ok(html.includes(`<div class="environments" data-org="old" data-hosts="${OLD.stage}.adobeio-static.net ${OLD.production}.adobeio-static.net" hidden>`))
 })
 
-test('the landing page explains connecting GitHub Copilot only for orgs with the MCP, at its Production address', () => {
+test('the landing page explains connecting GitHub Copilot only for orgs with the MCP, at both addresses', () => {
   const html = fs.readFileSync(LANDING, 'utf8')
   for (const [key, org] of Object.entries(CONFIG.orgs)) {
     const mcp = (target) => html.includes(`<code>${hostOf(org.targets[target])}/api/v1/web/marketingprototype/mcp</code>`)
     assert.strictEqual(mcp('production'), hasFeature(key, 'content-mcp'), key)
-    assert.strictEqual(mcp('stage'), false, key)
+    assert.strictEqual(mcp('stage'), hasFeature(key, 'content-mcp'), key)
   }
 })
 

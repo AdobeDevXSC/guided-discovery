@@ -1,5 +1,5 @@
 // Changing content from a tool. Every edit goes through edit(), which saves it to a draft and never touches live
-// content; only publish_draft and restore_version do that.
+// content; only publish_draft, publish_assessment, restore_version and set_assessment_availability do that.
 //
 // A draft code is what the assistant carries from one call to the next: which draft, and which revision of it was seen.
 // edit() and show_draft return it. Someone who didn't start a draft gets its code only from show_draft, so nobody
@@ -8,7 +8,8 @@ const crypto = require('crypto')
 const { createStore, ContentError, hashOf } = require('../lib/versions')
 const { normalizeEmail } = require('../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../lib/settings')
-const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, nameOf, questionSetOf } = require('./content')
+const catalog = require('../lib/assessment-catalog')
+const { ADMIN_ASSESSMENT_IDS, assessmentOf, bankName, bothAudiences, changed, editorOf, enabled, isUnpublished, nameOf, ownerOf, questionSetOf } = require('./content')
 const { errorResult } = require('./messages')
 const { PAGE_CHARS, block, inline, paragraphs, splitText } = require('./text')
 const { diffOf, withMoves, changesText, pageNotes, warningLines, problemLines } = require('./describe')
@@ -90,6 +91,7 @@ const targetOf = (kind, args) => (kind === 'prompt' || (kind !== 'questions' && 
 /** "questions of the CJA self-guided assessment (self-guided)", "shared skill". */
 function contentName (kind, assessment) {
   if (kind === 'questions') return `questions of the ${bankName(assessment)}`
+  if (kind === 'assessment') return `name and texts of the ${nameOf(assessment)}`
   return assessment ? `${kind} of the ${nameOf(assessment)}` : `shared ${kind}`
 }
 
@@ -99,7 +101,14 @@ const by = (email, user) => {
   return user && who === normalizeEmail(user.email) ? `you (${who})` : who
 }
 const when = (at) => changed({ updatedAt: at }) || 'at a time that wasn\'t recorded'
-const verb = (kind) => (kind === 'questions' ? 'have' : 'has')
+const isMany = (kind) => kind === 'questions' || kind === 'assessment' // "questions", "name and texts"
+const verb = (kind) => (isMany(kind) ? 'have' : 'has')
+
+/** Says that there is a draft of an assessment that people added, for when nothing of it is live. '' when there is none. */
+async function draftNote (client, kind, assessment, user) {
+  const { draft } = await createStore(client).getState(catalog.addedOf(assessment).questions, kind)
+  return draft ? `There is a draft of ${isMany(kind) ? 'them' : 'it'}, last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. show_draft shows it.` : ''
+}
 
 /** Which assessments a change to this content reaches: { using, own }. */
 async function reachOf (store, kind, assessment) {
@@ -116,6 +125,8 @@ async function sharedLine (store, kind, assessment) {
     return both ? `This changes the ${assessmentOf(assessment).name} questions for both audiences: ${both}.` : ''
   }
   if (kind === 'prompt') return 'There is one prompt for all assessments: a change to it affects the wrap-up guide of every assessment.'
+  if (kind === 'assessment') return 'The name and texts are the same for both audiences. The key never changes.'
+  if (catalog.addedOf(assessment)) return `This ${kind} belongs to the ${nameOf(assessment)} only, and both audiences use it. Nothing else is affected.`
   if (assessment) return `This ${kind} belongs to the ${nameOf(assessment)} only. ${enabled() ? 'Nothing else is' : 'Other assessments aren\'t'} affected.`
   const { using, own } = await reachOf(store, kind, assessment)
   return [
@@ -136,10 +147,11 @@ function draftSummary (kind, { live, draft }) {
 function openDraft (kind, assessment, state, user) {
   const { draft } = state
   const own = draft.editor === normalizeEmail(user.email)
+  const unpublished = isUnpublished(assessment)
   return new Refusal(paragraphs(
     `There is already an open draft of the ${contentName(kind, assessment)}. It was last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. Your change was not saved.`,
-    `Compared with what is live:\n${block('summary', draftSummary(kind, state))}`,
-    `Ask the person what they want:\n- Continue this draft. Their change is added to it, and everything in it goes live together.\n- Publish this draft first, then make the change.\n- Discard this draft, then make the change.${own ? '' : '\nIt is a colleague\'s work, so suggest checking with them before publishing or discarding it.'}`,
+    `${unpublished ? 'What is in it' : 'Compared with what is live'}:\n${block('summary', draftSummary(kind, state))}`,
+    `Ask the person what they want:\n- Continue this draft. Their change is added to it, and everything in it goes live together.${unpublished ? '' : '\n- Publish this draft first, then make the change.'}\n- Discard this draft, then make the change.${own ? '' : '\nIt is a colleague\'s work, so suggest checking with them before publishing or discarding it.'}`,
     'Don\'t choose for them. For each of these, call show_draft first: it shows what is in the draft and gives the draft code.'
   ))
 }
@@ -195,6 +207,7 @@ const guarded = (handler) => async (context) => {
   }
 }
 
+const WHOLE = 'Show the person these changes. This assessment isn\'t live yet, so this goes live together with the rest of it. show_assessment_status shows what is still missing.'
 const PREVIEW_OFFER = 'Before publishing, offer to show the person the page with the draft questions in it. Nothing they enter there is saved. show_page_preview gives the link.'
 
 /* ---- editing ---- */
@@ -208,9 +221,22 @@ function firstPage (text) {
 const sameDraft = (draft, code) => Boolean(draft) && draft.versionId === code.versionId && draft.revision === code.revision
 
 /**
+ * What people asked to move in this draft, for later replies: `earlier` and what this change moved, without what is back in
+ * its place. Nothing when a file gave a new order, because then nobody named what was moved.
+ */
+function movesToKeep (start, content, diff, earlier, moved = []) {
+  if (!moved.length && (diff.moved.length || diff.sections.moved.length)) return []
+  const all = withMoves(diffOf('questions', start, content), start, content, [...earlier, ...moved])
+  return [
+    ...all.moved.filter((m) => m.asked).map(({ question, title }) => ({ question, title: inline(title).slice(0, 200) })),
+    ...all.sections.moved.filter((m) => m.asked).map(({ section, title }) => ({ section, title: inline(title).slice(0, 200) }))
+  ].slice(0, 200)
+}
+
+/**
  * Makes one change in a draft and resolves to the reply. Throws a Refusal (see guarded) when it can't be saved.
  *   context     { client, user } of the handler; the editor recorded is always the signed-in person
- *   kind        'questions', 'skill', 'prompt' or 'template'
+ *   kind        'questions', 'skill', 'prompt', 'template' or 'assessment' (the name and texts of an added one)
  *   assessment  its key, or '' for what is shared (see targetOf)
  *   code        the draft code the caller passed, if any
  *   change      (content, { live }) => { content, problems?, warnings?, notes?, moved? }, or a promise of it. Gets the draft's
@@ -218,8 +244,9 @@ const sameDraft = (draft, code) => Boolean(draft) && draft.versionId === code.ve
  *               content. problems: sentences; any problem means that nothing is saved. warnings: what to tell the
  *               person about the content. notes: sentences for the reply itself. moved: what the person asked to move, as
  *               [{ question } | { section }]; the content alone only shows which ones ended up in another place.
+ *   keepKeys    for a new draft: refuse a question or option key that was used before, instead of giving it another one
  */
-async function edit ({ client, user }, { kind, assessment, code, change }) {
+async function edit ({ client, user }, { kind, assessment, code, change, keepKeys }) {
   const store = createStore(client)
   const editor = normalizeEmail(user.email)
   const seen = code === undefined ? null : readDraftCode(code)
@@ -238,17 +265,18 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
   const diff = kind === 'questions' ? withMoves(diffOf(kind, before, content), before, content, moved) : diffOf(kind, before, content)
   if (diff.same) {
     return paragraphs(
-      `This changes nothing: the ${contentName(kind, assessment)} already ${kind === 'questions' ? 'are' : 'is'} like that${draft ? ' in the draft' : ''}. Nothing was saved.`,
+      `This changes nothing: the ${contentName(kind, assessment)} already ${isMany(kind) ? 'are' : 'is'} like that${draft ? ' in the draft' : ''}. Nothing was saved.`,
       warnings.length > 0 && block('notes', warnings.map((w) => `- ${w}`).join('\n')),
       draft && codeLine(kind, assessment, draft)
     )
   }
 
+  const asked = kind === 'questions' ? movesToKeep(start, content, diff, (draft && draft.moved) || [], moved) : undefined
   let saved
   try {
     saved = draft
-      ? await store.saveDraft(assessment, kind, content, { versionId: draft.versionId, revision: draft.revision, editor })
-      : await store.startDraft(assessment, kind, { editor, content })
+      ? await store.saveDraft(assessment, kind, content, { versionId: draft.versionId, revision: draft.revision, editor, moved: asked })
+      : await store.startDraft(assessment, kind, { editor, content, moved: asked, keepKeys })
   } catch (error) {
     if (!(error instanceof ContentError) || !['conflict', 'not_found'].includes(error.code)) throw error
     // someone was quicker, between reading and saving
@@ -264,7 +292,8 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 
   const engine = saved.warnings.filter((w) => w.code === 'new-key' || w.code === 'kept-from-live')
   const goodToKnow = [...new Set([...warnings, ...warningLines(engine), ...(kind === 'questions' ? pageNotes(assessment, diff, before, content) : [])])]
-  const changes = firstPage(changesText(kind, diff, before, content))
+  const changes = firstPage(changesText(kind, diff, before, content, { owner: await ownerOf(store, kind, assessment) }))
+  const conflict = Boolean(draft && draft.conflict)
   return paragraphs(
     `Saved in ${draft ? 'the' : 'a new'} draft of the ${contentName(kind, assessment)}. Nothing is live yet.`,
     [await sharedLine(store, kind, assessment), ...notes].filter(Boolean).join('\n'),
@@ -273,12 +302,12 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
     changes.more,
     goodToKnow.length > 0 && 'Tell the person what is under GOOD TO KNOW.',
     draft && 'This draft also has earlier changes. show_draft shows all of them together.',
-    draft && draft.conflict && `The live ${contentName(kind, assessment)} ${verb(kind)} changed since this draft was started. Call show_draft to see how, before publishing.`,
+    conflict && kind !== 'questions' && `WARNING, TELL THE PERSON THIS FIRST: the live ${contentName(kind, assessment)} ${verb(kind)} changed after this draft was started. Publishing the draft as it is could undo those newer changes. Call show_draft to see how, before publishing.`,
     draft && !draft.conflict && draft.sharedChanged && `The shared ${kind} changed since this draft was made from it. Call show_draft to see how, before publishing.`,
     kind === 'questions' && PREVIEW_OFFER,
     kind === 'questions'
-      ? questionsMessage(assessment, 'saved')
-      : 'Show the person these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
+      ? questionsMessage(assessment, 'saved', { conflict })
+      : isUnpublished(assessment) ? WHOLE : conflict ? 'Show the person these changes, and don\'t ask yet if they should go live. First show them with show_draft what changed live, and let them choose.' : 'Tell the person that this is saved as a draft and isn\'t live yet. Show them these changes and ask if they should go live. Publish with publish_draft only after a clear yes.',
     codeLine(kind, assessment, saved.draft)
   )
 }
@@ -286,7 +315,7 @@ async function edit ({ client, user }, { kind, assessment, code, change }) {
 module.exports = {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED,
   draftArgument, appliesToArgument, targetOf,
-  PREVIEW_OFFER, edit, guarded, isLiveChange, refused, staleDraft,
-  readDraftCode, seenCode, readSeenCode, codeLine,
-  contentName, by, when, verb, sharedLine, draftSummary
+  PREVIEW_OFFER, WHOLE, edit, guarded, isLiveChange, refused, staleDraft,
+  makeCode, readCode, readDraftCode, seenCode, readSeenCode, codeLine,
+  contentName, by, when, draftNote, isMany, verb, sharedLine, draftSummary
 }

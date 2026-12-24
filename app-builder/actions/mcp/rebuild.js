@@ -2,7 +2,7 @@
 const { questionSetOf, audiencesOf } = require('../lib/question-sets')
 const { hostOf } = require('../../environments')
 const { ENDPOINT } = require('./endpoint')
-const { bankName, bothAudiences, typeOf } = require('./content')
+const { bankName, bothAudiences, isUnpublished, typeOf } = require('./content')
 const { formsOf, publishedLink } = require('./page-preview')
 const { paragraphs } = require('./text')
 
@@ -26,15 +26,29 @@ const linkLines = (assessment) => pageLinks(assessment).map(([label, url]) => `$
 const perAudience = (audiences, linesOf) => audiences.map((audience) =>
   [`${typeOf(audience).replace(/^./, (c) => c.toUpperCase())} audience:`, ...(formsOf(audience).length ? linesOf(audience) : ['No page yet.'])].join('\n'))
 
-/** The closing part of a reply about questions. `when`: 'saved' (in a draft) or 'published'. */
-function questionsMessage (assessment, when) {
+// QUESTION is fixed and sounds as if the questions were live, so the words right before it say that they aren't.
+const asking = (lead) => `${lead} Say this first, then ask the question under it word for word:\n"${QUESTION}"`
+
+/**
+ * The closing part of a reply about questions. `when`: 'saved' (in a draft) or 'published'. `conflict`: the live questions
+ * changed since the draft was started.
+ */
+function questionsMessage (assessment, when, { conflict } = {}) {
   const set = questionSetOf(assessment)
   const audiences = audiencesOf(set)
   const both = bothAudiences(set)
+  const saved = 'This is saved as a draft. Visitors don\'t see it yet.'
+  if (when === 'saved' && isUnpublished(set)) {
+    return `Tell the person: this is saved as a draft of the ${bankName(set)}. It isn't public, so there is no page to rebuild yet. The whole assessment goes live at once, when nothing is missing. show_assessment_status shows what is still needed.`
+  }
   if (when === 'saved') {
+    const pages = both ? 'pages of both audiences' : 'page'
     return paragraphs(
-      `Ask the person: "${QUESTION}"`,
-      `- Yes: publish the draft with publish_draft. That is the rebuild: the questions and the ${both ? 'pages of both audiences' : 'page'} go live together, within about a minute. Before you publish, make sure the person has seen all the changes in the draft.\n- No: the draft is kept, with its changes waiting to be rebuilt. The live ${both ? 'pages don\'t' : 'page doesn\'t'} change.`,
+      conflict && 'WARNING, TELL THE PERSON THIS FIRST: the live questions changed after this draft was started. Publishing the draft as it is could undo those newer changes.',
+      asking(`Tell the person: "${saved} ${conflict ? 'The live questions also changed in the meantime. If you answer yes to the next question, I first show you what changed, and publish after you have decided about it.' : 'If you answer yes to the next question, it is published and visitors see it.'}"`),
+      `- Yes: ${conflict
+        ? 'don\'t publish yet. Call show_draft, explain what changed live, and let the person choose. Then publish with publish_draft'
+        : 'publish the draft with publish_draft'}. That is the rebuild: the questions and the ${pages} go live together, within about a minute. Before you publish, make sure the person has seen all the changes in the draft.\n- No: the draft is kept, with its changes waiting to be rebuilt. The live ${both ? 'pages don\'t' : 'page doesn\'t'} change.`,
       ...(both ? [`These are the pages of the ${bankName(set)} that the change is for. Until it is published they show the live questions.`, ...perAudience(audiences, linkLines)] : [])
     )
   }

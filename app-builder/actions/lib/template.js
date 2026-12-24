@@ -232,8 +232,8 @@ function extractJson (reply) {
   return obj
 }
 
-/** What to add to the skill's system prompt so Claude answers with the JSON the template needs. */
-function outputInstructions (text) {
+/** What to add to the skill's system prompt so Claude answers with the JSON the template needs. `scored`: whether there is a score. */
+function outputInstructions (text, { scored = true } = {}) {
   const notes = []
   const shape = skeleton(text, notes)
   return '\n\n## Output format\n' +
@@ -243,7 +243,7 @@ function outputInstructions (text) {
     'and a list holds as many items as the content needs. Use exactly these fields:\n\n' +
     JSON.stringify(shape, null, 2) +
     (notes.length ? '\n\nNotes on the fields:\n' + notes.map((n) => `- ${n}`).join('\n') : '') +
-    '\n\nFacts such as the company name, readiness score, matched capabilities and recommended engagement are filled in for you; do not include them.'
+    `\n\nFacts such as the company name${scored ? ', readiness score, matched capabilities and recommended engagement' : ', the name of the assessment and the date'} are filled in for you; do not include them.`
 }
 
 module.exports = { check, skeleton, render, extractJson, outputInstructions, MAX_TEMPLATE }

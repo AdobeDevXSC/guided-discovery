@@ -357,20 +357,36 @@ test('one name in every row of a section with two names gives it that name', asy
   const mine = rows.filter((r) => r[1] === 'identity')
   mine[0][0] = 'Who is who'
   expect(await no('preview_question_import', await send(workbook([{ name: 'Q', rows }]), FL))).toContain('has different names in the file')
-  // whichever of the two names is chosen, the other one is what changes
   mine.forEach((r) => { r[0] = 'Identity' })
   expect(await ok('preview_question_import', await send(workbook([{ name: 'Q', rows }]), FL))).toContain('The section "Identity & Stitching" is now called "Identity"')
-  for (const [title, was] of [['Identity & Stitching', 'Identity'], ['Who is who', 'Identity & Stitching']]) {
-    mine.forEach((r) => { r[0] = title })
-    const shown = await ok('preview_question_import', await send(workbook([{ name: 'Q', rows }]), FL))
-    expect(shown).toContain(`The section "${was}" is now called "${title}"`)
-    expect(shown).toContain('1 section renamed')
-    await publish(shown)
-    expect(new Set(inSection('identity').map((q) => q.sectionTitle))).toEqual(new Set([title]))
-  }
+  // the name that visitors see is in every row of a download, so it changes nothing
+  mine.forEach((r) => { r[0] = 'Identity & Stitching' })
+  expect(await ok('preview_question_import', await send(workbook([{ name: 'Q', rows }]), FL))).toContain('This file changes nothing')
+  mine.forEach((r) => { r[0] = 'Who is who' })
+  const shown = await ok('preview_question_import', await send(workbook([{ name: 'Q', rows }]), FL))
+  expect(shown).toContain('The section "Identity & Stitching" is now called "Who is who"')
+  expect(shown).toContain('1 section renamed')
+  await publish(shown)
+  expect(new Set(inSection('identity').map((q) => q.sectionTitle))).toEqual(new Set(['Who is who']))
   // also not the second name of another section
   mine.forEach((r) => { r[0] = 'Governance' })
   expect(await no('preview_question_import', await send(workbook([{ name: 'Q', rows }]), FL))).toContain('"Governance" is the name of another section')
+})
+
+test('a download has one title per section, and an unchanged download changes nothing, also one from before that', async () => {
+  const rows = await csvRows(FL)
+  const titles = new Map()
+  rows.slice(1).forEach(([title, key]) => titles.set(key, new Set([...(titles.get(key) || []), title])))
+  expect([...titles.values()].every((t) => t.size === 1)).toBe(true)
+  expect([...titles.get('discovery'), ...titles.get('identity')]).toEqual(['Discovery', 'Identity & Stitching'])
+  const saved = new Map(db.list('assessment_questions').filter((q) => q.assessment === FL).map((q) => [q.questionId, q.sectionTitle]))
+  const older = rows.map((r, i) => (i ? [saved.get(r[3]), ...r.slice(1)] : r))
+  expect(older.filter((r, i) => r[0] !== rows[i][0]).length).toBeGreaterThan(5)
+  for (const file of [rows, older]) {
+    const text = await ok('preview_question_import', await send(workbook([{ name: 'Q', rows: file }]), FL))
+    expect(text).toContain('This file changes nothing')
+    expect(text).not.toMatch(/name of this section|renamed/)
+  }
 })
 
 test('add_questions knows both names too, and asks when a name fits two sections', async () => {
@@ -832,4 +848,13 @@ test('the other org has no import: no tools and no upload links', async () => {
 
 test('the test table has the columns of a download', () => {
   expect(questionTable([]).columns).toHaveLength(NEW.length)
+})
+
+test('the upload page counts questions, not the guidance of the template', async () => {
+  const { columns, rows } = templateTable()
+  const guidance = rows.map((r) => columns.map((c) => c.value(r)))
+  const { link } = await newLink()
+  const r = await open(link, workbook([{ name: 'Questions', rows: [columns.map((c) => c.label), ...guidance, NEW] }]))
+  expect(guidance.length).toBeGreaterThan(1)
+  expect(r.body).toContain('Your file is uploaded: 1 question.')
 })

@@ -1,9 +1,11 @@
 const openwhisk = require('openwhisk')
 const { createStore } = require('../../lib/versions')
 const guide = require('../../lib/guide')
+const ready = require('../../lib/assessment-ready')
+const catalog = require('../../lib/assessment-catalog')
 const guideTests = require('../../lib/guide-tests')
 const { sampleResponse } = require('../../lib/sample-answers')
-const { assessmentArgument, bankTitle, enabled, keysOf, questionSetOf, titleOf, typeOf } = require('../content')
+const { assessmentArgument, assessmentOf, bankTitle, enabled, isUnpublished, keysOf, questionSetOf, titleOf, typeOf } = require('../content')
 const { Refusal, guarded, by, contentName, verb } = require('../drafts')
 const { templateLink, guideLink, pageLink } = require('../previews')
 const { VIEWS, draftData, formsOf, formName, publishedLink } = require('../page-preview')
@@ -98,10 +100,25 @@ const showPagePreview = {
     const set = questionSetOf(keys[0])
     const name = keys.length > 1 ? bankTitle(set) : titleOf(assessment)
     const forms = keys.flatMap((key) => formsOf(key).map((f) => ({ ...f, key })))
-    const pageName = ({ form, key }, v) => (keys.length > 1 && formName(form) === 'Page' ? `${typeOf(key).replace(/^./, (c) => c.toUpperCase())} page` : formName(form, v))
+    const pageName = ({ form, key }, v) => ((keys.length > 1 || catalog.addedOf(key)) && formName(form) === 'Page' ? `${typeOf(key).replace(/^./, (c) => c.toUpperCase())} page` : formName(form, v))
     const links = (list, linkOf) => list.flatMap((f) => (f.views.length ? f.views.filter((v) => !view || v === view) : [undefined])
       .map((v) => `- [${pageName(f, v)}](${linkOf(f.form, v)})`)).join('\n')
     const used = await usedContent(createStore(client), set, 'questions')
+    if (isUnpublished(set) && !(used && used.draft && ready.inUse(used.content))) {
+      const missing = ready.missingFrom(await ready.partsOf(createStore(client), assessmentOf(set).id))
+      if (used && ready.inUse(used.content)) {
+        return paragraphs(
+          `The page of the ${name} can't be shown now. Its questions are saved, but publishing it stopped halfway, so it isn't live and nobody can start it.`,
+          missing.length > 0 && `Missing before it can be published: ${missing.join(', ')}.`,
+          'Publishing has to be done again: call show_assessment_status, then publish_assessment with the code it gives. It goes on where it stopped. list_question_downloads gives the saved questions as a spreadsheet.'
+        )
+      }
+      return paragraphs(
+        `There is no page to show yet. The ${name} isn't live, and it has no draft questions to show on a page.`,
+        missing.length > 0 && `Still missing before it can be published: ${missing.join(', ')}.`,
+        'show_assessment_status shows what to do next.'
+      )
+    }
     if (!used || !used.draft) {
       return paragraphs(
         `There are no draft questions to preview for the ${name}.`,
@@ -133,6 +150,10 @@ const startTestGuide = {
     const [questions, skill, prompt, template] = await Promise.all(['questions', 'skill', 'prompt', 'template'].map((kind) => usedContent(store, assessment, kind)))
     if (!skill) {
       throw new Refusal(`The ${titleOf(assessment)} has no skill, so no wrap-up guide can be made for it. The skill tells Claude what to write. No test was started, and it doesn't count for the daily limit. Once a skill is saved, also as a draft, a test guide can be made.`)
+    }
+    const about = catalog.addedOf(assessment) && await catalog.preview(client, assessment)
+    if (about && about.guideOutput === 'template' && !template) {
+      throw new Refusal(`The ${titleOf(assessment)} has no template yet, and its guide output is set to use one. No test was started, and it doesn't count for the daily limit. Save a template with update_template, or set the guide output to plain with update_assessment.`)
     }
     if (!questions) throw new Refusal(`The ${titleOf(assessment)} has no questions in use, so there is nothing to answer. No test was started.`)
 

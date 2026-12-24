@@ -6,7 +6,7 @@ The code is `actions/lib/versions.js` (the store), `versions-kinds.js` (how each
 
 ## Collection `content_versions`
 
-The live content stays where it was: `assessment_questions`, `app_settings` and `ai_prompts`. This collection holds what is around it. `_id` says what a record is, and keeps it unique:
+The live content stays where it was: `assessment_questions`, `app_settings` and `ai_prompts`, and for added assessments also `assessment_catalog` (below). This collection holds what is around it. `_id` says what a record is, and keeps it unique:
 
 | `_id` | `record` | What it is |
 |---|---|---|
@@ -15,14 +15,14 @@ The live content stays where it was: `assessment_questions`, `app_settings` and 
 | `draft:<assessment>:<kind>` | `draft` | The one shared draft |
 | `lock:<assessment>:<kind>` | `lock` | Who is changing the item now, until when |
 
-`kind` is `questions`, `skill`, `template` or `prompt`. For questions, `assessment` is the key the set is stored under. `assessment` is `*` for the shared skill and template, and always for the prompt.
+`kind` is `questions`, `skill`, `template` or `prompt`, and for an added assessment also `assessment` or `availability`, where `assessment` is its id. For questions, `assessment` is the key the set is stored under. `assessment` is `*` for the shared skill and template, and always for the prompt.
 
 | Field | Meaning |
 |---|---|
 | `versionId` | uuid. A published draft's version names it in `fromDraft` |
 | `version` | From 1. Missing on a discarded draft |
 | `status` | `draft`, `publishing`, `published`, `failed` or `discarded` |
-| `source` | `first` (the content before history was turned on), `save`, `publish`, `restore`, or `outside` (changed without the store, e.g. by a script) |
+| `source` | `first` (the content before history was turned on), `save`, `publish`, `restore`, `outside` (changed without the store, e.g. by a script), or `withdrawn` (removed again before the assessment was ever live) |
 | `content` | The full content. `null` when nothing was saved: restoring it removes the document again |
 | `hash` | Fingerprint of the content, without dates and editors |
 | `baseVersion`, `baseHash` | The live content it started from |
@@ -30,6 +30,8 @@ The live content stays where it was: `assessment_questions`, `app_settings` and 
 | `editor`, `note` | Who, and why (up to 500 characters) |
 | `createdAt`, `updatedAt`, `recordedAt`, `publishedAt`, `publishedBy` | ISO dates, and who published |
 | `restoredFrom` | The version a restore brought back |
+| `moved` | Questions: the keys of the questions someone moved, so a swap of two neighbours names the right one. Missing on older records, where the tools say the two changed places |
+| `discardedBy` | Who discarded a draft. Missing on drafts discarded before this was stored |
 | `newKeys` | Question and option keys this version added. They are never given to anything else, even if the publish failed |
 | `previous`, `verified`, `undoing`, `leftAlone`, `kept`, `error` | Used while a publish is running or being undone |
 
@@ -43,6 +45,8 @@ The AI service's API key is never read or stored here.
 
 - A restore is a new version. Questions added since are retired and options added since are kept, because people may have answered them.
 - A caller confirms having seen the live content with its `version` and `hash`. After a change outside the store `version` is null until the next change records it, and the hash alone counts.
+- What `copy_from_stage` brings to Production is an ordinary draft in Production's own history, by the person who copied it. Stage's history is not copied, and only what is published on Stage is.
+- A copied question keeps its Stage key (`SAME_ENVIRONMENTS` in `lib/versions.js`). A key from a draft that was thrown away on Production can be used again for that same question (same section, same answer type). This holds only for the copied questions that are still in the draft, not for what people add to that draft afterwards. In every other case a key from the history is never used again.
 - The prompt followed is the one in use: the first by name. When another one becomes first, that is recorded as an outside change.
 - `scripts/copy-settings.js` and seeding write the live content directly. The next change records that as an outside change, and an open draft is then in conflict.
 
@@ -54,6 +58,19 @@ In orgs with the `shared-questions` feature (`environments.json`, none yet), all
 - An open draft of the old self-guided set isn't used either. Publish or discard it before switching the feature on.
 - A publish of the old set that was interrupted before the switch is still repaired.
 - An option is kept after a failed publish if somebody of either audience chose it.
+
+## Assessments that people added
+
+In orgs with both the `content-mcp` and `shared-questions` features (none yet), people add assessments through the MCP server. `catalog.json` keeps CJA and AEM Sites; the others exist only in the database. `actions/lib/assessment-catalog.js` puts them together.
+
+- The live collection `assessment_catalog` has two documents for each: `about:<id>` (`name`, `title`, `intro`, `guideOutput`: `template` or `plain`) and `availability:<id>` (online or offline). They are the kinds `assessment` and `availability` of the store, so they have drafts, a history and restore like the rest.
+- `id` is made from the name and never changes. An id that was ever used isn't given out again, also when its draft was discarded. The keys of the audiences are `<id>-self-guided` and `<id>-facilitator-led`. The one set of questions, the one skill and the one template are stored under `<id>-facilitator-led`.
+- An assessment is public when `about:<id>` is live. The first publish (`publish_assessment`) writes the questions, the skill and the template first and `about:<id>` last, so nothing is public before it is complete. If it stops halfway, calling it again goes on. Until then the parts can't be published one by one. Later changes are.
+- Discarding an assessment that was never live (`withdrawUnpublished`) also removes the parts that an interrupted publish already saved. The history keeps a copy, with a version whose `source` is `withdrawn`. It holds the assessment's lock and checks before every write that it was never live. Its draft goes last, so an interrupted discard goes on when it is called again.
+- Version 1 of each part is the empty start and can't be restored, because a live assessment needs all its parts.
+- Two people who create almost the same name at once: the newer draft is taken away again. If both stay after all, neither can be published until one is renamed.
+- Offline: nobody can start (400), except who sent the contact form before that, but responses that exist can be read, saved and completed. Nothing is deleted.
+- Actions open the database with `withAssessments`, which reads the added assessments they need for that request only. Nothing is kept between requests, so all containers answer the same. If the list can't be read, CJA and AEM Sites work as usual and an added assessment gives a 500.
 
 ## Copies of a shared skill or template
 

@@ -1,5 +1,6 @@
 // Checks a wrap-up template the way it is used: as the admin viewer does when it is saved, then by filling it with made-up
 // data. Problems come back as sentences.
+const catalog = require('../lib/assessment-catalog')
 const settings = require('../lib/settings')
 const template = require('../lib/template')
 const { computedFacts } = require('../lib/ai')
@@ -15,12 +16,12 @@ function sampleFacts (assessment) {
     response: {
       completedAt: '2026-01-15T12:00:00Z',
       attendees: [{ firstName: 'Alex', lastName: 'Example', role: 'Sponsor' }],
-      result: {
+      ...(!catalog.partsOf(assessment) && { result: {
         engagement: idOf(rules.sizes),
         headline: Array.isArray(rules.headlines) ? idOf(rules.headlines) : Object.keys(rules.headlines || {})[0],
         readinessPct: 0.6,
         matchedCapabilities: (rules.capabilities || []).slice(0, 3).map(({ id }) => ({ id }))
-      }
+      } })
     }
   })
 }
@@ -55,6 +56,58 @@ function fieldsOf (text) {
   try { return fieldNames(template.skeleton(text)) } catch (e) { return [] }
 }
 
+const SCORE_FIELDS = ['readinessPct', 'band', 'engagement', 'capabilities', 'capabilityCount']
+const COMMENT = /\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?![^}]*\}\}/g
+const factsUsed = (text) => [...new Set([...text.replace(COMMENT, '').matchAll(/\{\{[^}]*\}\}/g)].flatMap(([tag]) => [...tag.matchAll(/\bcomputed\.(\w+)/g)].map((m) => m[1])))]
+/** What a template takes from the score, in words, or '' when it takes nothing from it or the assessment has a score. */
+function scoreWarning (text, assessment) {
+  const used = catalog.partsOf(assessment) ? factsUsed(text).filter((f) => SCORE_FIELDS.includes(f)) : []
+  return used.length ? `This assessment has no score, so ${used.map((f) => `computed.${f}`).join(', ')} in the template always ${used.length > 1 ? 'stay' : 'stays'} empty. Take ${used.length > 1 ? 'these places' : 'that place'} out of the template.` : ''
+}
+
+const ITEM = 0 // stands for "each entry of" in a full path, which no field can be called
+
+/**
+ * The fields a template repeats ({{#each}}) and those it places as text, as Maps of full path -> as written. The same name
+ * in another block is another field. What isn't certain is left out: ../, @ and block parameters, and everything inside
+ * a block whose content can't be told.
+ */
+function placesOf (text) {
+  const [lists, texts] = [new Map(), new Map()]
+  const walk = (program, scope, params) => {
+    if (!program) return
+    const named = new Set([...params, ...(program.blockParams || [])])
+    const full = (p) => scope && p && p.type === 'PathExpression' && !p.data && p.depth === 0 && p.parts.length && !named.has(p.parts[0]) ? [...scope, ...p.parts] : null
+    for (const st of program.body) {
+      if (st.type === 'MustacheStatement' && !st.params.length && !st.hash) {
+        const path = full(st.path)
+        if (path) texts.set(JSON.stringify(path), st.path.original)
+      } else if (st.type === 'BlockStatement') {
+        const name = st.path.original
+        const path = st.params.length === 1 ? full(st.params[0]) : null
+        if (name === 'each' && path) lists.set(JSON.stringify(path), st.params[0].original)
+        const inner = { each: path && [...path, ITEM], with: path, if: scope, unless: scope }
+        const known = Object.hasOwn(inner, name)
+        walk(st.program, known ? inner[name] : null, named)
+        walk(st.inverse, known ? scope : null, named)
+      }
+    }
+  }
+  walk(template.check(text), [], [])
+  return { lists, texts }
+}
+
+/** Lists that are placed as if they were one text: their entries then run together. */
+function listWarnings (text, facts) {
+  const { lists, texts } = placesOf(text)
+  const isList = (path) => {
+    const [first, fact, ...rest] = JSON.parse(path)
+    return first === 'computed' ? !rest.length && Array.isArray(facts[fact]) : lists.has(path)
+  }
+  return [...texts].filter(([path]) => isList(path)).map(([, written]) => inline(written))
+    .map((f) => `"${f}" is a list, but {{${f}}} places it as one text, so its entries run together. Put the part to repeat between {{#each ${f}}} and {{/each}}.`)
+}
+
 /** Checks `text`, which replaces `before` ('' when there was none): { text, problems, warnings }. */
 function checkTemplate (text, before, assessment) {
   const checked = settings.validateTemplate({ text })
@@ -66,12 +119,14 @@ function checkTemplate (text, before, assessment) {
     return { text: checked.text, problems: [`Filling the template with example data failed. ${inWords(e.message)}`], warnings: [] }
   }
 
-  const used = [...checked.text.matchAll(/\{\{[^}]*\}\}/g)].flatMap(([tag]) => [...tag.matchAll(/\bcomputed\.(\w+)/g)].map((m) => m[1]))
-  const unknown = [...new Set(used)].filter((f) => !Object.hasOwn(facts, f))
+  const noScore = scoreWarning(checked.text, assessment)
+  const unknown = factsUsed(checked.text).filter((f) => !Object.hasOwn(facts, f) && !(noScore && SCORE_FIELDS.includes(f)))
   const [was, now] = [fieldsOf(before), fieldsOf(checked.text)]
   const added = now.filter((f) => !was.includes(f))
   const gone = was.filter((f) => !now.includes(f))
   const warnings = [
+    ...(noScore ? [noScore] : []),
+    ...(catalog.partsOf(assessment) ? listWarnings(checked.text, facts) : []),
     ...unknown.map((f) => `The automatic fact "computed.${f}" doesn't exist, so that place always stays empty. The facts are: ${Object.keys(facts).join(', ')}.`),
     ...(!now.length ? ['The template has no fields for Claude to write, so every wrap-up guide gets the same text apart from the automatic facts.'] : []),
     ...(before && now.length && added.length ? [`Claude is now also asked to write: ${added.join(', ')}. Check that the skill says what belongs there.`] : []),
@@ -80,4 +135,4 @@ function checkTemplate (text, before, assessment) {
   return { text: checked.text, problems: [], warnings }
 }
 
-module.exports = { checkTemplate, sampleFacts, inWords }
+module.exports = { checkTemplate, scoreWarning, sampleFacts, inWords }

@@ -4,7 +4,7 @@
 // and its cells are kept for its owner to preview (store.js). A link works for LIFETIME_S and for one readable file.
 const crypto = require('crypto')
 const access = require('../../lib/access')
-const { withDb } = require('../../lib/db')
+const catalog = require('../../lib/assessment-catalog')
 const { SETTINGS_COLLECTION } = require('../../lib/settings')
 const { readOne } = require('../../lib/versions-util')
 const { hostOf } = require('../../../environments')
@@ -14,6 +14,7 @@ const { plural } = require('../text')
 const { FileError } = require('./errors')
 const { MAX_FILE_BYTES } = require('./limits')
 const { readFile } = require('./table')
+const { isGuidance } = require('./plan')
 const store = require('./store')
 
 const LIFETIME_S = 15 * 60
@@ -140,24 +141,30 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
   if (!assessment) return null
   try {
     const expected = signatureOf(params, namespace, [assessment, id, owner, expires])
-    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) || !ADMIN_ASSESSMENT_IDS.includes(assessment)) {
+    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) || (!ADMIN_ASSESSMENT_IDS.includes(assessment) && !catalog.partsOf(assessment))) {
       return reply(404, 'This upload link is not valid. Ask Copilot for a new one.')
     }
     if (Date.now() / 1000 >= Number(expires)) {
       return reply(400, 'This upload link has expired. Links work for 15 minutes. Ask Copilot for a new one.')
     }
-    if (String(params.__ow_method).toLowerCase() !== 'post') return page(assessment)
+    if (String(params.__ow_method).toLowerCase() !== 'post') {
+      if (!catalog.partsOf(assessment)) return page(assessment)
+      return await catalog.withAssessments(params, async (client) => (
+        await catalog.ensure(client, assessment, { drafts: true }) ? page(assessment) : reply(404, 'This upload link is not valid. Ask Copilot for a new one.')
+      ))
+    }
 
     const { bytes, problem } = bodyOf(params)
     if (problem) return reply(400, problem)
     const table = readFile(bytes)
-    const refusal = await withDb(params, async (client) => {
+    const refusal = await catalog.withAssessments(params, async (client) => {
       if (!await isOnList(client, owner)) return 'This upload link no longer works, because the access of the person who asked for it was changed or removed. Nothing was uploaded. Ask Copilot for a new link. If that is refused, someone who can use the admin viewer can give access again, under Settings.'
+      if (catalog.partsOf(assessment) && !await catalog.ensure(client, assessment, { drafts: true })) return 'This assessment doesn\'t exist any more. Nothing was uploaded.'
       await store.sweep(client)
       return await store.addUpload(client, { id, owner, assessment: questionSetOf(assessment), table }) ? null : 'This upload link was already used. Each link takes one file. Ask Copilot for a new one.'
     })
     if (refusal) return reply(400, refusal)
-    return reply(200, `Your file is uploaded: ${plural(table.rows.length, 'row')}. Nothing has changed yet.\nGo back to Copilot and write: "I uploaded the file".`)
+    return reply(200, `Your file is uploaded: ${plural(table.rows.filter((r) => !isGuidance(r)).length, 'question')}. Nothing has changed yet.\nGo back to Copilot and write: "I uploaded the file".`)
   } catch (error) {
     if (error instanceof FileError) return reply(400, `${error.message}\n\nNothing was uploaded. You can use this page again with the corrected file.`)
     console.error('mcp upload failed:', error.name, error.httpStatusCode || error.code || '')
@@ -165,4 +172,4 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
   }
 }
 
-module.exports = { LIFETIME_S, newLink, serve }
+module.exports = { LIFETIME_S, newLink, isOnList, serve }

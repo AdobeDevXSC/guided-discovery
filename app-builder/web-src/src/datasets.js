@@ -135,6 +135,30 @@ ASSESSMENTS['aem-sites'] = {
 // The viewer's tabs, grouped by product under a small eyebrow label.
 export const ASSESSMENT_GROUPS = CATALOG.assessments.map((p) => ({ name: p.name, keys: p.audiences.map((a) => a.id) }));
 
+// The assessments that people added through the MCP server, from the admin action's assessment-catalog dataset. They
+// have a tab for each audience like the others, but no score. The lists above are changed in place, so that every page of
+// the viewer has them; draw again after calling this.
+export const ADDED = [];
+export function setAdded(list) {
+  ADDED.splice(0).forEach((a) => a.audiences.forEach(({ id }) => { delete ASSESSMENTS[id]; delete TITLES[id]; }));
+  ASSESSMENT_GROUPS.length = CATALOG.assessments.length;
+  (list || []).filter((a) => a.added).forEach((a) => {
+    ADDED.push(a);
+    a.audiences.forEach(({ id, title }) => {
+      TITLES[id] = title;
+      ASSESSMENTS[id] = {
+        ...ASSESSMENTS['self-guided'],
+        label: title,
+        assessment: id,
+        file: `${id}-assessment-profiles`,
+        noScore: true,
+        added: a,
+      };
+    });
+    ASSESSMENT_GROUPS.push({ name: `${a.name}${!a.published ? ' (not live yet)' : a.offline ? ' (offline)' : ''}`, keys: a.audiences.map((x) => x.id) });
+  });
+}
+
 const words = (id) => (id ? String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 /**
@@ -152,10 +176,12 @@ export function answerColumns(ds, exported) {
     { label: 'Answers: last saved', value: pick((x) => x.updatedAt) },
     { label: 'Answers: completed', value: pick((x) => x.completedAt || '') },
     { label: 'Sections complete', value: pick((x) => x.completedSections) },
-    { label: 'Readiness %', value: pick((x) => (x.readinessPct === null ? '' : Math.round(x.readinessPct * 100))) },
-    { label: 'Headline', value: pick((x) => words(x.headline)) },
-    { label: 'Engagement', value: pick((x) => words(x.engagement)) },
-    { label: 'Capabilities', value: pick((x) => x.capabilities.join('; ')) },
+    ...(ds.noScore ? [] : [
+      { label: 'Readiness %', value: pick((x) => (x.readinessPct === null ? '' : Math.round(x.readinessPct * 100))) },
+      { label: 'Headline', value: pick((x) => words(x.headline)) },
+      { label: 'Engagement', value: pick((x) => words(x.engagement)) },
+      { label: 'Capabilities', value: pick((x) => x.capabilities.join('; ')) },
+    ]),
     ...(exported.columns || []).map((c) => ({
       label: `${c.sectionTitle}: ${c.text} [${c.key}]`,
       value: pick((x) => x.answers[c.key] || ''),

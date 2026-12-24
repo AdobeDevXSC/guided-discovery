@@ -9,7 +9,7 @@ const { enabled, questionSetOf } = require('./question-sets')
 const OLDER_PAGES = {
   'facilitator-led': {
     asked: 'self-guided',
-    askAll: ['app-builder:/self-guided-shared.html', 'app-builder:/facilitator-attendees.html']
+    askAll: ['app-builder:/self-guided-shared.html', 'app-builder:/facilitator-attendees.html', 'app-builder:/standard-assessment.html']
   }
 }
 
