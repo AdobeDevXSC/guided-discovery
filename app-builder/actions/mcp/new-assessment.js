@@ -10,6 +10,9 @@ const { Refusal } = require('./drafts')
 const FIELDS = { name: 'Name', title: 'Title on the page', intro: 'Introduction', guideOutput: 'Guide output' }
 const problemsOf = (errors) => Object.entries(errors).map(([field, message]) => `${FIELDS[field]}: ${message === 'required' ? 'this can\'t be empty' : message}.`)
 
+/** What to know when an assessment gets another guide output. */
+const outputNote = (output) => (output === 'plain' ? 'With plain output Claude lays out every guide itself, so no template is used and guides can look different each time.' : 'With this output a template is needed: update_template saves one.')
+
 function checkName (name, except) {
   const other = catalog.sameName(name, except)
   return other ? [`Name: there is already an assessment with this name or one that is almost the same: ${other.name}, key ${other.id}. Choose another name.`] : []
@@ -81,4 +84,4 @@ async function startAssessment (client, user, id, content) {
   return draft
 }
 
-module.exports = { FIELDS, problemsOf, checkName, neverUsed, freeId, startAssessment }
+module.exports = { FIELDS, outputNote, problemsOf, checkName, neverUsed, freeId, startAssessment }

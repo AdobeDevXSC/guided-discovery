@@ -8,7 +8,7 @@ const ready = require('../../lib/assessment-ready')
 const { Refusal, by, codeLine, draftArgument, edit, guarded, isLiveChange, readSeenCode, refused, seenCode, when } = require('../drafts')
 const { warningLines } = require('../describe')
 const { scoreWarning } = require('../template-check')
-const { FIELDS, problemsOf, checkName, freeId, startAssessment } = require('../new-assessment')
+const { FIELDS, problemsOf, checkName, freeId, startAssessment, outputNote } = require('../new-assessment')
 const { pageLinks } = require('../rebuild')
 const { sectionsOf } = require('../content')
 const { block, inline, paragraphs, plural } = require('../text')
@@ -157,7 +157,7 @@ const updateAssessment = {
         const { errors, ...content } = catalog.validateAssessment({ ...before, ...given })
         const problems = Object.keys(errors).length ? problemsOf(errors) : given.name === undefined ? [] : checkName(content.name, id)
         const notes = given.guideOutput && given.guideOutput !== before.guideOutput
-          ? [content.guideOutput === 'plain' ? 'With plain output Claude lays out every guide itself, so no template is used and guides can look different each time.' : 'With this output a template is needed: update_template saves one.']
+          ? [outputNote(content.guideOutput)]
           : []
         return { content: { ...before, ...content }, problems, notes }
       }

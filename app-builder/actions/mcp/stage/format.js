@@ -2,19 +2,19 @@
 // Production), and which parts of an assessment can be copied. The two can run different versions of this code, so every
 // request and reply carries FORMAT, and a different number is refused. Raise it when the shape or the meaning changes.
 //
-//   request   { format, item?: { kind, key } }
+//   request   { format, code, item?: { kind, key } }. code: see code.js
 //   reply     { format, sharing, assessments: [{ id, name, offline }], unpublished: [name], items: [item] }, or
 //             { format, sharing, item: { ...item, content, names? } } when one was asked for
 //   item      { kind, key, none, hash, updatedAt, by, draft: null | { by, at } }. none: nothing published of its own. When
 //             the shared skill or template is used instead, that is said nowhere as content, so it can't become a copy.
-//   refusal   { error: 'format' | 'no_access' | 'invalid_token' | …, reason? }
+//   refusal   { error: 'format' | 'invalid_code' | 'expired_code' | 'no_access' | … }
 const catalog = require('../../lib/assessment-catalog')
 const { hashOf } = require('../../lib/versions')
 const { ID_RE } = require('../../lib/questions')
 const { MAX_QUESTIONS } = require('../../lib/versions-questions')
 const { ASSESSMENTS, ADMIN_ASSESSMENT_IDS, enabled, titleOf } = require('../content')
 
-const FORMAT = 1
+const FORMAT = 2
 const PATH = '/export'
 const MAX_REPLY_BYTES = 950000 // an action can return at most 1 MB
 const KINDS = ['questions', 'skill', 'template', 'prompt', 'assessment']

@@ -12,9 +12,11 @@ const { SHARED: sharing } = require('./fixtures/features')
 
 const [ADA, BEN] = ['ada@example.com', 'ben@example.com']
 const TOKEN = 'very-secret-token'
+const SECRETS = {} // each deployment has a client secret of its own
 const spaces = environments().filter((e) => hasFeature(e.org, 'content-mcp'))
 const STAGE = spaces.find((e) => e.target === 'stage').namespace
 const PROD = spaces.find((e) => e.target === 'production').namespace
+Object.assign(SECRETS, { [STAGE]: 'stage-client-secret', [PROD]: 'client-secret' })
 const OLD = environments().filter((e) => !hasFeature(e.org, 'content-mcp')).map((e) => e.namespace)
 const HOST = environmentOf(STAGE).host
 const SG = sharing ? 'cja' : 'self-guided' // as people name it
@@ -78,15 +80,20 @@ const as = (ns, fn) => {
   return run
 }
 const headers = () => ({ authorization: `Bearer ${TOKEN}` })
-const post = (path, body, more = {}) => main({ clientSecret: 'client-secret', __ow_method: 'post', __ow_path: path, __ow_headers: headers(), __ow_body: Buffer.from(JSON.stringify(body)).toString('base64'), ...more })
+const post = (path, body, more = {}) => main({ clientSecret: SECRETS[process.env.__OW_NAMESPACE] || 'other', __ow_method: 'post', __ow_path: path, __ow_headers: headers(), __ow_body: Buffer.from(JSON.stringify(body)).toString('base64'), ...more })
 const partsOf = (r) => { const { statusCode, body, headers: h } = r.error || r; return { status: statusCode, body, headers: h } }
 const response = (body, { status = 200, type = 'application/json' } = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type } })
 const stageReply = async (options) => {
-  const r = partsOf(await as(STAGE, () => main({ __ow_method: 'post', __ow_path: '/export', __ow_headers: options.headers, __ow_body: Buffer.from(options.body).toString('base64') })))
+  const r = partsOf(await as(STAGE, () => main({ clientSecret: SECRETS[STAGE], __ow_method: 'post', __ow_path: '/export', __ow_headers: options.headers, __ow_body: Buffer.from(options.body).toString('base64') })))
   return response(r.body, { status: r.status })
 }
 const rpc = async (method, params) => (await post('', { jsonrpc: '2.0', id: 1, method, params })).body.result
-const call = async (name, args = {}) => {
+/** A Stage copy code for whoever is signed in, as Stage's tool gives it. */
+const CODE = /stagecopy\.[\w-]+\.\d+\.[\w-]+/
+const newCode = async () => CODE.exec(await as(STAGE, () => ok('prepare_stage_copy')))[0]
+const call = async (name, given = {}) => {
+  const needsCode = ['show_stage_comparison', 'copy_from_stage'].includes(name) && process.env.__OW_NAMESPACE === PROD
+  const args = needsCode && !('stage_code' in given) ? { ...given, stage_code: await newCode() } : given
   const { content, isError } = await rpc('tools/call', { name, arguments: args })
   const { text } = content[0]
   for (const bad of [TOKEN, SECRET, 'undefined', '[object', 'NaN']) expect(text).not.toContain(bad)
@@ -129,80 +136,170 @@ const draftQuestion = (id) => contentOf(drafts().find((d) => d.kind === 'questio
 
 /* ---- where it exists, and who may use it ---- */
 
-test('only Production of an org with the features has the tools, and only its Stage has the export', async () => {
-  const names = async (ns) => { process.env.__OW_NAMESPACE = ns; return (await rpc('tools/list')).tools.map((t) => t.name) }
+test('only Production of an org with the features has the tools, and only its Stage gives codes and has the export', async () => {
+  const names = async (ns) => { process.env.__OW_NAMESPACE = ns; return (await rpc('tools/list')).tools }
   const tools = ['show_stage_comparison', 'copy_from_stage']
-  const prod = await names(PROD)
-  const stage = await names(STAGE)
-  expect(prod.filter((n) => !stage.includes(n))).toEqual(tools)
-  expect(stage.filter((n) => !prod.includes(n))).toEqual([])
+  const [prod, stage] = [await names(PROD), await names(STAGE)]
+  const only = (a, b) => a.filter((t) => !b.some((x) => x.name === t.name)).map((t) => t.name)
+  expect(only(prod, stage)).toEqual(tools)
+  expect(only(stage, prod)).toEqual(['prepare_stage_copy'])
+  expect(stage.find((t) => t.name === 'prepare_stage_copy')).toMatchObject({ annotations: { readOnlyHint: true, destructiveHint: false }, inputSchema: { additionalProperties: false } })
+  // each side's words lead to the other
+  for (const name of tools) expect(prod.find((t) => t.name === name).description).toContain('prepare_stage_copy')
+  for (const name of tools) expect(stage.find((t) => t.name === 'prepare_stage_copy').description).toContain(name)
 
   const instructions = async (ns) => { process.env.__OW_NAMESPACE = ns; return (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } })).instructions }
-  expect(await instructions(PROD)).toContain('copy_from_stage')
-  expect(await instructions(STAGE)).not.toContain('copy_from_stage')
+  for (const ns of [PROD, STAGE]) for (const name of [...tools, 'prepare_stage_copy']) expect(await instructions(ns)).toContain(name)
 
+  const code = await newCode()
   process.env.__OW_NAMESPACE = STAGE
   expect(await rpc('tools/call', { name: 'copy_from_stage', arguments: {} }) || {}).not.toMatchObject({ isError: false })
+  process.env.__OW_NAMESPACE = PROD
+  expect(await rpc('tools/call', { name: 'prepare_stage_copy', arguments: {} }) || {}).not.toMatchObject({ isError: false })
   for (const ns of [PROD, ...OLD]) {
     process.env.__OW_NAMESPACE = ns
-    expect(partsOf(await post('/export', { format: 1 })).status).toBe(404)
+    expect(partsOf(await post('/export', { format: 2, code })).status).toBe(404)
     if (ns !== PROD) expect(stageFor(ns) && hasFeature(stageFor(ns).org, 'content-mcp')).toBeFalsy()
   }
   process.env.__OW_NAMESPACE = STAGE
-  for (const method of ['get', 'put', 'delete']) expect(partsOf(await post('/export', { format: 1 }, { __ow_method: method })).status).toBeGreaterThanOrEqual(400)
-  expect(partsOf(await post('/export', { format: 1 })).status).toBe(200)
+  for (const method of ['get', 'put', 'delete']) expect(partsOf(await post('/export', { format: 2, code }, { __ow_method: method })).status).toBeGreaterThanOrEqual(400)
+  expect(partsOf(await post('/export', { format: 2, code })).status).toBe(200)
 })
 
-test('the export refuses without a sign-in or access, bad requests and other formats, and never gives private data', async () => {
+test('the export takes only a code, refuses bad requests and other formats, and never gives private data', async () => {
+  const code = await newCode()
   process.env.__OW_NAMESPACE = STAGE
-  const { fetch } = global
-  global.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({}) }))
-  expect(partsOf(await post('/export', { format: 1 }))).toMatchObject({ status: 401, body: { error: 'invalid_token' } })
-  expect(partsOf(await post('/export', { format: 1 }, { __ow_headers: {} })).status).toBe(401)
-  global.fetch = jest.fn(async () => { throw Error('down') })
-  expect(partsOf(await post('/export', { format: 1 })).status).toBe(502)
-  global.fetch = fetch
+  const ask = async (body, more) => partsOf(await post('/export', body, more))
+  global.fetch.mockClear()
+  // a sign-in opens nothing and isn't even looked at
+  expect(await ask({ format: 2 })).toMatchObject({ status: 400, body: { error: 'invalid_code' } })
+  expect(await ask({ format: 2, code: TOKEN })).toMatchObject({ status: 400, body: { error: 'invalid_code' } })
+  expect((await ask({ format: 2, code }, { __ow_headers: {} })).status).toBe(200)
+  expect((await ask({ format: 2 }, { __ow_headers: { authorization: `Bearer ${TOKEN}` }, __ow_query: `code=${code}`, code })).status).toBe(400)
+  expect(global.fetch).not.toHaveBeenCalled()
 
-  email = 'stranger@example.com'
-  expect(partsOf(await post('/export', { format: 1 }))).toMatchObject({ status: 400, body: { error: 'no_access' } })
-  email = ADA
-  expect(partsOf(await post('/export', { format: 99 }))).toMatchObject({ status: 400, body: { error: 'format', format: 1 } })
-  for (const body of [[], 'x', { format: 1, item: 'skill' }, { format: 1, item: { kind: 'ai', key: '' } }, { format: 1, item: { kind: 'skill', key: '../x' } }]) {
-    expect(partsOf(await post('/export', body)).status).toBe(400)
+  expect(await ask({ format: 99, code })).toMatchObject({ status: 400, body: { error: 'format', format: 2 } })
+  for (const body of [[], 'x', { format: 2, code, item: 'skill' }, { format: 2, code, item: { kind: 'ai', key: '' } }, { format: 2, code, item: { kind: 'skill', key: '../x' } }]) {
+    expect((await ask(body)).status).toBe(400)
   }
-  const replies = [partsOf(await post('/export', { format: 1 }))]
-  for (const { kind, key } of replies[0].body.items) replies.push(partsOf(await post('/export', { format: 1, item: { kind, key } })))
+  expect((await ask({ format: 2, code }, { clientSecret: undefined })).status).toBe(502)
+  const replies = [await ask({ format: 2, code })]
+  for (const { kind, key } of replies[0].body.items) replies.push(await ask({ format: 2, code, item: { kind, key } }))
   expect(replies.length).toBeGreaterThan(5)
-  replies.forEach((r) => {
-    expect(r.status).toBe(200)
-    expect(JSON.stringify(r.body)).not.toContain(SECRET)
+  replies.forEach((x) => {
+    expect(x.status).toBe(200)
+    expect(JSON.stringify(x.body)).not.toContain(SECRET)
   })
 })
 
-test('Production asks only its own Stage, as the person, without following redirects', async () => {
-  await compare()
+test('Production sends its own Stage the code and nothing of the sign-in, whatever address is pasted with it', async () => {
+  const code = await newCode()
+  for (const pasted of [code, `https://evil.example.com/export?code=${code}`, `The code: ${code}\nhost: https://evil.example.com ${TOKEN}`]) {
+    await ok('show_stage_comparison', { assessment: SG, stage_code: pasted })
+  }
   expect(HOST).toMatch(/^https:\/\//)
+  expect(asked.length).toBeGreaterThan(3)
   asked.forEach(({ url, options }) => {
     expect(url).toBe(`${HOST}/api/v1/web/marketingprototype/mcp/export`)
-    expect(options).toMatchObject({ method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${TOKEN}` } })
+    expect(options).toMatchObject({ method: 'POST', redirect: 'manual' })
+    expect(Object.keys(options.headers).sort()).toEqual(['accept', 'content-type'])
     expect(options.signal).toBeInstanceOf(AbortSignal)
-    expect(options.body).not.toContain(TOKEN)
+    const { item, ...rest } = JSON.parse(options.body)
+    expect(rest).toEqual({ format: 2, code })
+    expect(JSON.stringify([url, options])).not.toMatch(/authorization|bearer|very-secret-token|evil/i)
   })
 })
 
-test('someone without access on Production is refused before Stage is asked, and without access on Stage it says so', async () => {
-  email = 'stranger@example.com'
-  await no('show_stage_comparison')
-  await no('copy_from_stage', { assessment: SG, parts: ['questions'], comparison: 'x' })
+test('a missing, mistyped, foreign or expired code is explained with what to do next', async () => {
+  const code = await newCode()
+  const refused = async (stage_code, words, requests = 0) => {
+    asked = []
+    const text = await no('show_stage_comparison', { stage_code })
+    expect(text).toContain(words)
+    expect(text).toContain('prepare_stage_copy')
+    expect(asked).toHaveLength(requests)
+  }
+  asked = []
+  expect((await rpc('tools/call', { name: 'show_stage_comparison', arguments: {} })).content[0].text).toMatch(/needs a Stage copy code first[^]*prepare_stage_copy/)
+  await refused('  ', 'needs a Stage copy code first')
+  await refused(code.slice(0, -1), 'isn\'t complete')
+  await refused(`${code.slice(0, -5)}AAAAA`, 'isn\'t complete', 1)
+  const parts = code.split('.')
+  await refused([parts[0], parts[1], Number(parts[2]) + 600, parts[3]].join('.'), 'isn\'t complete', 1)
+  email = BEN
+  const bens = await newCode()
+  email = ADA
+  await refused(bens, 'another person')
+
+  await change(STAGE, 'needs', { title: 'New?' })
+  const { code: comparison } = await compare()
+  const now = Date.now()
+  const clock = jest.spyOn(Date, 'now')
+  clock.mockReturnValue(now + 14 * 60 * 1000)
+  await ok('show_stage_comparison', { stage_code: code })
+  clock.mockReturnValue(now + 15 * 60 * 1000 + 1000)
+  await refused(code, 'has expired', 1)
+  expect(await wrong({ parts: ['questions'], comparison, stage_code: code })).toContain('has expired')
+  expect(drafts()).toEqual([])
+  // a new one goes on with the comparison there was
+  await copy({ parts: ['questions'], comparison })
+  expect(drafts()).toHaveLength(1)
+})
+
+test('codes and signed links can\'t be used for each other, or on another deployment', async () => {
+  const code = await newCode()
+  const [, owner, expires, signature] = code.split('.')
+  const params = { clientSecret: SECRETS[STAGE] }
+  const upload = await onStageDo('get_question_upload_link', { assessment: SG })
+  const download = await onStageDo('list_question_downloads')
+  await onStageDo('add_questions', { assessment: SG, questions: [{ title: 'A draft?', type: 'text', section: question(STAGE, 'needs').section }] })
+  const page = await onStageDo('show_page_preview', { assessment: SG })
+  await onStageDo('update_template', { assessment: SG, applies_to: 'shared', text: '<p>{{headline}}</p>' })
+  const template = await onStageDo('show_template_preview', { assessment: 'self-guided' })
+  const links = [upload, download, page, template].flatMap((t) => t.match(/https:\/\/[^\s)"'<>]+\/mcp\/[^\s)"'<>]+/g) || [])
+  expect(new Set(links.map((l) => new URL(l).pathname.split('/mcp/')[1].match(/^(previews\/\w+|\w+)/)[0])).size).toBe(4)
+  process.env.__OW_NAMESPACE = STAGE
+  for (const link of links) {
+    const path = new URL(link).pathname.split('/mcp')[1]
+    const get = async (p) => partsOf(await main({ ...params, __ow_method: 'get', __ow_path: p, __ow_headers: {} })).status
+    expect([400, 404]).not.toContain(await get(path)) // the page preview gets no further here, as it has no page to fetch
+    const theirs = path.split('/').pop()
+    expect(theirs).toMatch(/^[\w-]{43}$/)
+    // their signature in a code, and the code's in their place
+    expect(partsOf(await post('/export', { format: 2, code: `stagecopy.${owner}.${expires}.${theirs}` }))).toMatchObject({ status: 400, body: { error: 'invalid_code' } })
+    expect([400, 404]).toContain(await get(path.replace(theirs, signature)))
+  }
+  // a code that Production's secret made is no good on Stage
+  const other = require('../actions/mcp/stage/code').newCode({ clientSecret: SECRETS[PROD] }, { sub: ADA }, STAGE)
+  expect(partsOf(await post('/export', { format: 2, code: other })).body).toEqual({ error: 'invalid_code' })
+  const elsewhere = require('../actions/mcp/stage/code').newCode(params, { sub: ADA }, PROD)
+  expect(partsOf(await post('/export', { format: 2, code: elsewhere })).body).toEqual({ error: 'invalid_code' })
+})
+
+test('someone who is on the list of only one of the two is told which one is missing', async () => {
+  const setPeople = async (ns, change) => {
+    const row = dbs[ns].list('app_settings').find((d) => d.key === 'mcp-access')
+    await dbs[ns].client.collection('app_settings').updateOne({ key: 'mcp-access' }, { $set: { people: change(row.people) } })
+  }
+  // on Stage only
+  email = 'carl@example.com'
+  await setPeople(STAGE, (people) => [...people, { email }])
+  const code = await newCode()
+  asked = []
+  for (const text of [await no('show_stage_comparison', { stage_code: code }), await no('copy_from_stage', { stage_code: code, assessment: SG, parts: ['questions'], comparison: 'x' })]) {
+    expect(text).toContain('don\'t have access')
+    expect(text).toContain('This is about Marketing Production')
+    expect(text).toContain('on both')
+  }
   expect(asked).toEqual([])
 
+  // on Production only: no code, and a code made before no longer works
   email = BEN
-  const list = dbs[STAGE].data.get('app_settings') || []
-  const row = [...(list.values ? list.values() : list)].find((d) => d.key === 'mcp-access')
-  await dbs[STAGE].client.collection('app_settings').updateOne({ key: 'mcp-access' }, { $set: { people: row.people.filter((p) => p.email !== BEN) } })
-  const text = await no('show_stage_comparison')
-  expect(text).toContain('needs access there too')
-  expect(text).toContain('Marketing Stage')
+  const bens = await newCode()
+  await setPeople(STAGE, (people) => people.filter((p) => p.email !== BEN))
+  expect(await as(STAGE, () => no('prepare_stage_copy'))).toContain('This is about Marketing Stage')
+  const text = await no('show_stage_comparison', { stage_code: bens })
+  expect(text).toContain('don\'t have access on Marketing Stage any more')
   expect(drafts()).toEqual([])
 })
 
@@ -353,6 +450,84 @@ test('a copied draft can be thrown away, corrected on Stage and copied again und
   expect(question(PROD, 'brand-new').title).toBe('Without a typo?')
 })
 
+test('two answers that would read the same are refused, and the rest is copied', async () => {
+  const q = dbs[PROD].list('assessment_questions').find((x) => x.assessment === SET && (x.options || []).length > 2 && !x.itemsFrom && !x.retired)
+  const [first, ...rest] = q.options
+  // Production keeps the first answer, and Stage has its words under another key
+  await change(STAGE, q.questionId, { options: [...rest, { id: 'same-words', label: ` ${first.label.toUpperCase()}` }] })
+  await insert(STAGE, { questionId: 'twice', title: 'Twice?', display: 'chips-single', options: [{ id: 'a', label: 'Yes' }, { id: 'b', label: 'yes' }] })
+  await change(STAGE, 'success', { title: 'New?' })
+  const { text, code } = await compare()
+  const said = await copy({ parts: ['questions'], comparison: code })
+  for (const reply of [text, said]) expect(reply.match(/There would be more than one option that reads/g)).toHaveLength(2)
+  expect(draftQuestion(q.questionId).options).toEqual(q.options)
+  expect(draftQuestion('twice')).toBeUndefined()
+  expect(draftQuestion('success').title).toBe('New?')
+})
+
+test('questions and sections that would read like others are pointed out, and a section can\'t take another one\'s title', async () => {
+  const { title } = question(PROD, 'needs')
+  await insert(PROD, { questionId: 'here', title: 'Here?', section: 'here', sectionTitle: 'Same title', sectionOrder: 80 })
+  await insert(STAGE, { questionId: 'twin', title: title.toUpperCase() })
+  await insert(STAGE, { questionId: 'there', title: 'There?', section: 'there', sectionTitle: 'Same title', sectionOrder: 81 })
+  const renamed = question(PROD, 'needs')
+  for (const q of dbs[STAGE].list('assessment_questions').filter((x) => x.assessment === SET && x.section === renamed.section)) await change(STAGE, q.questionId, { sectionTitle: 'same title' })
+  const { text, code } = await compare()
+  const said = await copy({ parts: ['questions'], comparison: code })
+  for (const reply of [text, said]) {
+    expect(reply).toContain('There is already a question that reads')
+    expect(reply).toContain('(key: needs)')
+    expect(reply).toContain('People would see two sections with this title')
+    expect(reply).toContain('can\'t get the title')
+  }
+  expect(draftQuestion('needs').sectionTitle).toBe(renamed.sectionTitle)
+})
+
+test('two sections can swap their titles', async () => {
+  const both = [['one', 'First'], ['two', 'Second']]
+  for (const [section, sectionTitle] of both) {
+    await insert(PROD, { questionId: `in-${section}`, title: `In ${section}?`, section, sectionTitle, sectionOrder: 80 })
+    await insert(STAGE, { questionId: `in-${section}`, title: `In ${section}?`, section, sectionTitle: sectionTitle === 'First' ? 'Second' : 'First', sectionOrder: 80 })
+  }
+  const { text, code } = await compare()
+  expect(text).not.toContain('can\'t get the title')
+  await copy({ parts: ['questions'], comparison: code })
+  expect(both.map(([s]) => draftQuestion(`in-${s}`).sectionTitle)).toEqual(['Second', 'First'])
+})
+
+test('only what was copied can have a key from a draft that was thrown away; what people add to the draft gets a new one', async () => {
+  const { section } = question(PROD, 'needs')
+  const add = (title, draft) => ok('add_questions', { assessment: SG, ...(draft && { draft }), questions: [{ title, type: 'text', section }] })
+  await ok('discard_draft', { draft: draftIn(await add('Which color?')) })
+  await insert(STAGE, { questionId: 'brand-new', title: 'Anything new?' })
+  await copy({ parts: ['questions'], comparison: (await compare()).code })
+  const draft = draftIn(await ok('show_draft', { what: 'questions', assessment: SG }))
+  await add('Which color!', draft)
+  expect(draftQuestion('which-color')).toBeUndefined()
+  expect(draftQuestion('which-color-2').title).toBe('Which color!')
+  expect(draftQuestion('brand-new').title).toBe('Anything new?')
+})
+
+test('whatever the order on both sides, what was published is then the same', () => {
+  const { planPart } = require('../actions/mcp/stage/plan')
+  const { hashFor } = require('../actions/mcp/stage/format')
+  const { toContent } = require('../actions/lib/versions-questions')
+  let seed = 7
+  const n = (max) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * max) }
+  // the numbers of sections and questions are often the same or full of holes, as in old content
+  const some = () => {
+    const places = [n(5), n(5), n(5), n(5)]
+    const ids = [...new Set(Array.from({ length: 2 + n(6) }, () => n(12)))]
+    return toContent(ids.map((i) => ({ questionId: `q${i}`, section: `s${i % 4}`, sectionTitle: `S${i % 4}`, sectionOrder: places[i % 4], order: n(6), title: `Q${i}`, help: '', display: 'text', required: false, options: [], ...(n(8) === 0 && { retired: true }) })))
+  }
+  const plan = (stage, content) => planPart({ part: 'questions', kind: 'questions', key: SET }, { hash: hashFor('questions', stage), content: stage }, { live: { none: false, content } })
+  for (let i = 0; i < 400; i += 1) {
+    const stage = some()
+    const first = plan(stage, some())
+    if (first.status === 'copy') expect(plan(stage, first.content)).not.toMatchObject({ status: 'copy' })
+  }
+})
+
 /* ---- refusals before saving ---- */
 
 test('an open Production draft is never overwritten, and the refusal says whose it is', async () => {
@@ -460,6 +635,49 @@ test('a template is copied without showing its code', async () => {
   expect(contentOf(drafts()[0]).text).toBe('<p>{{headline}}</p>')
 })
 
+test.each([
+  ['<p>{{shout name}}</p>', 'uses "shout" as an instruction'],
+  ['{{#nosuch a b}}x{{/nosuch}}', 'uses "nosuch" as an instruction']
+])('a template that can\'t be filled is refused as update_template does: %s', async (text, words) => {
+  await setSetting(STAGE, 'template', { text })
+  await setSetting(STAGE, 'skill', { text: 'Better shared skill' })
+  const by = await no('update_template', { assessment: SG, applies_to: 'shared', text })
+  const { text: shown, code } = await compare('shared_content')
+  for (const said of [by, shown, await copy({ assessment: 'shared_content', parts: ['template'], comparison: code })]) expect(said).toContain(words)
+  expect(drafts()).toEqual([])
+  // also next to parts that can be copied
+  const said = await copy({ assessment: 'shared_content', parts: ['everything'], comparison: (await compare('shared_content')).code })
+  expect(said).toContain(words)
+  expect(drafts().map((d) => d.kind)).toEqual(['skill'])
+})
+
+test('a template gets the same warnings as by hand', async () => {
+  const text = '<p>{{newfield}} {{computed.nothing}}</p>'
+  await setSetting(PROD, 'template', { text: '<p>{{oldfield}}</p>' })
+  await setSetting(STAGE, 'template', { text })
+  const { text: shown, code } = await compare('shared_content')
+  const said = await copy({ assessment: 'shared_content', parts: ['template'], comparison: code })
+  await ok('discard_draft', { draft: draftIn(said) })
+  const by = await ok('update_template', { assessment: SG, applies_to: 'shared', text })
+  for (const words of ['"computed.nothing" doesn\'t exist', 'now also asked to write: newfield', 'no longer asked to write: oldfield']) {
+    for (const reply of [by, shown, said]) expect(reply).toContain(words)
+  }
+})
+
+test.each([
+  ['an empty text', { text: ' ' }, /text/i],
+  ['a file path that leads elsewhere', { files: [{ path: '../../etc', text: 'x' }] }, /\.\.\/\.\.\/etc/]
+])('a shared skill with %s is refused with the reason', async (name, set, reason) => {
+  await setSetting(STAGE, 'skill', set)
+  await setSetting(STAGE, 'template', { text: '<p>{{other}}</p>' })
+  const { text, code } = await compare('shared_content')
+  expect(text).toMatch(reason)
+  const said = await copy({ assessment: 'shared_content', parts: ['skill'], comparison: code })
+  expect(said).toContain('can\'t be copied')
+  expect(said.split('can\'t be copied')[1]).toMatch(reason)
+  expect(drafts()).toEqual([])
+})
+
 /* ---- when something goes wrong ---- */
 
 const whole = async (change) => { const r = await stageReply(asked[asked.length - 1].options); return response(change(await r.json())) }
@@ -470,14 +688,14 @@ test.each([
   ['an HTML page that says 200', () => response('<html>hello</html>', { type: 'text/html' }), 'can\'t be reached'],
   ['a redirect', () => new Response(null, { status: 302, headers: { location: 'https://example.com' } }), 'can\'t be reached'],
   ['an older Stage', () => response({ error: 'not_found' }, { status: 404 }), 'older version'],
-  ['a refused sign-in', () => response({ error: 'invalid_token' }, { status: 401 }), 'didn\'t accept your Adobe sign-in'],
-  ['another format', () => whole((r) => ({ ...r, format: 2 })), 'different versions'],
-  ['a format that Stage refuses', () => response({ error: 'format', format: 2 }, { status: 400 }), 'different versions'],
+  ['a Stage that still asks for a sign-in', () => response({ error: 'invalid_token' }, { status: 401 }), 'older version'],
+  ['another format', () => whole((r) => ({ ...r, format: 3 })), 'different versions'],
+  ['a format that Stage refuses', () => response({ error: 'format', format: 3 }, { status: 400 }), 'different versions'],
   ['questions kept in another way', () => whole((r) => ({ ...r, sharing: !r.sharing })), 'in different ways'],
-  ['a reply that isn\'t JSON', () => response('{"format":1,'), 'none of it was used'],
-  ['a reply in another form', () => response({ format: 1, hello: 'there' }), 'none of it was used'],
-  ['a reply with a dangerous name in it', () => response('{"format":1,"sharing":false,"__proto__":{"x":1},"assessments":[],"unpublished":[],"items":[]}'), 'none of it was used'],
-  ['a reply that is too large', () => response(JSON.stringify({ format: 1, x: 'a'.repeat(1024 * 1024 + 1) })), 'too large']
+  ['a reply that isn\'t JSON', () => response('{"format":2,'), 'none of it was used'],
+  ['a reply in another form', () => response({ format: 2, hello: 'there' }), 'none of it was used'],
+  ['a reply with a dangerous name in it', () => response('{"format":2,"sharing":false,"__proto__":{"x":1},"assessments":[],"unpublished":[],"items":[]}'), 'none of it was used'],
+  ['a reply that is too large', () => response(JSON.stringify({ format: 2, x: 'a'.repeat(1024 * 1024 + 1) })), 'too large']
 ])('%s: a plain refusal and nothing saved', async (name, reply, words) => {
   await change(STAGE, 'needs', { title: 'New?' })
   const { code } = await compare()
@@ -598,4 +816,23 @@ inShared('a key that is another assessment on Production, or a name that is almo
   ;({ text } = await compare('experiments'))
   expect(text).toContain('CAN\'T BE COPIED')
   expect(text).toContain('almost the same')
+})
+
+inShared('another guide output is pointed out as update_assessment does', async () => {
+  await makeOnStage()
+  await copy({ assessment: NEW, parts: ['everything'], comparison: (await compare(NEW)).code })
+  const status = await ok('show_assessment_status', { assessment: NEW })
+  await ok('publish_assessment', { publish_code: /whole\.[\w-]+\.[0-9a-f]{8}/.exec(status)[0] })
+  const said = await onStageDo('update_assessment', { assessment: NEW, guide_output: 'plain' })
+  await onStageDo('publish_draft', { draft: draftIn(said) })
+  const { text, code } = await compare(NEW)
+  const copied = await copy({ assessment: NEW, parts: ['name_and_texts'], comparison: code })
+  for (const reply of [said, text, copied]) expect(reply).toContain('With plain output Claude lays out every guide itself')
+})
+
+/* ---- messages ---- */
+
+test('a reason that is the name of something every object has shows no code', () => {
+  const { refusal } = require('../actions/mcp/messages')
+  for (const reason of ['constructor', 'toString', '__proto__', undefined, {}]) expect(refusal({ name: 'Ada', email: ADA }, reason)).toContain('can\'t be checked right now')
 })

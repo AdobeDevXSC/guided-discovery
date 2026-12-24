@@ -171,4 +171,4 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
   }
 }
 
-module.exports = { LIFETIME_S, newLink, serve }
+module.exports = { LIFETIME_S, newLink, isOnList, serve }

@@ -662,13 +662,16 @@ function createStore (client, options = {}) {
    * `keepKeys`. The same question again (a second try of a failed save, or the same draft) keeps its key.
    * With keepKeys SAME_ENVIRONMENTS (content copied from Stage, where the key is the question's own already), a question
    * that was only ever in a draft that was thrown away here is also the same when its wording changed since: nobody could
-   * answer it.
+   * answer it. In the draft that comes from it, this stays so for what was copied (fromStage) and is still in it, and for
+   * nothing that people add to it themselves.
    */
   async function reserve (ctx, content, { draft, keepKeys } = {}) {
     const { item, live } = ctx
     const fresh = item.adapter.newKeys && content ? item.adapter.newKeys(content, live.content) : []
     if (!fresh.length) return { content, warnings: [] }
     const records = await pastKeys(ctx)
+    const inDraft = new Set(draft && draft.fromStage && draft.content ? item.adapter.newKeys(contentOf(draft), null) : [])
+    const copied = new Set(keepKeys === SAME_ENVIRONMENTS ? fresh : ((draft && draft.fromStage) || []).filter((k) => inDraft.has(k)))
     const clash = new Set()
     const loaded = new Map()
     for (const r of records) {
@@ -677,7 +680,7 @@ function createStore (client, options = {}) {
       for (const key of fresh.filter((k) => had.has(k) && !clash.has(k))) {
         if (!loaded.has(r._id)) loaded.set(r._id, await readOne(col, { _id: r._id }))
         const old = loaded.get(r._id)
-        const same = (keepKeys === SAME_ENVIRONMENTS || (draft && draft.fromStage)) && r.status === 'discarded' ? item.adapter.sameThing : item.adapter.sameKey
+        const same = copied.has(key) && r.status === 'discarded' ? item.adapter.sameThing : item.adapter.sameKey
         if (!old || !same(key, contentOf(old), content)) clash.add(key)
       }
     }
@@ -947,7 +950,7 @@ function createStore (client, options = {}) {
         editor: editorOf(editor),
         note: text,
         ...(moved && moved.length ? { moved } : {}),
-        ...(keepKeys === SAME_ENVIRONMENTS ? { fromStage: true } : {}), // for reserve, on every later save
+        ...(keepKeys === SAME_ENVIRONMENTS && item.adapter.newKeys && start ? { fromStage: item.adapter.newKeys(start, live.content) } : {}), // for reserve, on every later save
         createdAt: at,
         updatedAt: at
       }

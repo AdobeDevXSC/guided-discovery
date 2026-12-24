@@ -46,7 +46,7 @@ The AI service's API key is never read or stored here.
 - A restore is a new version. Questions added since are retired and options added since are kept, because people may have answered them.
 - A caller confirms having seen the live content with its `version` and `hash`. After a change outside the store `version` is null until the next change records it, and the hash alone counts.
 - What `copy_from_stage` brings to Production is an ordinary draft in Production's own history, by the person who copied it. Stage's history is not copied, and only what is published on Stage is.
-- A copied question keeps its Stage key (`SAME_ENVIRONMENTS` in `lib/versions.js`). A key from a draft that was thrown away on Production can be used again for that same question (same section, same answer type). In every other case a key from the history is never used again.
+- A copied question keeps its Stage key (`SAME_ENVIRONMENTS` in `lib/versions.js`). A key from a draft that was thrown away on Production can be used again for that same question (same section, same answer type). This holds only for the copied questions that are still in the draft, not for what people add to that draft afterwards. In every other case a key from the history is never used again.
 - The prompt followed is the one in use: the first by name. When another one becomes first, that is recorded as an outside change.
 - `scripts/copy-settings.js` and seeding write the live content directly. The next change records that as an outside change, and an open draft is then in conflict.
 

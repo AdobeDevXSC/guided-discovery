@@ -17,7 +17,8 @@ const SHARED = 'shared'
 const LIVE = ['assessment_questions', 'app_settings', 'ai_prompts']
 const PROMPT = '11111111-1111-4111-8111-111111111111'
 const FROM_STAGE = require('../actions/mcp/tools/stage')
-const EDIT_TOOLS = [...tools.slice(tools.findIndex((t) => t.name === 'add_questions')), ...(sharing ? require('../actions/mcp/tools/assessments') : []), ...FROM_STAGE]
+const TO_PRODUCTION = require('../actions/mcp/tools/prepare-stage-copy')
+const EDIT_TOOLS = [...tools.slice(tools.findIndex((t) => t.name === 'add_questions')), ...(sharing ? require('../actions/mcp/tools/assessments') : []), ...FROM_STAGE, TO_PRODUCTION]
 
 const saved = { ns: process.env.__OW_NAMESPACE, fetch: global.fetch }
 let db
@@ -99,6 +100,7 @@ const VALID = {
   show_page_preview: { assessment: SG },
   start_test_guide: { assessment: SG },
   show_test_guide: {},
+  prepare_stage_copy: {},
   // assessments that people add exist only with shared questions; see new-assessments.test.js
   ...(sharing && {
     create_assessment: { name: 'New' },
@@ -115,9 +117,10 @@ test('every tool is refused to someone not on the access list, and says what kin
   const before = live()
   expect(EDIT_TOOLS.map((t) => t.name).sort()).toEqual(Object.keys(VALID).sort())
   for (const tool of EDIT_TOOLS) {
-    process.env.__OW_NAMESPACE = FROM_STAGE.includes(tool) ? environments().find((e) => hasFeature(e.org, 'content-mcp') && e.target === 'production').namespace : here
+    const target = FROM_STAGE.includes(tool) ? 'production' : tool === TO_PRODUCTION ? 'stage' : ''
+    process.env.__OW_NAMESPACE = target ? environments().find((e) => hasFeature(e.org, 'content-mcp') && e.target === target).namespace : here
     expect(tool.open).toBeFalsy()
-    const shows = tool.name.startsWith('show_')
+    const shows = tool.name.startsWith('show_') || tool === TO_PRODUCTION
     expect(tool.annotations.readOnlyHint).toBe(shows)
     if (!shows) expect(tool.annotations.destructiveHint).toBe(/^(publish|discard|restore|set)_/.test(tool.name))
     expect(await no(tool.name, VALID[tool.name])).toContain('access')

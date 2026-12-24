@@ -3,6 +3,7 @@
 // A tool is { name, title, description, inputSchema, annotations, open?, handler }:
 //   inputSchema  see validate.js for what it can use
 //   open: true   any signed-in Adobe user may call it. Leave it out and only people on the access list can.
+//   noAccess     optional: () => a sentence added to the refusal of someone who isn't on the access list
 //   handler      async ({ client, user, args, params, checkAccess }) => a string, or an MCP result { content, isError? }
 //     client       the open database; null for an open tool (the database may be down)
 //     user         the profile Adobe returned for the token: { sub, name, email }
@@ -81,7 +82,7 @@ function createRegistry (tools) {
     try {
       await catalog.withAssessments(params, async (client) => {
         const { allowed, reason } = await access.check(client, user)
-        outcome = allowed === true ? await run(tool, { client, user, args, params }) : errorResult(refusal(user, reason))
+        outcome = allowed === true ? await run(tool, { client, user, args, params }) : errorResult([refusal(user, reason), tool.noAccess && tool.noAccess()].filter(Boolean).join(' '))
       }, { all: true })
     } catch (error) {
       logError(`${tool.name} access check or database`, error)

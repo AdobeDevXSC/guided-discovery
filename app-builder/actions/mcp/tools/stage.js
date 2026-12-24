@@ -1,5 +1,5 @@
 // Production's tools for bringing over what is published on the Stage of the same org. They exist only on Production's server
-// (see registryNow in index.js). show_stage_comparison compares and changes nothing. copy_from_stage saves what the comparison
+// (see registryNow in index.js), and need a code from Stage's (prepare-stage-copy.js). show_stage_comparison compares and changes nothing. copy_from_stage saves what the comparison
 // showed as drafts, through edit() like every other change; publishing stays with publish_draft and publish_assessment.
 const { createStore, ContentError, SAME_ENVIRONMENTS } = require('../../lib/versions')
 const catalog = require('../../lib/assessment-catalog')
@@ -29,12 +29,21 @@ const EVERYTHING = 'everything'
 const labelOf = ({ part, key }) => (key || part === 'prompt' ? LABELS[part] : `Shared ${part}`)
 
 const assessmentText = `cja, aem or the key of an added assessment (without shared questions: self-guided, facilitator-led or aem-sites). ${SHARED_CONTENT} stands for what several assessments use together: the first prompt, the shared skill and the shared template.`
-const contextOf = ({ client, user, params }) => {
+const stageCode = {
+  type: 'string',
+  maxLength: 2000,
+  description: 'Always needed: the Stage copy code from prepare_stage_copy, a tool on Stage\'s own MCP server. It works for 15 minutes; get a new one when it has expired.'
+}
+const noAccess = () => {
+  const [stage, here] = [stageFor, environmentOf].map((f) => f(process.env.__OW_NAMESPACE).name)
+  return `This is about ${here}. Its list of people is separate from the one of ${stage}: to copy from one to the other you have to be on both.`
+}
+const contextOf = ({ client, user, args }) => {
   const stage = stageFor(process.env.__OW_NAMESPACE)
   if (!stage) throw new Refusal('This only works on Production\'s server. Nothing was changed.')
   // without the added assessments, one that is here already would look new
   if (catalog.unreadable()) throw new Refusal('The assessments on Production can\'t be read right now. Nothing was changed. Try again in a few minutes.')
-  return { client, user, params, stage, here: environmentOf(process.env.__OW_NAMESPACE) }
+  return { client, user, stage, code: stageClient.codeFrom(args.stage_code, { stage, user }), here: environmentOf(process.env.__OW_NAMESPACE) }
 }
 
 /* ---- which assessment ---- */
@@ -170,11 +179,13 @@ const partText = ({ stage, here }, plan, user, affects) => {
 const showStageComparison = {
   name: 'show_stage_comparison',
   title: 'Compare Production with Stage',
-  description: 'Compares what is published on Stage with what is live on Production, and changes nothing. Without an assessment: a list of all assessments and parts, saying which are the same and which aren\'t. With an assessment: every difference with its texts, what would be copied, what stays, and the comparison code that copy_from_stage needs. Drafts on Stage are named but never included. Always use this before copy_from_stage and show the person the result.',
+  description: 'Compares what is published on Stage with what is live on Production, and changes nothing. Needs a Stage copy code: call prepare_stage_copy on Stage\'s MCP server first, which has to be connected in Copilot too. Without an assessment: a list of all assessments and parts, saying which are the same and which aren\'t. With an assessment: every difference with its texts, what would be copied, what stays, and the comparison code that copy_from_stage needs. Drafts on Stage are named but never included. Always use this before copy_from_stage and show the person the result.',
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  noAccess,
   inputSchema: {
     type: 'object',
     properties: {
+      stage_code: stageCode,
       assessment: { type: 'string', minLength: 1, maxLength: 100, description: `Which one to compare in detail: ${assessmentText} Leave out for the list of all.` },
       comparison: { type: 'string', maxLength: 4000, description: 'Only for page 2 and later: the comparison code from the page before.' },
       page: pageArgument
@@ -223,7 +234,7 @@ const showStageComparison = {
         : retired.length
           ? 'Only questions under RETIRED DIFFERENTLY can be copied. If the person wants that, call copy_from_stage with the part questions and those keys as apply_retired.'
           : `There is nothing to copy. ${here.name} stays as it is.`,
-      !identity.problem && (able.length || retired.length) > 0 && `Comparison code, for copy_from_stage or the next page (don't show it to the person): ${code}`
+      !identity.problem && (able.length || retired.length) > 0 && `Comparison code, for copy_from_stage or the next page (don't show it to the person). If the Stage copy code expires before the person has decided, get a new one; this comparison code stays good as long as nothing changes: ${code}`
     )
   })
 }
@@ -278,11 +289,13 @@ const partial = ({ here }, saved, failed, rest, why) => errorResult(paragraphs(
 const copyFromStage = {
   name: 'copy_from_stage',
   title: 'Copy from Stage to a draft on Production',
-  description: 'Saves what is published on Stage as drafts on Production, for one assessment and the parts the person chose. Nothing goes live and nothing changes on Stage. Needs the comparison code from show_stage_comparison and a clear yes from the person after they saw the comparison. Refuses when Stage or Production changed since, and when someone has an open draft of a chosen part on Production. Questions are never deleted; questions only Production has stay.',
+  description: 'Saves what is published on Stage as drafts on Production, for one assessment and the parts the person chose. Nothing goes live and nothing changes on Stage. Needs the comparison code from show_stage_comparison, a Stage copy code from prepare_stage_copy on Stage\'s MCP server (the one used for the comparison, or a new one when it has expired), and a clear yes from the person after they saw the comparison. Refuses when Stage or Production changed since, and when someone has an open draft of a chosen part on Production. Questions are never deleted; questions only Production has stay.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  noAccess,
   inputSchema: {
     type: 'object',
     properties: {
+      stage_code: stageCode,
       assessment: { type: 'string', minLength: 1, maxLength: 100, description: `The same as in show_stage_comparison: ${assessmentText}` },
       parts: {
         type: 'array',
@@ -326,8 +339,17 @@ const copyFromStage = {
 
     const wanted = chosen.filter((p) => p.status === 'copy')
     const idle = chosen.filter((p) => p.status !== 'copy')
-    const skipped = idle.length > 0 && !all && `Not copied, because there is nothing to copy: ${idle.map(labelOf).join(', ')}.`
-    if (!wanted.length) return paragraphs(`There is nothing to copy. Nothing was saved, and ${here.name} stays as it is.`, ...idle.flatMap((p) => p.say.length ? [`${labelOf(p)}: ${p.say.join(' ')}`] : []))
+    const usual = idle.filter((p) => !p.problems.length)
+    const skipped = paragraphs(
+      usual.length > 0 && !all && `Not copied, because there is nothing to copy: ${usual.map(labelOf).join(', ')}.`,
+      ...chosen.filter((p) => p.problems.length).map((p) => `${labelOf(p)}: ${p.status === 'copy' ? 'not everything could be copied' : 'not copied'}, because of this. Tell the person.\n${block('problems', p.problems.join('\n'))}`)
+    )
+    if (!wanted.length) {
+      return paragraphs(
+        `There is nothing to copy. Nothing was saved, and ${here.name} stays as it is.`,
+        ...idle.flatMap((p) => [p.say.length > 0 && `${labelOf(p)}: ${p.say.join(' ')}`, p.problems.length > 0 && block('problems', p.problems.join('\n'))]).filter(Boolean)
+      )
+    }
 
     const ready = wanted.filter(alreadyIn)
     const todo = wanted.filter((p) => !ready.includes(p))
@@ -363,7 +385,7 @@ const copyFromStage = {
     const lines = await Promise.all([...ready, ...saved].map(async (p) => {
       const state = await store.getState(p.key, p.kind)
       if (!state.draft) return `${labelOf(p)}: this draft was just published or discarded by someone.`
-      return paragraphs(`${labelOf(p)}`, block('summary', draftSummary(p.kind, state)), await sharedLine(store, p.kind, p.key), codeLine(p.kind, p.key, state.draft))
+      return paragraphs(`${labelOf(p)}`, block('summary', draftSummary(p.kind, state)), await sharedLine(store, p.kind, p.key), p.warnings.length > 0 && `Good to know:\n${block('notes', p.warnings.map((w) => `- ${w}`).join('\n'))}`, codeLine(p.kind, p.key, state.draft))
     }))
     return paragraphs(
       saved.length ? from : `Everything that was chosen is in open drafts on ${here.name} already. Nothing was saved again, and nothing is live yet.`,

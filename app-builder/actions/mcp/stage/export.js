@@ -1,12 +1,13 @@
 // What Stage's server gives to the Production server of the same org: published content, to be saved there as drafts
-// (tools/stage.js). It only reads, and only on Stage; everywhere else this path doesn't exist. The request carries the token
-// of the person who asked on Production, and it is checked here in full, as for every tool: Adobe has to accept it, and the
-// person has to be on Stage's own access list. So this gives nobody more than Stage's tools already show them.
-const access = require('../../lib/access')
+// (tools/stage.js). It only reads, and only on Stage; everywhere else this path doesn't exist. The request carries a code that
+// this server made for somebody on its access list a few minutes ago (code.js), and they have to be on the list still. Nothing
+// else opens it, and no Adobe sign-in is asked for or read here: Production must never send one.
 const catalog = require('../../lib/assessment-catalog')
 const { createStore } = require('../../lib/versions')
 const { environmentOf } = require('../../../environments')
 const { enabled, editorOf, isUnpublished } = require('../content')
+const { isOnList } = require('../import/uploads')
+const { checkCode } = require('./code')
 const { FORMAT, PATH, MAX_REPLY_BYTES, KINDS, fixedGroups, addedGroup, hashFor, isObject, isKey } = require('./format')
 
 const NAMES_READ = 20
@@ -65,27 +66,20 @@ async function read (client, item) {
 }
 
 /** The reply to a request for the export, or null when this isn't one or this isn't a Stage. */
-async function serve (params, namespace, method, { adobeUser, parseBody, json }) {
+async function serve (params, namespace, method, { parseBody, json }) {
   const here = environmentOf(namespace)
   if (params.__ow_path !== PATH || method !== 'post' || !here || here.target !== 'stage') return null
 
-  let user
-  try {
-    user = await adobeUser(params.__ow_headers || {})
-  } catch (error) {
-    console.error('Adobe sign-in check failed:', error.message)
-    return json(502, { error: 'sign_in_unavailable' })
-  }
-  if (!user) return json(401, { error: 'invalid_token' })
-
   const request = parseBody(params.__ow_body)
   if (!isObject(request)) return json(400, { error: 'invalid_request' })
+  // before the code, which another version may write in another way
+  if (request.format !== FORMAT) return json(400, { error: 'format', format: FORMAT })
   let reply
   try {
+    const { owner, error } = checkCode(params, request.code, namespace)
+    if (error) return json(400, { error })
     await catalog.withAssessments(params, async (client) => {
-      const { allowed, reason } = await access.check(client, user)
-      if (allowed !== true) { reply = json(400, { error: 'no_access', reason: reason || '' }); return }
-      if (request.format !== FORMAT) { reply = json(400, { error: 'format', format: FORMAT }); return }
+      if (!await isOnList(client, owner)) { reply = json(400, { error: 'no_access' }); return }
       const { item } = request
       if (item !== undefined && !(isObject(item) && KINDS.includes(item.kind) && isKey(item.key))) { reply = json(400, { error: 'invalid_request' }); return }
       // without the added ones the reply would say that they don't exist

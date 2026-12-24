@@ -4,6 +4,7 @@ const { NEW_TYPES } = require('../../lib/questions')
 const { assessmentArgument, bankName, loadQuestions, nameOf } = require('../content')
 const { Refusal, draftArgument, edit, guarded } = require('../drafts')
 const { problemLines, quote, warningLines } = require('../describe')
+const { inSectionCalled, repeatedLabels, sameText, twinOf } = require('../question-checks')
 const { inline } = require('../text')
 const { pageHeading, sectionTitlesOf } = require('../../lib/question-csv')
 
@@ -27,9 +28,6 @@ const noQuestion = (id) => `There is no question with the key "${inline(id)}" in
 // the questions of one section can have different titles for it
 const sectionList = (content) => [...new Set(content.questions.map((q) => q.section))]
   .map((s) => `${s} (${[...new Set(content.questions.filter((q) => q.section === s).map((q) => inline(pageHeading(q.sectionTitle))))].join(' / ')})`).join(', ')
-const sameText = (a, b) => inline(a).toLowerCase() === inline(b).toLowerCase()
-// by the title that is saved or the one that visitors see
-const inSectionCalled = (q, title) => sameText(q.sectionTitle, title) || sameText(pageHeading(q.sectionTitle), title)
 const helperErrors = (label, errors) => problemLines(errors).map((p) => `${label}: ${p}`)
 
 // Where new questions go. A section is only added when that was asked for, never because of a typo in its name.
@@ -43,24 +41,6 @@ function sectionFor (content, { section, new_section: title }) {
   if (section === undefined) return { place: found ? { section: found.section } : { sectionTitle: title } }
   if (!found) return { problem: `There is no section "${inline(section)}". The sections are: ${sectionList(content) || 'none yet'}. For a new section, use \`new_section\`.` }
   return { place: { section: found.section } }
-}
-
-// Labels that more than one option would have, so that people couldn't tell them apart.
-function repeatedLabels (labels) {
-  const seen = new Set()
-  const again = new Map()
-  for (const label of labels) {
-    const plain = inline(label).toLowerCase()
-    if (plain && seen.has(plain)) again.set(plain, label)
-    seen.add(plain)
-  }
-  return [...again.values()].map((l) => `There would be more than one option that reads ${quote(l)}.`)
-}
-
-// What to say when a question reads like one there is already.
-function twinOf (content, title, exceptKey) {
-  const twin = content.questions.find((x) => !x.retired && x.questionId !== exceptKey && sameText(x.title, title))
-  return twin ? [`There is already a question that reads ${quote(title)} (key: ${twin.questionId}).`] : []
 }
 
 // What to say when a "new" section was there before this call.

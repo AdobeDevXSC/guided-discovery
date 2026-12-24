@@ -93,12 +93,15 @@ with `copy-data.js`.
 ### From Stage to Production, in GitHub Copilot
 
 In an org with `content-mcp`, people edit and test content on Stage and then bring what is published there to
-Production. They do this in Copilot, connected to **Production's** MCP server:
+Production. They do this in Copilot, connected to **both** MCP servers (Stage's and Production's) with the same Adobe
+account:
 
-1. `show_stage_comparison` shows what is the same, different, only on Stage or only on Production. It changes nothing.
-2. `copy_from_stage` saves the parts the person chose as drafts on Production, exactly as compared. If Stage or
-   Production changed since, or somebody has an open draft of a chosen part, it refuses.
-3. The drafts are checked and published on Production as usual (`publish_draft` or `publish_assessment`).
+1. On Stage's server, `prepare_stage_copy` gives a Stage copy code that works for 15 minutes.
+2. On Production's server, `show_stage_comparison` takes the code and shows what is the same, different, only on
+   Stage or only on Production. It changes nothing.
+3. There too, `copy_from_stage` takes the code and saves the parts the person chose as drafts on Production,
+   exactly as compared. If Stage or Production changed since, or somebody has an open draft of a chosen part, it refuses.
+4. The drafts are checked and published on Production as usual (`publish_draft` or `publish_assessment`).
 
 | Use | When |
 |---|---|
@@ -106,13 +109,18 @@ Production. They do this in Copilot, connected to **Production's** MCP server:
 | `scripts/copy-settings.js` | Between orgs, for a new workspace, for the Claude key, or where `content-mcp` is off. For developers with the workspace files. It writes live content directly. |
 
 How the two environments talk:
-- Production sends the person's own Adobe sign-in to Stage's `POST <mcp>/export`, which does the same sign-in and
-  access check as every other call. **There is no secret to set up.** The person must be on the access list of both.
+- Production sends Stage's `POST <mcp>/export` only the code and the format version, in the body. **It never sends the
+  person's Adobe sign-in**: Stage deploys without approval, so it must not be handed anything that opens Production.
+- The code is signed by Stage, with a key made from the client secret its own action already has. **There is no secret to
+  set up**, and none is shared. It can only read what is published on Stage. It isn't a sign-in, and doesn't work as a
+  preview, download or upload link.
+- The person must be on the access list of both. Production checks its list for each call, and that the code was made by
+  the same person. Stage checks its list when it makes the code and each time the code is used.
 - Stage's address comes from `environments.json`. The route exists only on the Stage of an org with `content-mcp`, is a
   404 elsewhere, and returns published content only: never the Claude key, people's data, drafts or access lists.
 - Both sides name the format they use (`FORMAT` in `actions/mcp/stage/format.js`). When the two run different formats,
   or `shared-questions` is on in only one, the tools refuse and say so. Raise `FORMAT` when what is exchanged changes.
-- The first time, Stage must have a version with this route before Production uses it. A normal release does that.
+- The first time, Stage must have a version with this tool and route before Production uses it. A normal release does that.
 
 ### Keeping the Marketing org's settings in step
 
