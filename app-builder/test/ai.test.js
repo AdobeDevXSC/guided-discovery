@@ -143,6 +143,23 @@ describe('wrap-up template', () => {
     expect(() => tpl.check('{{{headline}}}')).toThrow(/raw output/)
     expect(() => tpl.check('{{#each a}}no end')).toThrow(/template error/)
   })
+  test.each([
+    ['{{{x}}}', /^raw output/], ['{{&x}}', /^raw output/], ['{{~{x}~}}', /^raw output/], ['{{~&x}}', /^raw output/], ['{{{{x}}}}y{{{{/x}}}}', /^raw output/],
+    ['{{> x}}', /^partials/], ['{{~> x}}', /^partials/], ['{{#> x}}{{/x}}', /^partials/], ['{{~#> x}}{{/x}}', /^partials/],
+    ['{{#*inline "x"}}{{/inline}}', /^partials/], ['{{~#*inline "x"}}{{/inline}}', /^partials/], ['{{* x}}', /^partials/],
+    ['{{log x}}', /^partials/], ['{{~ log x}}', /^partials/], ['{{~ lookup x "y"}}', /^partials/], ['{{[lookup] x "y"}}', /^partials/], ['{{"log" x}}', /^partials/],
+    ['{{./log x}}', /^partials/], ['{{#log x}}{{/log}}', /^partials/], ['{{#if (lookup x "y")}}{{/if}}', /^partials/], ['{{add 1 (add 1 (lookup x "y"))}}', /^partials/],
+    ['{{#each (lookup x "y")}}{{/each}}', /^partials/], ['{{eq x y=(lookup x "y")}}', /^partials/]
+  ])('%s is refused wherever it is written, also in a template that was saved before', (bad, message) => {
+    for (const text of [bad, `{{#each a}}{{#if b}}${bad}{{/if}}{{/each}}`, `{{#if a}}{{else if b}}{{else}}${bad}{{/if}}`]) {
+      expect(() => tpl.check(text)).toThrow(message)
+      expect(() => tpl.outputInstructions(text)).toThrow(message)
+      expect(() => tpl.render(text, { a: [] }, {})).toThrow(message)
+    }
+  })
+  test('fields whose names only look like those helpers are fine', () => {
+    expect(tpl.render('{{logo}} {{~lookups~}} {{#if log}}{{a.log}}{{/if}}', { logo: '<b>', lookups: 1, log: 1, a: { log: 2 } }, {})).toBe('&lt;b&gt;12')
+  })
   test('Claude\'s reply can be fenced or have text around it', () => {
     expect(tpl.extractJson('```json\n{"a":1}\n```')).toEqual({ a: 1 })
     expect(tpl.extractJson('Here you go: {"a":{"b":2}} done')).toEqual({ a: { b: 2 } })

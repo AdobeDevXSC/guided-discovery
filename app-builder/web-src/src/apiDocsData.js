@@ -512,14 +512,14 @@ const responsesApi = {
     },
     {
       id: 'responses-by-user',
-      title: 'All answers for a person',
+      title: 'Answers for a person',
       method: 'GET',
-      summary: '`?op=answers&userId=<uuid>&responseId=<uuid>`. Every response (run) of one person, newest first, with each question’s text and help text (`help`, empty when the question has none) and each answer labelled from the question bank, plus `notSelected`: the options of an answered question that weren’t picked (for a per-item question, the items picked in its source question that got no answer), with status and result. `result` keeps the stored IDs and adds labels: `readinessLabel`, `headlineLabel`, `nextSteps`, `engagementDetail`, and for each matched capability its `label`, `description` and the answers that matched it (`sectionTitle`, `questionText`, `optionLabel`, `choiceLabel`). The `responseId` is the secret: it must be one of that person\u2019s own responses, so a `userId` alone reads nothing.',
+      summary: '`?op=answers&userId=<uuid>&responseId=<uuid>`. The responses (runs) with the same profile submission (`submissionId`) as the `responseId` you send, or only that response when it has none, newest first, with each question’s text and help text (`help`, empty when the question has none) and each answer labelled from the question bank, plus `notSelected`: the options of an answered question that weren’t picked (for a per-item question, the items picked in its source question that got no answer), with status and result. `result` keeps the stored IDs and adds labels: `readinessLabel`, `headlineLabel`, `nextSteps`, `engagementDetail`, and for each matched capability its `label`, `description` and the answers that matched it (`sectionTitle`, `questionText`, `optionLabel`, `choiceLabel`). The `responseId` is the secret: it must be one of that person\u2019s own responses, so a `userId` alone reads nothing. The person\u2019s other submissions are not included.',
       fieldsLabel: 'Query parameters',
       fields: [
         ['op', '"answers"', 'yes', ''],
         ['userId', 'uuid', 'yes', 'From the profile `create` response.'],
-        ['responseId', 'uuid', 'yes', 'Any response of this person (the resume token their browser keeps). Proves the caller is that person.'],
+        ['responseId', 'uuid', 'yes', 'A response of this person (the resume token their browser keeps). Opens the runs of its own profile submission only.'],
         ['assessment', 'string', 'no', 'Only runs of this assessment: `self-guided`, `facilitator-led` or `aem-sites`.'],
       ],
       success: {
@@ -568,7 +568,7 @@ const responsesApi = {
       notes: [
         'Only the `responseId` you sent is echoed back. Other runs are listed without theirs, because a `responseId` also lets you write answers.',
         'Each value keeps the stored `value` and adds labels by question type: `label` (option or free text); `option`/`optionLabel` + `choice`/`choiceLabel` (choice per option or item); `option`/`optionLabel` + `text` (owner) or `followUp: true`.',
-        'Only responses linked to a profile (started with `leadRef`, or linked later) have a `userId`, so unlinked runs never appear. Up to 100 runs are returned.',
+        'Only responses linked to a profile (started with `leadRef`, or linked later) have a `userId`, so unlinked runs never appear. A person who fills in the profile form again gets a new `submissionId`; use a `responseId` from each to read both. Up to 100 runs are returned.',
       ],
     },
   ],
