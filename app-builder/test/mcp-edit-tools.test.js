@@ -703,8 +703,8 @@ test('the words right before the fixed question say that this is a draft and tha
 test('what can never be changed here is refused in plain words, and nothing else changes', async () => {
   const change = (c) => no('update_questions', { assessment: SG, changes: [{ question: 'needs', ...c }] })
   const keys = "Keys never change, because saved answers use them. The wording can be changed.\nNothing was changed."
-  expect(await change({ score: 5 })).toBe("Scoring can't be changed here.\nNothing was changed.")
-  expect(await change({ score: 5, weight: 2, title: 'Fine' })).toBe("Scoring can't be changed here.\nNothing was changed.")
+  expect(await change({ score: 5 })).toBe("Scoring can't be changed here. explain_scoring shows how it works.\nNothing was changed.")
+  expect(await change({ score: 5, weight: 2, title: 'Fine' })).toBe("Scoring can't be changed here. explain_scoring shows how it works.\nNothing was changed.")
   expect(await change({ new_key: 'other' })).toBe(keys)
   expect(await change({ relabel_options: [{ option: 'x', label: 'y', new_key: 'z' }] })).toBe(keys)
   expect(await change({ type: 'text' })).toContain("The answer type of a saved question can't be changed.")

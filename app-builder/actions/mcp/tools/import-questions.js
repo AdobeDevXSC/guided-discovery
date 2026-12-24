@@ -97,7 +97,7 @@ function previewReply (assessment, id, { summary, text, missing }, page) {
     label,
     block('preview', shown),
     more && `${more} To do that, call preview_question_import with \`preview\` and \`page\`.`,
-    'Show the person what will change, with the old and new wording, and tell them what is under GOOD TO KNOW. Ask if this is right. Only after a clear yes, call import_questions with this preview. It saves to a draft; nothing goes live.',
+    'Show the person what will change, with the old and new wording, and what is under GOOD TO KNOW, if there is such a part. Ask if this is right. Only after a clear yes, call import_questions with this preview. It saves to a draft; nothing goes live.',
     missing > 0 && ASK_MISSING,
     `Preview code, for import_questions (don't show it to the person): ${id}`
   )

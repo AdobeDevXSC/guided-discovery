@@ -4,7 +4,7 @@ const catalog = require('../lib/assessment-catalog')
 const { inline } = require('./text')
 
 const FIXED = [
-  [/^(scores?|scoring|points?|weights?|weighting|capabilit(y|ies)|maturity|levels?)$/, 'Scoring can\'t be changed here.'],
+  [/^(scores?|scoring|points?|weights?|weighting|capabilit(y|ies)|maturity|levels?)$/, 'Scoring can\'t be changed here. explain_scoring shows how it works.'],
   [/^(new)?(key|keys|id|questionid|questionkey|optionid|optionkey|optionkeys|sectionkey|assessmentkey)$/, 'Keys never change, because saved answers use them. The wording can be changed.'],
   [/^(new)?(type|display|answertype|questiontype)$/, 'The answer type of a saved question can\'t be changed. Retire the question and add a new one with the right type.']
 ]
