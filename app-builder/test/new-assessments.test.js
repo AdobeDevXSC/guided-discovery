@@ -18,6 +18,9 @@ const { templateTable } = require('../actions/lib/question-csv')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { main } = require('../actions/mcp')
 const tools = require('../actions/mcp/tools/assessments')
+const catalog = require('../actions/lib/assessment-catalog')
+const { seenCode } = require('../actions/mcp/drafts')
+const { createStore } = require('../actions/lib/versions')
 const { fakeDb, lagging, LATE } = require('./fixtures/versions-db')
 const { contentData } = require('./fixtures/content-db')
 const { csvOf } = require('./fixtures/xlsx')
@@ -178,7 +181,8 @@ test('an assessment is made, filled from a sheet, published as a whole, complete
   expect(await ok('list_assessments')).toContain('Adobe Target')
 
   const imported = await fill()
-  expect(imported).toContain(REBUILD)
+  expect(imported).not.toContain('Rebuild the HTML')
+  expect(imported).toMatch(/saved[\s\S]*show_assessment_status/)
   expect(await addSkill()).toContain('Nothing is live yet')
   await addTemplate()
   expect(parts()).toEqual(NOTHING)
@@ -218,6 +222,7 @@ test('an assessment is made, filled from a sheet, published as a whole, complete
   const prepare = jest.spyOn(guide, 'prepare')
   await respond('wrapup-send', { responseId: run.responseId })
   const { input, prompt } = prepare.mock.results[0].value
+  expect(JSON.stringify(prepare.mock.results[0].value)).toContain('"assessmentName":"Adobe Target"')
   expect(input).toContain(first.text)
   expect(input).toContain(more.questions[0].text)
   expect(input).not.toMatch(/readiness|scor(e|ing)|capabilit|sam@example/i)
@@ -351,13 +356,23 @@ test('after that, changes are published part by part, and the last question can\
   expect(configOf((await page(SELF)).body)).toMatchObject({ assessment: SELF, name: 'Target Pro' })
   const history = await ok('show_history', { what: 'assessment', assessment: ID })
   expect(history).toContain('Version 3 (LIVE NOW)')
+  expect(history).toContain('Version 2, the first one with content')
   await ok('restore_version', { restore_code: restoreOf(await ok('show_version', { what: 'assessment', assessment: ID, version: 2 })) })
   expect(configOf((await page(SELF)).body).name).toBe('Adobe Target')
-  // the start of the history is an empty assessment, which can't be live
+  // the start of the history is empty: going back to it would leave a live assessment without that part
+  const stored = JSON.stringify([db.list('assessment_questions'), db.list('app_settings'), db.list('assessment_catalog')])
+  const inside = (fn) => catalog.withAssessments({}, fn, { all: true })
   for (const what of ['questions', 'skill', 'template', 'assessment']) {
-    const { text } = await call('show_version', { what, assessment: ID, version: 1 })
-    if (/restore\.[\w-]/.test(text)) await no('restore_version', { restore_code: restoreOf(text) })
+    const text = await ok('show_version', { what, assessment: ID, version: 1 })
+    expect(text).toContain('empty, never live')
+    expect(text).not.toMatch(/restore\.[\w-]|would be retired/)
+    const code = await inside(async (client) => {
+      const key = what === 'assessment' ? ID : LED
+      return seenCode('restore', what, key, 1, (await createStore(client).getState(key, what)).live.hash)
+    })
+    expect(await no('restore_version', { restore_code: code })).toMatch(/Nothing was restored\. Version 1 .*only take away/)
   }
+  expect(JSON.stringify([db.list('assessment_questions'), db.list('app_settings'), db.list('assessment_catalog')])).toBe(stored)
   expect((await page(SELF)).statusCode).toBe(200)
 
   const all = (await questionsOf(SELF)).sections.flatMap((s) => s.questions.map((x) => x.question))
@@ -376,13 +391,21 @@ test('offline stops new starts only, and can be undone', async () => {
   expect(await status()).toContain('OFFLINE')
   expect(await start()).toMatchObject({ status: 400, errors: { assessment: expect.stringContaining('not taking new responses') } })
   expect((await profiles.main({ __ow_method: 'post', __ow_headers: {}, op: 'create', assessment: SELF, profile: PROFILE, consent: true })).statusCode).toBe(400)
+  const downloaded = async (form) => (await download.main({ __ow_method: 'get', form })).body
   expect(configOf((await page(SELF)).body).closed).toBe(true)
+  expect(configOf(await downloaded(SELF)).closed).toBe(true)
+  // a copy on another site asks for this when it is opened
+  expect((await questionsOf(SELF)).closed).toBe(true)
+  expect(await questionsOf('self-guided')).not.toHaveProperty('closed')
+  expect(await questionsOf('aem-sites')).not.toHaveProperty('closed')
   // who had started can go on, finish and read
   expect((await respond('save', { responseId, section, rev: 1, data: { answers: { [q.question]: [q.options[0].key] } } })).status).toBe(200)
   expect((await respond('complete', { responseId })).status).toBe(200)
   expect((await read({ responseId })).status).toBe(200)
   await ok('set_assessment_availability', { assessment: ID, status: 'online' })
   expect((await start()).status).toBe(201)
+  expect((await questionsOf(SELF)).closed).toBe(false)
+  expect(configOf(await downloaded(SELF)).closed).not.toBe(true)
   expect(await no('set_assessment_availability', { assessment: 'cja', status: 'offline' })).toContain('fixed part of the app')
 })
 
@@ -779,7 +802,12 @@ test('an assessment that lost its questions takes nobody new, and lets who start
   bank.forget(LED)
   expect(await start()).toMatchObject({ status: 400, errors: { assessment: expect.stringContaining('not taking new responses') } })
   expect(await sendForm(SELF)).toMatchObject({ status: 400 })
-  for (const key of [SELF, LED]) expect((await page(key)).statusCode).toBe(502)
+  for (const key of [SELF, LED]) {
+    const shown = await page(key)
+    expect(shown.statusCode).toBe(200)
+    expect(configOf(shown.body).closed).toBe(true)
+    expect(await questionsOf(key)).toMatchObject({ status: 200, closed: true })
+  }
   expect((await respond('save', { responseId, section, rev: 1, data: { answers: { [q.question]: [q.options[0].key] } } })).status).toBe(200)
   expect((await respond('complete', { responseId })).status).toBe(200)
 })
@@ -862,15 +890,15 @@ test('until the first publish nothing is called live, and drafts are mentioned',
   for (const text of await look()) {
     expect(text).not.toMatch(/LIVE NOW|what is live now|Compared with the live|COMPARED WITH WHAT IS LIVE|restore\.[\w-]/i)
   }
-  expect(await ok('show_history', { what: 'questions', assessment: ID })).toContain('Version 1 (empty, not live)')
+  expect(await ok('show_history', { what: 'questions', assessment: ID })).toContain('Start of the history (version 1: empty, never live)')
   expect(await no('update_skill', { assessment: ID, name: 'x', text: 'y' })).not.toMatch(/what is live|Publish this draft first/)
 
   await interruptedPublish()
   const history = await ok('show_history', { what: 'skill', assessment: ID })
-  expect(history).toContain('Version 2 (saved, but not live')
+  expect(history).toContain('Version 2, the first one with content (saved, but not live')
   expect(history).not.toContain('LIVE NOW')
   await publish()
-  expect(await ok('show_history', { what: 'questions', assessment: ID })).toMatch(/Version 2 \(LIVE NOW\)[\s\S]*There was nothing here yet/)
+  expect(await ok('show_history', { what: 'questions', assessment: ID })).toMatch(/Version 2, the first one with content \(LIVE NOW\)[\s\S]*There was nothing here yet/)
 })
 
 /* ---- a form sent before it went offline, attendees, and no trace of a score ---- */
@@ -879,6 +907,8 @@ test('who sent the form before it went offline can still start, and nobody else'
   await ready()
   await publish()
   const { submissionId } = await sendForm(SELF)
+  const begun = await sendForm(SELF)
+  expect((await respond('start', { assessment: SELF, leadRef: begun.submissionId })).status).toBe(201)
   const led = await sendForm(LED)
   const late = await sendForm(SELF)
   const cja = await sendForm('self-guided')
@@ -887,7 +917,8 @@ test('who sent the form before it went offline can still start, and nobody else'
   const tryWith = async (leadRef, assessment = SELF) => (await respond('start', { assessment, leadRef })).status
   expect(await tryWith(submissionId)).toBe(201)
   expect(await tryWith(led.submissionId, LED)).toBe(201)
-  for (const other of [led.submissionId, late.submissionId, cja.submissionId, '00000000-0000-4000-8000-000000000000', undefined]) expect(await tryWith(other)).toBe(400)
+  // one session for each form: a second one is a new start
+  for (const other of [submissionId, begun.submissionId, led.submissionId, late.submissionId, cja.submissionId, '00000000-0000-4000-8000-000000000000', undefined]) expect(await tryWith(other)).toBe(400)
 })
 
 test('attendees are for facilitators only', async () => {
@@ -987,4 +1018,64 @@ test('the assistant is told about these tools', async () => {
   const { instructions } = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } })
   for (const t of tools) expect(instructions).toContain(t.name)
   expect(instructions).toContain('no score')
+})
+
+/* ---- wording and counts ---- */
+
+test('before the first publish, the page, the downloads and the lists tell what is really there', async () => {
+  await create()
+  const nothing = await ok('show_page_preview', { assessment: ID, audience: 'self-guided' })
+  expect(nothing).toMatch(/There is no page to show yet[\s\S]*Still missing before it can be published: .*skill/)
+  expect(nothing).not.toMatch(/https:|newest version/)
+  expect(await ok('list_question_downloads')).not.toMatch(/Adobe Target[^\n]*3 questions/)
+  await fill()
+  const listed = await ok('list_question_downloads')
+  expect(listed).toMatch(/3 questions, in a draft that isn't live/)
+  const row = listed.split('\n- ').find((l) => l.includes('Adobe Target'))
+  const url = new URL(/https:\S+/.exec(row)[0].replace(/[).]+$/, ''))
+  const file = await main({ clientSecret: 'client-secret', __ow_method: 'get', __ow_path: url.pathname.split('/mcp')[1], __ow_headers: {}, ...Object.fromEntries(url.searchParams) })
+  expect(file.statusCode).toBe(200)
+  expect(String(file.body)).toContain('How far along are you?')
+  expect(await ok('list_assessments')).toMatch(/Adobe Target[\s\S]*Last changed: \d[^\n]*ada@example\.com \(its questions\)/)
+  await expectUnknown()
+})
+
+test('a retired question that was never live is not counted as one', async () => {
+  await create()
+  const added = await fill()
+  const text = await ok('retire_questions', { assessment: ID, draft: draftOf(added), questions: ['what-else-should-we-know'] })
+  expect(await status()).toMatch(/2 questions[^\n]*plus 1 retired/)
+  expect(await ok('show_draft', { draft: draftOf(text) })).toMatch(/What else should we know[^\n]*already retired, so not asked/)
+})
+
+test('throwing away a whole new assessment promises no copy that can be shown', async () => {
+  await create()
+  const { text } = await discard()
+  expect(text).toContain("can't be shown or brought back")
+  expect(text).not.toMatch(/history/)
+})
+
+test('refusals are in plain words', async () => {
+  await create()
+  const bad = await no('add_questions', { assessment: ID, questions: [{ title: 'How much?', type: 'slider', new_section: 'More' }] })
+  expect(bad).toContain('The answer type of question 1 can be single choice, multiple choice or free text.')
+  const custom = db.list('assessment_questions').find((q) => q.assessment === 'facilitator-led' && !q.retired && q.display === 'sort')
+  const copied = await no('copy_questions', { assessment: ID, from: 'cja', questions: [custom.questionId] })
+  expect(copied).toContain('custom layout')
+  expect(copied).not.toMatch(/layout \((single|multiple|text)\)/)
+})
+
+test('a template can use the name of the assessment, and is warned about a list without #each', async () => {
+  await create()
+  await fill()
+  await addSkill()
+  const text = await ok('update_template', { assessment: ID, text: '<h1>{{computed.assessmentName}}</h1><ul>{{next_steps}}</ul>{{#each next_steps}}<li>{{this}}</li>{{/each}}' })
+  expect(text).toContain('computed.assessmentName')
+  expect(text).toMatch(/next_steps[^\n]*#each/)
+  await publish()
+  const facts = (assessment) => ai.computedFacts({ assessment, response: { assessment, sections: {} }, profile: PROFILE })
+  await catalog.withAssessments({}, async () => {
+    expect(facts(SELF).assessmentName).toBe('Adobe Target')
+    expect(facts('self-guided')).not.toHaveProperty('assessmentName')
+  }, { all: true })
 })

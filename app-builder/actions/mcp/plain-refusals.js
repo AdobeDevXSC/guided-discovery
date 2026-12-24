@@ -12,6 +12,15 @@ const FIXED = [
 /** The plain refusal for an argument a tool doesn't have, or undefined when its name says nothing about what was meant. */
 const fixedPart = (name) => (FIXED.find(([words]) => words.test(name.slice(0, 60).toLowerCase().replace(/[_-]/g, ''))) || [])[1]
 
+const ANSWERS = { single: 'single choice', multiple: 'multiple choice', text: 'free text' }
+/** The plain refusal for a value that isn't in a list, or undefined. `at`: the path of the argument. */
+function badChoice (at, choices) {
+  const [, i] = /^questions\[(\d+)\]\.type$/.exec(at) || []
+  if (i === undefined || !choices.every((c) => ANSWERS[c])) return undefined
+  const words = choices.map((c) => ANSWERS[c])
+  return `The answer type of question ${Number(i) + 1} can be ${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}.`
+}
+
 const shown = (text) => inline(text.slice(0, 64))
 
 /** "There is no assessment called ...", with those that exist. `entries`: [[key, name]]. */
@@ -23,4 +32,4 @@ function unknownAssessment (asked, keys) {
   return noAssessment(asked, keys.map((key) => [key, names.get(key) || key]))
 }
 
-module.exports = { fixedPart, noAssessment, unknownAssessment, shown }
+module.exports = { badChoice, fixedPart, noAssessment, unknownAssessment, shown }

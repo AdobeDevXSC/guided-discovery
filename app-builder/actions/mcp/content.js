@@ -2,6 +2,8 @@
 // of app_settings: it holds the Claude key.
 const { ADMIN_ASSESSMENT_IDS, ASSESSMENT_IDS } = require('../assessments/schema')
 const { currentQuestions, shownQuestions } = require('../lib/versions-current')
+const { inPageOrder } = require('../lib/versions-diff')
+const { createStore } = require('../lib/versions')
 const settings = require('../lib/settings')
 const guide = require('../lib/guide')
 const catalog = require('../lib/assessment-catalog')
@@ -71,6 +73,11 @@ const pageArgument = { type: 'integer', minimum: 1, maximum: 1000, description: 
  */
 const loadQuestions = currentQuestions
 const showQuestions = shownQuestions
+/** The questions for a spreadsheet, as { docs, draft }: those in the draft of an assessment that isn't live yet. */
+async function sheetQuestions (client, set) {
+  const { draft } = isUnpublished(set) ? await createStore(client).getState(set, 'questions') : {}
+  return draft ? { docs: inPageOrder(draft.content.questions), draft: true } : { docs: await showQuestions(client, set), draft: false }
+}
 
 /** The questions as [{ key, title, questions }], in page order, with the titles that visitors see. */
 function sectionsOf (docs) {
@@ -90,10 +97,10 @@ async function loadSetting (client, base, assessment) {
 }
 
 /** What a skill or template belongs to: 'shared' for the shared one, 'fallback' when the shared one is used without it. */
-const ownerOf = (kind, assessment) => {
+async function ownerOf (store, kind, assessment) {
   if (kind !== 'skill' && kind !== 'template') return undefined
   if (!assessment) return 'shared'
-  return settings.SHARED_SETTING_ASSESSMENTS.includes(assessment) ? 'fallback' : undefined
+  return settings.SHARED_SETTING_ASSESSMENTS.includes(assessment) && !(await store.getState('', kind)).live.none ? 'fallback' : undefined
 }
 
 const sharedNote = (what) => `This is the shared ${what}. It is used by each of these ${enabled() ? 'audiences' : 'assessments'} that doesn't have its own: ${settings.SHARED_SETTING_ASSESSMENTS.map(nameOf).join(', ')}.`
@@ -119,5 +126,5 @@ const changedLine = (doc) => (changed(doc) ? `Last changed: ${changed(doc)}.` : 
 module.exports = {
   ADMIN_ASSESSMENT_IDS, ASSESSMENTS, enabled, assessmentOf, questionSetOf, audiencesOf, entryOf, typeOf, titleOf, nameOf, bankName, bankTitle, questionSets, bothAudiences,
   argumentsFor, keysOf, thisOne, onlyHere, isDraft, isUnpublished, SETUP, editorOf, ownerOf,
-  assessmentArgument, pageArgument, loadQuestions, showQuestions, sectionsOf, loadSetting, sharedNote, changed, changedLine
+  assessmentArgument, pageArgument, loadQuestions, showQuestions, sheetQuestions, sectionsOf, loadSetting, sharedNote, changed, changedLine
 }

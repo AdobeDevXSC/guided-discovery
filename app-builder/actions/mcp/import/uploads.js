@@ -14,6 +14,7 @@ const { plural } = require('../text')
 const { FileError } = require('./errors')
 const { MAX_FILE_BYTES } = require('./limits')
 const { readFile } = require('./table')
+const { isGuidance } = require('./plan')
 const store = require('./store')
 
 const LIFETIME_S = 15 * 60
@@ -163,7 +164,7 @@ async function serve (params, namespace = process.env.__OW_NAMESPACE) {
       return await store.addUpload(client, { id, owner, assessment: questionSetOf(assessment), table }) ? null : 'This upload link was already used. Each link takes one file. Ask Copilot for a new one.'
     })
     if (refusal) return reply(400, refusal)
-    return reply(200, `Your file is uploaded: ${plural(table.rows.length, 'row')}. Nothing has changed yet.\nGo back to Copilot and write: "I uploaded the file".`)
+    return reply(200, `Your file is uploaded: ${plural(table.rows.filter((r) => !isGuidance(r)).length, 'question')}. Nothing has changed yet.\nGo back to Copilot and write: "I uploaded the file".`)
   } catch (error) {
     if (error instanceof FileError) return reply(400, `${error.message}\n\nNothing was uploaded. You can use this page again with the corrected file.`)
     console.error('mcp upload failed:', error.name, error.httpStatusCode || error.code || '')

@@ -28,7 +28,7 @@ async function resolve (store, { what, assessment, applies_to: scope }) {
   if (scope === OWN || !SHARED_SETTING_ASSESSMENTS.includes(assessment)) return { assessment }
   const { live } = await store.getState(assessment, what)
   return live.none
-    ? { assessment: '', note: `The ${nameOf(assessment)} uses the shared ${what}, so this is about the shared one. If it had its own before, applies_to: ${OWN} shows that.` }
+    ? { assessment: '', note: `The ${nameOf(assessment)} ${live.fallback ? `uses the shared ${what}, so this is about the shared one` : `has no ${what} of its own, so this is about the shared one, and none is saved there now`}. If it had its own before, applies_to: ${OWN} shows that.` }
     : { assessment, note: `The ${nameOf(assessment)} has a ${what} of its own, so this is about that one. applies_to: ${SHARED} shows the shared one.` }
 }
 
@@ -57,22 +57,30 @@ async function beforeSharing (client, set) {
   return had.filter(Boolean).map((key) => `The ${titleOf(key)} had a separate list of questions until both audiences got this one. That older list and its history are kept, but aren't used any more and can't be shown or restored here.`).join('\n')
 }
 
+// A version of an added assessment without what it needs to be live, such as the empty start of its history. Going back to
+// it would only take away what people use, so it is never offered or restored.
+const isEmpty = (kind, assessment, v) => Boolean(catalog.addedOf(assessment)) && v.status === 'published' && !ready.isThere(kind, v.content)
+const isEmptyLine = (kind, assessment, version) => `Version ${version} ${kind === 'questions' ? 'has no questions in use' : 'is empty'}, so it can't be restored: that would only take away ${kind === 'assessment' ? 'the name and texts' : `the ${kind}`} of the ${titleOf(assessment)}.`
+// The history of an added assessment starts empty, so what was first saved is its version 2.
+const firstLine = (assessment, version) => (catalog.addedOf(assessment) && version === 2 ? ', the first one with content' : '')
+
 // `assessment` tells whether this is of an assessment that people added: those start empty, and nothing of them is live
 // until the whole assessment is.
-function entry (v, live, user, assessment, kind) {
+function entry (v, live, user, assessment, kind, owner) {
   const unpublished = isUnpublished(assessment)
   const empty = v.source === 'first' && (v.none || Boolean(catalog.addedOf(assessment)))
-  const gone = !empty && v.none && nothingThen(kind, assessment)
+  const gone = !empty && v.none && nothingThen(kind, assessment, owner)
   const what = [gone, !gone && v.summary && `${v.status === 'discarded' ? 'What was in it: ' : ''}${inline(v.summary)}`, movedLine(v), ownNote(v) && `Reason given: ${inline(v.note)}`].filter(Boolean).map((l) => `\n  ${l}`).join('')
   const who = (at) => `by ${by(v.editor, user)}, ${when(at)}`
   if (v.status === 'discarded') {
     const [last, thrower] = [v.editor, v.discardedBy || v.editor].map((p) => by(p, user))
     return `- Discarded draft, never live. Discarded by ${thrower}, ${when(v.updatedAt)}.${last === thrower ? '' : ` Last changed by ${last}.`}${what}\n  (to show it: discarded_draft: ${v.versionId})`
   }
-  const head = `- Version ${v.version}${unpublished ? (empty ? ' (empty, not live)' : v.version === live.version ? ' (saved, but not live: nobody can see it until the whole assessment is published)' : '') : v.version === live.version ? ' (LIVE NOW)' : ''}`
+  if (empty && catalog.addedOf(assessment)) return `- Start of the history (version ${v.version}: empty, never live). ${nothingThen(kind, assessment, owner, true)}`
+  const head = `- Version ${v.version}${firstLine(assessment, v.version)}${unpublished ? (v.version === live.version ? ' (saved, but not live: nobody can see it until the whole assessment is published)' : '') : v.version === live.version ? ' (LIVE NOW)' : ''}`
   if (v.status === 'failed') return `${head}: publishing failed and was undone, ${who(v.createdAt)}${what}`
   if (v.status === 'publishing') return `${head}: publishing hasn't finished, ${who(v.createdAt)}${what}`
-  if (empty) return `${head}: this is where the history starts. ${nothingThen(kind, assessment, true)}`
+  if (empty) return `${head}: this is where the history starts. ${nothingThen(kind, assessment, owner, true)}`
   const how = {
     first: 'this is where the history starts, with the content as it was before the first change made here',
     outside: 'changed in another way than through this assistant, for example in the admin viewer',
@@ -83,9 +91,8 @@ function entry (v, live, user, assessment, kind) {
 }
 
 // What was used at a moment when nothing of its own was saved: at the start of the history, or because it was removed.
-function nothingThen (kind, assessment, start) {
+function nothingThen (kind, assessment, owner, start) {
   if (kind === 'prompt') return 'The built-in prompt was used.'
-  const owner = ownerOf(kind, assessment)
   if (owner === 'shared') return start ? `There was no shared ${kind} yet.` : `The shared ${kind} was removed.`
   if (owner === 'fallback') return start ? `The ${nameOf(assessment)} had no ${kind} of its own then: it used the shared one.` : `The ${nameOf(assessment)} went back to the shared ${kind}.`
   return start ? 'There was nothing here yet.' : ''
@@ -98,9 +105,9 @@ function movedLine ({ moved = [] }) {
   return `Moved: ${moved.slice(0, NAMED).map((m) => `${m.section ? 'the section ' : ''}${quote(m.title || m.question || m.section)}`).join(', ')}${left > 0 ? ` and ${left} more` : ''}`
 }
 
-function goneLine (kind, assessment) {
+function goneLine (kind, assessment, owner) {
   if (!assessment) return `There is no shared ${kind} any more.`
-  return `The ${nameOf(assessment)} no longer has a ${kind} of its own.${SHARED_SETTING_ASSESSMENTS.includes(assessment) ? ` It uses the shared ${kind} again.` : ''}`
+  return `The ${nameOf(assessment)} no longer has a ${kind} of its own.${owner === 'fallback' ? ` It uses the shared ${kind} again.` : ''}`
 }
 
 const showHistory = {
@@ -126,12 +133,13 @@ const showHistory = {
       if (page > 1) throw new Refusal('There is no such page. Ask for a lower page number.')
       return paragraphs(note, `There is no history of the ${name} yet. It starts with the first change that is made through this assistant.`, before)
     }
+    const owner = await ownerOf(store, args.what, assessment)
     return paragraphs(
       note,
       `History of the ${name}, newest first.${page > 1 ? ` Page ${page}.` : ''}`,
       page === 1 && draft && `There is also an open draft, last changed by ${by(draft.editor, user)}, ${when(draft.updatedAt)}. show_draft shows it.`,
       page === 1 && live.changedOutside && !isUnpublished(assessment) && 'What is live now was changed in another way than through this assistant, for example in the admin viewer. It gets its own version with the next change.',
-      block('history', (await withSummaries(store, assessment, args.what, items)).map((v) => entry(v, live, user, assessment, args.what)).join('\n')),
+      block('history', (await withSummaries(store, assessment, args.what, items)).map((v) => entry(v, live, user, assessment, args.what, owner)).join('\n')),
       nextOffset ? `There are more. Ask for page ${page + 1} to continue.` : '',
       before,
       `To look at a version or go back to it, call show_version with its number${args.applies_to ? ' and the same applies_to' : ''}.`
@@ -176,24 +184,25 @@ const showVersion = {
     if (v.status === 'draft') throw new Refusal('This is a draft that is still open. show_draft shows it.')
     const { live: now } = await store.getState(assessment, kind)
     const head = paragraphs(note, `${v.version ? `Version ${v.version}` : 'A discarded draft'} of the ${name}.`)
+    const empty = isEmpty(kind, assessment, v)
+    const owner = await ownerOf(store, kind, assessment)
 
     if (args.show === 'content') {
-      const { label, about, pages } = contentPages(kind, v.content, args.file, ownerOf(kind, assessment))
+      const { label, about, pages } = contentPages(kind, v.content, args.file, owner)
       const page = pick(pages, args.page)
       if (page.problem) throw new Refusal(page.problem)
       return paragraphs(head, `${label} ${page.label}`.trim(), about, block('version', page.text), page.more)
     }
 
     const published = v.status === 'published'
-    const owner = ownerOf(kind, assessment)
     // what restoring gives: for questions, the ones added later stay as retired ones
     const next = published && kind === 'questions' && v.content && now.content ? bank.forRestore(v.content, now.content).content : v.content
     const notes = [...new Set([
       ...warningLines(warnings.map((w) => (w.code === 'retired-by-restore' ? { ...w, message: w.message.replace('so it is retired. Its answers are kept', 'so it would be retired. Its answers would be kept') } : w))),
       ...(published && kind === 'questions' ? [...warningLines(bank.changeWarnings(assessment, now.content, next)), ...pageNotes(assessment, diff, now.content, next)] : [])
     ])]
-    const text = [
-      entry(v, now, user, assessment, kind),
+    const text = empty ? entry(v, now, user, assessment, kind, owner) : [
+      entry(v, now, user, assessment, kind, owner),
       changes && `WHAT IT CHANGED AT THE TIME\n${changesText(kind, kind === 'questions' && v.moved ? withMoves(changes, seen.before, v.content, v.moved) : changes, seen.before, v.content, { owner })}`,
       `${isUnpublished(assessment) ? 'COMPARED WITH WHAT IS SAVED NOW, WHICH ISN\'T LIVE' : `WHAT WOULD CHANGE NOW, ${published ? 'IF THIS VERSION WERE RESTORED' : 'COMPARED WITH WHAT IS LIVE'}`}\n${changesText(kind, diff, now.content, next, { future: true, owner })}`,
       notes.length && `GOOD TO KNOW\n${notes.map((n) => `- ${n}`).join('\n')}`
@@ -202,6 +211,7 @@ const showVersion = {
     if (page.problem) throw new Refusal(page.problem)
     let step
     if (isUnpublished(assessment)) step = 'This assessment isn\'t live yet, so there is nothing to restore. To use something from this version, change the draft with the editing tools.'
+    else if (empty) step = isEmptyLine(kind, assessment, v.version)
     else if (!published) step = 'Only a version that was live can be restored. To use this one, make its changes again with the editing tools.'
     else if (diff.same) step = 'This is the same as what is live now, so there is nothing to restore.'
     else {
@@ -235,7 +245,9 @@ const restoreVersion = {
     const name = contentName(kind, assessment)
     const options = { editor: normalizeEmail(user.email), note: args.note }
     if (catalog.addedOf(assessment)) {
-      const incomplete = await ready.refusal(store, kind, assessment, (await store.explain(assessment, kind, version)).version.content)
+      const { version: v } = await store.explain(assessment, kind, version)
+      if (isEmpty(kind, assessment, v)) throw new Refusal(`Nothing was restored. ${isEmptyLine(kind, assessment, version)}`)
+      const incomplete = await ready.refusal(store, kind, assessment, v.content)
       if (incomplete) throw new Refusal(`Nothing was restored. ${incomplete}`)
     }
     let done
@@ -257,7 +269,7 @@ const restoreVersion = {
     return paragraphs(
       `Restored. Version ${version} of the ${name} is live again, as version ${done.version.version}.`,
       gone
-        ? goneLine(kind, assessment)
+        ? goneLine(kind, assessment, await ownerOf(store, kind, assessment))
         : block('changes', inline(done.version.summary)),
       !gone && await sharedLine(store, kind, assessment),
       notes.length > 0 && `Tell the person:\n${block('notes', notes.map((n) => `- ${n}`).join('\n'))}`,

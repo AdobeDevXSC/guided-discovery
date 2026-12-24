@@ -39,10 +39,7 @@ function questionsMessage (assessment, when, { conflict } = {}) {
   const both = bothAudiences(set)
   const saved = 'This is saved as a draft. Visitors don\'t see it yet.'
   if (when === 'saved' && isUnpublished(set)) {
-    return paragraphs(
-      asking('Tell the person: "This is saved as a draft. Nobody can see it yet. If you answer yes to the next question, we publish the whole assessment as soon as nothing is missing."'),
-      `- Yes: the ${bankName(set)} isn't live yet, so nothing can be rebuilt on its own: the whole assessment goes live at once. Call show_assessment_status to see what is still missing. When nothing is missing, publish_assessment makes the assessment and its page live.\n- No: the draft is kept, with its changes.`
-    )
+    return `Tell the person: this is saved as a draft of the ${bankName(set)}. It isn't public, so there is no page to rebuild yet. The whole assessment goes live at once, when nothing is missing. show_assessment_status shows what is still needed.`
   }
   if (when === 'saved') {
     const pages = both ? 'pages of both audiences' : 'page'

@@ -1,6 +1,6 @@
 // Checks tool arguments against a tool's inputSchema. It supports only the JSON Schema keywords below;
 // checkSchema refuses a schema that uses any other, so a rule can't be declared and then silently not applied.
-const { fixedPart, shown, unknownAssessment } = require('./plain-refusals')
+const { badChoice, fixedPart, shown, unknownAssessment } = require('./plain-refusals')
 
 const TYPES = {
   string: (v) => typeof v === 'string',
@@ -53,7 +53,7 @@ function validate (schema, value, at = '') {
   const name = at || 'The arguments'
   if (!TYPES[schema.type](value)) return [`${name} must be ${/^[aio]/.test(schema.type) ? 'an' : 'a'} ${schema.type}.`]
   if (schema.enum && !schema.enum.includes(value) && (at === 'assessment' || at === 'from') && value) return [unknownAssessment(value, schema.enum)]
-  if (schema.enum && !schema.enum.includes(value)) return [`${name} must be one of: ${schema.enum.join(', ')}.`]
+  if (schema.enum && !schema.enum.includes(value)) return [badChoice(name, schema.enum) || `${name} must be one of: ${schema.enum.join(', ')}.`]
   const problems = []
   const size = (n, min, max, unit) => {
     if (min !== undefined && n < min) problems.push(`${name} must be at least ${min}${unit}.`)

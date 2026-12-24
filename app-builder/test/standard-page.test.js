@@ -89,8 +89,11 @@ inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
     { section: 'one', title: 'One', questions: [question('goal', true, 'Grow', 'Save'), question('mood', false, 'Good', 'Bad')] },
     { section: 'two', title: 'Two', questions: [question('team', false, 'Sales', 'Support')] }
   ]
-  const config = scriptJson({ assessment: 'commerce', audience: 'facilitator-led', name: 'Commerce', title: 'Commerce', intro: '', attendees: true, apiBase: '' })
-  const html = insertLive(page.replace('id="assessment-config">{}<', () => `id="assessment-config">${config}<`), { v: 1, assessment: 'commerce', version: 'v', date: '', sections, retired: [] })
+  const pageWith = (more, asked = sections) => {
+    const config = scriptJson({ assessment: 'commerce', audience: 'facilitator-led', name: 'Commerce', title: 'Commerce', intro: '', attendees: true, apiBase: '', ...more })
+    return insertLive(page.replace('id="assessment-config">{}<', () => `id="assessment-config">${config}<`), { v: 1, assessment: 'commerce', version: 'v', date: '', sections: asked, retired: [] })
+  }
+  const PAGES = { open: pageWith({}), closed: pageWith({ closed: true }), empty: pageWith({ closed: true }, []) }
   const NOT_FOUND = { status: 404, body: { ok: false, error: 'not found' } }
   let server, browser, context, tab, db
 
@@ -107,7 +110,8 @@ inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
     if (attendees) db.attendees = attendees
     return { body: { ok: true, rev } }
   }
-  async function api ({ path: called, body = {} }) {
+  async function api ({ path: called, query, body = {} }) {
+    if (query.op === 'questions') return db.open
     if (called.endsWith('/assessments')) return { body: { ok: true, submissionId: `person-${++db.people}`, userId: 'user' } }
     if (body.op === 'start') return { body: { ok: true, responseId: '11111111-1111-4111-8111-111111111111', linked: true } }
     if (body.op === 'wrapup-send') db.guides++
@@ -121,7 +125,7 @@ inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
   }
 
   beforeAll(async () => {
-    server = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html))
+    server = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PAGES[db.page]))
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
     browser = await localBrowser(require(playwright).chromium, { api, launch: { executablePath } })
   })
@@ -130,11 +134,11 @@ inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
     server.close()
   })
   beforeEach(async () => {
-    db = { people: 0, saves: 0, guides: 0, saved: {}, attendees: null, refuse: [], failure: null, hold: () => {} }
+    db = { page: 'open', people: 0, saves: 0, guides: 0, saved: {}, attendees: null, refuse: [], failure: null, hold: () => {}, open: { body: { ok: true, sections, closed: false } } }
     context = await browser.newContext()
     tab = await context.newPage()
     tab.setDefaultTimeout(5000)
-    await tab.goto(`http://localhost:${server.address().port}/`)
+    await visit('open')
     const details = { firstName: 'Ann', lastName: 'Test', email: 'ann@example.com', phone: '555 123 4567', jobTitle: 'Lead', department: 'IT', organization: 'Acme', state: 'Utah', postalCode: '84043' }
     for (const [name, value] of Object.entries(details)) await tab.fill(`#f-${name}`, value)
     await tab.selectOption('#f-country', 'United States')
@@ -145,6 +149,10 @@ inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
   })
   afterEach(() => context.close())
 
+  const visit = (page) => {
+    db.page = page
+    return tab.goto(`http://localhost:${server.address().port}/`)
+  }
   const heading = (name) => tab.getByRole('heading', { name, exact: true }).waitFor()
   const press = (name) => tab.getByRole('button', { name, exact: true }).click()
   const pick = (label) => tab.getByLabel(label, { exact: true }).click()
@@ -275,5 +283,56 @@ inBrowser('in a browser (skipped without playwright-core and Chrome)', () => {
     await press('Finish and get my guide')
     await tab.getByText('A required answer could not be saved').waitFor()
     assert.strictEqual(db.guides, 0)
+  })
+  describe('a copy that is older than the last time the assessment was closed or opened', () => {
+    const CLOSED = "This assessment isn't taking new responses right now."
+    const form = () => tab.locator('#f-firstName')
+    const newPerson = async (page) => {
+      await tab.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+      await visit(page)
+    }
+    const answered = (page) => Promise.all([tab.waitForResponse((r) => r.url().includes('op=questions')), newPerson(page)])
+
+    test('says so before anyone fills in the form', async () => {
+      db.open = { body: { ok: true, sections, closed: true } }
+      await newPerson('open')
+      await heading(CLOSED)
+      assert.strictEqual(await form().count(), 0)
+    })
+
+    test('opens again by itself', async () => {
+      await newPerson('closed')
+      await form().waitFor()
+    })
+
+    test('stays as it is when the answer is missing or unclear', async () => {
+      for (const open of [{ status: 502, body: {} }, { body: { ok: true, sections } }]) {
+        db.open = open
+        await answered('open')
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        assert.strictEqual(await form().count(), 1)
+        await answered('closed')
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        await heading(CLOSED)
+      }
+    })
+
+    test('lets someone who had started go on, also when there are no questions any more', async () => {
+      await pick('Grow')
+      await until(() => db.saved.one)
+      db.open = { body: { ok: true, sections: [], closed: true } }
+      await visit('closed') // the same tab goes on by itself
+      await heading('One')
+      await tab.close()
+      tab = await context.newPage()
+      await visit('open')
+      await tab.getByText('This assessment is not taking new responses, so').waitFor()
+      await press('Resume')
+      await tab.getByRole('button', { name: 'Continue', exact: true }).waitFor()
+      await visit('empty')
+      await heading('Review your answers')
+      await press('Finish and get my guide')
+      await until(() => db.guides === 1)
+    }, 30000)
   })
 })

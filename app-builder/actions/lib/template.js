@@ -228,7 +228,7 @@ function outputInstructions (text, { scored = true } = {}) {
     'and a list holds as many items as the content needs. Use exactly these fields:\n\n' +
     JSON.stringify(shape, null, 2) +
     (notes.length ? '\n\nNotes on the fields:\n' + notes.map((n) => `- ${n}`).join('\n') : '') +
-    `\n\nFacts such as the company name${scored ? ', readiness score, matched capabilities and recommended engagement' : ' and the date'} are filled in for you; do not include them.`
+    `\n\nFacts such as the company name${scored ? ', readiness score, matched capabilities and recommended engagement' : ', the name of the assessment and the date'} are filled in for you; do not include them.`
 }
 
 module.exports = { check, skeleton, render, extractJson, outputInstructions, MAX_TEMPLATE }

@@ -43,7 +43,7 @@ const MODEL = {
 
 const NEW_ASSESSMENTS = [
   'It can also create a whole new assessment, show what that still needs, change its name and start screen texts, publish it, and take it offline and bring it back. To make one: create_assessment with the name; add questions with add_questions, copy_questions or a spreadsheet; save a skill with update_skill; save a template with update_template, or set guide_output to plain with update_assessment when the person wants no template; look at it with show_page_preview; and call show_assessment_status, which says in plain words what is still missing. When nothing is missing and the person says yes, publish_assessment makes the whole assessment live at once. Help the person one step at a time, and offer to write the questions and the skill with them.',
-  'A new assessment has no score, uses the standard page and contact form, and takes only single choice, multiple choice and free text questions. Say so when the person expects something else. Until it is published only people with access here can see it.'
+  'A new assessment has no score, uses the standard page and contact form, and takes only single choice, multiple choice and free text questions. Say so when the person expects something else. Until it is published only people with access here can see it. Until then a reply about its changed questions has no question about rebuilding the HTML assessment, so do not ask it: say that the change is saved and not public, and offer to look at what is still needed with show_assessment_status.'
 ]
 
 const FROM_STAGE = [

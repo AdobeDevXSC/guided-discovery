@@ -248,7 +248,7 @@ function readSections(data){
 const CFG=readConfig();
 let SECTIONS=CFG?readSections(LIVE):[];
 const DRAFT=!!(LIVE&&LIVE.preview);
-if(!CFG||!SECTIONS.length){
+if(!CFG||!SECTIONS.length&&(DRAFT||!CFG.closed)){
   $('main').replaceChildren(el('div',{class:'gone'},el('h1',null,"This assessment isn't available."),el('p',null,'Ask your Adobe contact for the right link.')));
   if(DRAFT)draftBanner();
   return;
@@ -462,6 +462,7 @@ const refuseList=(people,error)=>{
 };
 async function saveNow(){
   const run=state;
+  if(!SECTIONS.length){if(listChanged()){await alone(state.attendees);if(state===run)persist();}return;}
   while(state===run&&state.responseId){
     const first=SECTIONS[0].id; // the list of people goes with this section, so it has a revision too
     const next=changed()[0];
@@ -594,7 +595,7 @@ function flush(){
   if(DRAFT||!state.responseId)return;
   if(people)people.take();
   persist();
-  if(vanished||!unsaved())return;
+  if(vanished||!unsaved()||!SECTIONS.length)return;
   const first=SECTIONS[0].id;
   const list=listChanged()?state.attendees:undefined;
   const ids=SECTIONS.map((s)=>s.id).filter((id)=>(id===first&&list)||changed().some((q)=>q.section===id));
@@ -887,7 +888,7 @@ function submit(){
     if(DRAFT)toast('Draft preview: nothing is saved.');
     shown=true;
     // the browser's Back button then leaves the page
-    open(Object.keys(state.answers).length?firstOpen():'section:'+SECTIONS[0].id,true);
+    open(!SECTIONS.length||Object.keys(state.answers).length?firstOpen():'section:'+SECTIONS[0].id,true);
     if(unsaved())save().catch(later);
   });
 }
@@ -1019,10 +1020,10 @@ function reviewView(){
   show(el('div',{class:'wrap'},
     bar(SECTIONS.length+1,'Last step: review'),
     el('h1',{class:'title',tabindex:'-1'},'Review your answers'),
-    el('p',{class:'lede'},'Check your answers and change anything you like. When you finish, we use them to write your guide.'),
+    el('p',{class:'lede'},SECTIONS.length?'Check your answers and change anything you like. When you finish, we use them to write your guide.':'There are no questions right now. The answers you already gave are saved. When you finish, we use them to write your guide.'),
     attendeeView(),
     el('div',{id:'review'},answersView()),
-    el('div',{class:'actions'},button('Back',()=>go('section:'+SECTIONS[SECTIONS.length-1].id),'btn ghost'),finish)),'Review your answers');
+    el('div',{class:'actions'},SECTIONS.length?button('Back',()=>go('section:'+SECTIONS[SECTIONS.length-1].id),'btn ghost'):null,finish)),'Review your answers');
 }
 function answersView(){
   const answer=(q)=>{
@@ -1260,11 +1261,33 @@ window.addEventListener('popstate',()=>{
 });
 
 /* ---------- opening the page ---------- */
+// A saved copy of this page can be older than the last time the assessment was closed or opened again. Without an answer
+// the page stays as it was made.
+async function checkOpen(){
+  if(DRAFT)return;
+  const limit=new AbortController();
+  const late=setTimeout(()=>limit.abort(),5000);
+  try{
+    const res=await fetch(API_BASE+'/guided-discovery?op=questions&assessment='+encodeURIComponent(CFG.assessment),{signal:limit.signal});
+    const now=res.ok?await res.json():null;
+    if(now&&typeof now.closed==='boolean')CFG.closed=now.closed||!SECTIONS.length;
+  }catch(error){
+    console.warn('Could not check if this assessment is open:',error);
+  }finally{clearTimeout(late);}
+}
 async function boot(){
   if(DRAFT)draftBanner();
-  const closed=CFG.closed&&!DRAFT;
   const {saved:found,notice}=DRAFT?{}:recall();
-  if(closed&&!(found&&found.responseId)){closedView();return;}
+  if(found&&found.responseId){
+    if(store.get('sessionStorage',KEY+':tab'))checkOpen();
+    else await checkOpen(); // what the question below says depends on it
+  }
+  if(CFG.closed&&!DRAFT&&!(found&&found.responseId)){
+    closedView();
+    await checkOpen();
+    if(CFG.closed)return;
+  }
+  const closed=CFG.closed&&!DRAFT;
   if(found&&!store.get('sessionStorage',KEY+':tab')){
     if(closed)closedView();else startView({});
     const resume=closed?await ask('Welcome back','Your answers are saved on this device. You can continue where you left off. This assessment is not taking new responses, so if you remove your answers you cannot start again.',[['Resume',true],['Remove my answers',false]],true):await ask('Welcome back','Your answers are saved on this device. Continue where you left off, or start over. Starting over removes the saved answers on this device.',[['Resume',true],['Start over',false]],true);
@@ -1286,6 +1309,10 @@ async function boot(){
   if(!Object.keys(draft).length)try{draft=object(JSON.parse(store.get('sessionStorage',KEY+':form')));}catch(e){}
   startView(draft);
   if(notice)toast(notice);
+  if(!DRAFT){
+    await checkOpen();
+    if(CFG.closed&&!busy&&!state.responseId)closedView();
+  }
 }
 // after the code below has set up the guide
 Promise.resolve().then(boot);

@@ -64,6 +64,19 @@ function scoreWarning (text, assessment) {
   return used.length ? `This assessment has no score, so ${used.map((f) => `computed.${f}`).join(', ')} in the template always ${used.length > 1 ? 'stay' : 'stays'} empty. Take ${used.length > 1 ? 'these places' : 'that place'} out of the template.` : ''
 }
 
+/** Lists that are placed as if they were one text: their entries then run together. */
+function listWarnings (text, facts) {
+  const lists = new Set(Object.keys(facts).filter((f) => Array.isArray(facts[f])).map((f) => `computed.${f}`))
+  const collect = (shape) => Object.entries(shape).forEach(([name, value]) => {
+    if (Array.isArray(value)) lists.add(name)
+    const inner = Array.isArray(value) ? value[0] : value
+    if (inner && typeof inner === 'object') collect(inner)
+  })
+  collect(template.skeleton(text))
+  const plain = new Set([...text.matchAll(/\{\{~?\s*([\w.]+)\s*~?\}\}/g)].map((m) => m[1]))
+  return [...lists].filter((f) => plain.has(f)).map((f) => `"${f}" is a list, but {{${f}}} places it as one text, so its entries run together. Put the part to repeat between {{#each ${f}}} and {{/each}}.`)
+}
+
 /** Checks `text`, which replaces `before` ('' when there was none): { text, problems, warnings }. */
 function checkTemplate (text, before, assessment) {
   const checked = settings.validateTemplate({ text })
@@ -82,6 +95,7 @@ function checkTemplate (text, before, assessment) {
   const gone = was.filter((f) => !now.includes(f))
   const warnings = [
     ...(noScore ? [noScore] : []),
+    ...(catalog.partsOf(assessment) ? listWarnings(checked.text, facts) : []),
     ...unknown.map((f) => `The automatic fact "computed.${f}" doesn't exist, so that place always stays empty. The facts are: ${Object.keys(facts).join(', ')}.`),
     ...(!now.length ? ['The template has no fields for Claude to write, so every wrap-up guide gets the same text apart from the automatic facts.'] : []),
     ...(before && now.length && added.length ? [`Claude is now also asked to write: ${added.join(', ')}. Check that the skill says what belongs there.`] : []),
