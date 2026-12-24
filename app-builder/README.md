@@ -58,6 +58,8 @@ Docs:
 
 **Assessments that people added.** In orgs with both `content-mcp` and `shared-questions` (none yet), people on the access list create whole assessments by chatting with Copilot, without a deploy. Such an assessment lives in the database, not in `catalog.json`: one set of questions, one skill and one template for two audiences (`<id>-self-guided` and `<id>-facilitator-led`), no score, and single choice, multiple choice and free text questions only. The tools are `create_assessment`, `show_assessment_status` (what is still missing), `update_assessment` (name, title, introduction, guide output), `publish_assessment` (the first time, everything together) and `set_assessment_availability` (offline and back) in `actions/mcp/tools/assessments.js`; all other tools work for it too. It needs at least one question, a skill, and a template or the choice for plain guide output, where Claude lays out the guide itself. Its page is `assessment-page?assessment=<key>`. How it is stored: [docs/content-history.md](docs/content-history.md).
 
+**For content owners:** [docs/content-guide.md](docs/content-guide.md) explains in plain language how to manage the assessments with GitHub Copilot.
+
 ## Working on it
 
 - **The public assessment page** is one self-contained HTML file: its own page code, plus an "App Builder sync" block at the end that talks to the APIs. The root landing page links to the assessments and admin viewer.

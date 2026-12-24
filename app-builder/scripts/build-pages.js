@@ -762,28 +762,32 @@ function environmentPanel (env, pad, config = envs.CONFIG) {
   return panel.split('\n').map((l) => ' '.repeat(pad) + l).join('\n')
 }
 
-// How to add the content MCP server to GitHub Copilot, for orgs with the feature. Stage only: the
-// server isn't in Production yet.
-function copilotSection (env, pad) {
-  const section = `<section class="environment copilot" aria-labelledby="${env.org}-copilot-heading">
+// The guide for people who manage content, linked from the landing page
+const CONTENT_GUIDE = 'https://github.com/AdobeDevXSC/guided-discovery/blob/main/app-builder/docs/content-guide.md'
+
+// How to add the two content MCP servers of an org (Stage and Production) to GitHub Copilot, for orgs with the feature
+function copilotSection (org, stage, production, pad, config) {
+  const added = envs.hasFeature(org, SHARED_FEATURE, config) ? ' create whole new assessments,' : ''
+  const section = `<section class="environment copilot" aria-labelledby="${org}-copilot-heading">
   <div class="environment-heading">
-    <h2 id="${env.org}-copilot-heading">Connect GitHub Copilot</h2>
-    <span class="environment-label">Read only</span>
+    <h2 id="${org}-copilot-heading">Connect GitHub Copilot</h2>
+    <span class="environment-label">Manage content</span>
   </div>
   <div class="environment-content">
-    <p class="copilot-intro">Add the Guided Discovery server to GitHub Copilot and sign in with your Adobe account. You can ask it to show the questions, skill, prompt, templates, and scoring, and to give you the questions as a spreadsheet. It can't change anything yet, and it never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings.</p>
+    <p class="copilot-intro">Manage the assessments by chatting with GitHub Copilot: view and change questions, skills, prompts and templates,${added} preview them, publish them, and go back to an earlier version. Changes are saved as a draft until someone publishes them. It never shows responses. You need to be on the Copilot access list, in the admin viewer's Settings. Stage and Production each have their own list.</p>
+    <p><a href="${CONTENT_GUIDE}" target="_blank" rel="noopener noreferrer">Read the guide for content owners</a></p>
     <h3>Server details</h3>
+    <p>Add Stage to try things out, and Production to change what people see. The type of both is HTTP.</p>
     <dl class="server-details">
-      <dt>Name</dt><dd><code>guided-discovery</code></dd>
-      <dt>Type</dt><dd>HTTP</dd>
-      <dt>URL</dt><dd><code>${env.host}${API_PATH}/mcp</code></dd>
+      <dt>Stage</dt><dd><code>guided-discovery-stage</code><br><code>${stage.host}${API_PATH}/mcp</code></dd>
+      <dt>Production</dt><dd><code>guided-discovery</code><br><code>${production.host}${API_PATH}/mcp</code></dd>
     </dl>
     <div class="copilot-steps">
       <div>
         <h3 class="copilot-client">In the GitHub Copilot app</h3>
         <ol>
           <li>Open <strong>Customize</strong>, then <strong>Installed</strong>.</li>
-          <li>Add an MCP server with the details above. Leave any client ID or secret blank.</li>
+          <li>Add an MCP server with the name and URL above. Leave any client ID or secret blank.</li>
           <li>Choose <strong>Sign in</strong> next to the server and use your Adobe work account.</li>
         </ol>
       </div>
@@ -819,7 +823,7 @@ function environmentSections (config = envs.CONFIG) {
     const hosts = mine.map((e) => new URL(e.host).hostname).join(' ')
     const primary = org === config.primary
     const sections = mine.map((e) => environmentPanel(e, 8, config))
-    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(mine.find((e) => e.target === 'production'), 8))
+    if (envs.hasFeature(org, MCP_FEATURE, config)) sections.push(copilotSection(org, mine.find((e) => e.target === 'stage'), mine.find((e) => e.target === 'production'), 8, config))
     const panels = sections.join('\n')
     return `      <div class="environments" data-org="${org}" data-hosts="${hosts}"${primary ? ' data-primary' : ' hidden'}>\n${panels}\n      </div>`
   })
