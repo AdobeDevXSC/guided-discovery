@@ -11,9 +11,9 @@ module.exports = {
   async handler ({ client, params }) {
     const lines = []
     for (const id of questionSets()) {
-      const { docs, draft } = await sheetQuestions(client, id)
+      const { docs, draft, unpublished } = await sheetQuestions(client, id)
       const retired = docs.filter((q) => q.retired === true).length
-      const counts = `${plural(docs.length - retired, 'question')}${retired ? ` in use, plus ${retired} retired` : ''}${draft ? ', in a draft that isn\'t live' : ''}`
+      const counts = `${plural(docs.length - retired, 'question')}${retired ? ` in use, plus ${retired} retired` : ''}${draft ? ', in a draft that isn\'t live' : unpublished ? ', saved but not live' : ''}`
       lines.push(docs.length ? `- [${bankName(id)}, ${counts}](${linkTo(id, params)})` : `- ${bankName(id)}: no questions yet`)
     }
     return paragraphs(

@@ -57,24 +57,55 @@ function fieldsOf (text) {
 }
 
 const SCORE_FIELDS = ['readinessPct', 'band', 'engagement', 'capabilities', 'capabilityCount']
-const factsUsed = (text) => [...new Set([...text.matchAll(/\{\{[^}]*\}\}/g)].flatMap(([tag]) => [...tag.matchAll(/\bcomputed\.(\w+)/g)].map((m) => m[1])))]
+const COMMENT = /\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?![^}]*\}\}/g
+const factsUsed = (text) => [...new Set([...text.replace(COMMENT, '').matchAll(/\{\{[^}]*\}\}/g)].flatMap(([tag]) => [...tag.matchAll(/\bcomputed\.(\w+)/g)].map((m) => m[1])))]
 /** What a template takes from the score, in words, or '' when it takes nothing from it or the assessment has a score. */
 function scoreWarning (text, assessment) {
   const used = catalog.partsOf(assessment) ? factsUsed(text).filter((f) => SCORE_FIELDS.includes(f)) : []
   return used.length ? `This assessment has no score, so ${used.map((f) => `computed.${f}`).join(', ')} in the template always ${used.length > 1 ? 'stay' : 'stays'} empty. Take ${used.length > 1 ? 'these places' : 'that place'} out of the template.` : ''
 }
 
+const ITEM = 0 // stands for "each entry of" in a full path, which no field can be called
+
+/**
+ * The fields a template repeats ({{#each}}) and those it places as text, as Maps of full path -> as written. The same name
+ * in another block is another field. What isn't certain is left out: ../, @ and block parameters, and everything inside
+ * a block whose content can't be told.
+ */
+function placesOf (text) {
+  const [lists, texts] = [new Map(), new Map()]
+  const walk = (program, scope, params) => {
+    if (!program) return
+    const named = new Set([...params, ...(program.blockParams || [])])
+    const full = (p) => scope && p && p.type === 'PathExpression' && !p.data && p.depth === 0 && p.parts.length && !named.has(p.parts[0]) ? [...scope, ...p.parts] : null
+    for (const st of program.body) {
+      if (st.type === 'MustacheStatement' && !st.params.length && !st.hash) {
+        const path = full(st.path)
+        if (path) texts.set(JSON.stringify(path), st.path.original)
+      } else if (st.type === 'BlockStatement') {
+        const name = st.path.original
+        const path = st.params.length === 1 ? full(st.params[0]) : null
+        if (name === 'each' && path) lists.set(JSON.stringify(path), st.params[0].original)
+        const inner = { each: path && [...path, ITEM], with: path, if: scope, unless: scope }
+        const known = Object.hasOwn(inner, name)
+        walk(st.program, known ? inner[name] : null, named)
+        walk(st.inverse, known ? scope : null, named)
+      }
+    }
+  }
+  walk(template.check(text), [], [])
+  return { lists, texts }
+}
+
 /** Lists that are placed as if they were one text: their entries then run together. */
 function listWarnings (text, facts) {
-  const lists = new Set(Object.keys(facts).filter((f) => Array.isArray(facts[f])).map((f) => `computed.${f}`))
-  const collect = (shape) => Object.entries(shape).forEach(([name, value]) => {
-    if (Array.isArray(value)) lists.add(name)
-    const inner = Array.isArray(value) ? value[0] : value
-    if (inner && typeof inner === 'object') collect(inner)
-  })
-  collect(template.skeleton(text))
-  const plain = new Set([...text.matchAll(/\{\{~?\s*([\w.]+)\s*~?\}\}/g)].map((m) => m[1]))
-  return [...lists].filter((f) => plain.has(f)).map((f) => `"${f}" is a list, but {{${f}}} places it as one text, so its entries run together. Put the part to repeat between {{#each ${f}}} and {{/each}}.`)
+  const { lists, texts } = placesOf(text)
+  const isList = (path) => {
+    const [first, fact, ...rest] = JSON.parse(path)
+    return first === 'computed' ? !rest.length && Array.isArray(facts[fact]) : lists.has(path)
+  }
+  return [...texts].filter(([path]) => isList(path)).map(([, written]) => inline(written))
+    .map((f) => `"${f}" is a list, but {{${f}}} places it as one text, so its entries run together. Put the part to repeat between {{#each ${f}}} and {{/each}}.`)
 }
 
 /** Checks `text`, which replaces `before` ('' when there was none): { text, problems, warnings }. */

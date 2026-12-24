@@ -235,6 +235,7 @@ function validateAssessment (input) {
 }
 
 module.exports = {
+  CLOSED,
   COLLECTION, INDEXES, BUILT_IN, TYPES, GUIDE_OUTPUTS, MAX_NAME, MAX_TITLE, MAX_INTRO, MAX_ID,
   enabled, aboutKey, availabilityKey, isId, partsOf, contentKeyOf,
   TRY_LATER, added, all, find, addedOf, unreadable, startError, isClosed, isPublic,

@@ -18,6 +18,7 @@ const { templateTable } = require('../actions/lib/question-csv')
 const { ADMIN_ASSESSMENT_IDS } = require('../actions/assessments/schema')
 const { main } = require('../actions/mcp')
 const tools = require('../actions/mcp/tools/assessments')
+const { checkTemplate } = require('../actions/mcp/template-check')
 const catalog = require('../actions/lib/assessment-catalog')
 const { seenCode } = require('../actions/mcp/drafts')
 const { createStore } = require('../actions/lib/versions')
@@ -921,6 +922,26 @@ test('who sent the form before it went offline can still start, and nobody else'
   for (const other of [submissionId, begun.submissionId, led.submissionId, late.submissionId, cja.submissionId, '00000000-0000-4000-8000-000000000000', undefined]) expect(await tryWith(other)).toBe(400)
 })
 
+test('one form sent several times at once while offline gives one session', async () => {
+  await ready()
+  await publish()
+  const { submissionId } = await sendForm(SELF)
+  await ok('set_assessment_availability', { assessment: ID, status: 'offline' })
+  const tries = await Promise.all([1, 2, 3].map(() => respond('start', { assessment: SELF, leadRef: submissionId })))
+  expect(tries.map((t) => t.status).sort()).toEqual([201, 400, 400])
+  expect(tries.find((t) => t.status === 400).errors.assessment).toBe(catalog.CLOSED)
+  const mine = db.list('assessment_responses').filter((d) => d.submissionId === submissionId)
+  expect(mine.map((d) => d.responseId)).toEqual([tries.find((t) => t.status === 201).responseId])
+
+  // saved, but the answer got lost: that is still a start
+  await ok('set_assessment_availability', { assessment: ID, status: 'online' })
+  const other = await sendForm(SELF)
+  await ok('set_assessment_availability', { assessment: ID, status: 'offline' })
+  db.hook = (n, op, name) => (name === 'assessment_responses' ? () => { throw Error('Request timed out') } : null)
+  expect((await respond('start', { assessment: SELF, leadRef: other.submissionId })).status).toBe(201)
+  db.hook = null
+})
+
 test('attendees are for facilitators only', async () => {
   await ready()
   await publish()
@@ -1040,6 +1061,19 @@ test('before the first publish, the page, the downloads and the lists tell what 
   await expectUnknown()
 })
 
+test('after a publish that stopped halfway, the page and the downloads say that it isn\'t live and what to do', async () => {
+  await ready()
+  await interruptedPublish()
+  expect(hasDraft('questions')).toBe(false)
+  expect(await ok('list_question_downloads')).toMatch(/Adobe Target[^\n]*3 questions, saved but not live\]\(https/)
+  const text = await ok('show_page_preview', { assessment: ID })
+  expect(text).toMatch(/publishing it stopped halfway[\s\S]*publish_assessment/)
+  expect(text).not.toMatch(/no page to show|no draft questions|https:/)
+  await publish()
+  expect(await ok('list_question_downloads')).toMatch(/Adobe Target[^\n]*3 questions\]/)
+  expect(await ok('show_page_preview', { assessment: ID })).toContain('newest version')
+})
+
 test('a retired question that was never live is not counted as one', async () => {
   await create()
   const added = await fill()
@@ -1058,7 +1092,7 @@ test('throwing away a whole new assessment promises no copy that can be shown', 
 test('refusals are in plain words', async () => {
   await create()
   const bad = await no('add_questions', { assessment: ID, questions: [{ title: 'How much?', type: 'slider', new_section: 'More' }] })
-  expect(bad).toContain('The answer type of question 1 can be single choice, multiple choice or free text.')
+  expect(bad).toContain('The answer type of question 1 can be single choice (single), multiple choice (multiple) or free text (text).')
   const custom = db.list('assessment_questions').find((q) => q.assessment === 'facilitator-led' && !q.retired && q.display === 'sort')
   const copied = await no('copy_questions', { assessment: ID, from: 'cja', questions: [custom.questionId] })
   expect(copied).toContain('custom layout')
@@ -1078,4 +1112,42 @@ test('a template can use the name of the assessment, and is warned about a list 
     expect(facts(SELF).assessmentName).toBe('Adobe Target')
     expect(facts('self-guided')).not.toHaveProperty('assessmentName')
   }, { all: true })
+})
+
+describe('the warning about a list that is placed as text', () => {
+  const warningsOf = (text, assessment = SELF) => catalog.withAssessments({}, async () => checkTemplate(text, '', assessment).warnings.filter((w) => w.includes('is a list, but')), { all: true })
+  const folder = path.join(__dirname, '..', 'templates')
+
+  test('no template we ship gets it, for any assessment', async () => {
+    await create()
+    const files = fs.readdirSync(folder).filter((f) => f.endsWith('.html'))
+    expect(files).toContain('analytics-modernization-deck.html')
+    for (const file of files) {
+      const text = fs.readFileSync(path.join(folder, file), 'utf8')
+      for (const id of [...ADMIN_ASSESSMENT_IDS, SELF, LED]) expect([file, id, await warningsOf(text, id)]).toEqual([file, id, []])
+    }
+  })
+
+  test.each([
+    ['the same name in another list', '{{#each a}}{{#each items}}{{this}}{{/each}}{{/each}}{{#each b}}{{items}}{{/each}}'],
+    ['the same name outside the list', '{{#with a}}{{#each items}}{{this}}{{/each}}{{/with}}{{items}}'],
+    ['in a comment', '{{#each items}}{{this}}{{/each}}{{!-- not {{items}} here --}}{{! items }}'],
+    ['a block parameter', '{{#each items}}{{this}}{{/each}}{{#each rows as |items|}}{{items}}{{/each}}'],
+    ['a field one level up', '{{#each items}}{{#each this.items}}{{this}}{{/each}}{{../items}}{{/each}}'],
+    ['a list one level up', '{{#with a}}{{#each ../items}}{{items}}{{/each}}{{/with}}{{#each items}}{{this}}{{/each}}']
+  ])('not for %s', async (name, text) => expect(await warningsOf(text)).toEqual([]))
+
+  test.each([
+    ['items', '{{#each items}}{{this}}{{/each}}{{#if items}}{{items}}{{/if}}'],
+    ['items', '{{#each a}}{{#each items}}{{this}}{{/each}}{{items}}{{/each}}'],
+    ['a.items', '{{#with a}}{{#each items}}{{this}}{{/each}}{{/with}}{{a.items}}'],
+    ['items', '{{#each a}}{{x}}{{else}}{{items}}{{/each}}{{#each items}}{{this}}{{/each}}'],
+    ['computed.attendees', '{{headline}}{{computed.attendees}}']
+  ])('for %s in %s', async (field, text) => {
+    expect(await warningsOf(text)).toEqual([expect.stringContaining(`"${field}" is a list`)])
+  })
+
+  test('a score field in a comment is not one that is used', async () => {
+    expect(await catalog.withAssessments({}, async () => checkTemplate('{{headline}}{{!-- not {{computed.readinessPct}} --}}', '', SELF).warnings, { all: true })).toEqual([])
+  })
 })

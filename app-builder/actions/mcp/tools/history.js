@@ -5,7 +5,7 @@ const { normalizeEmail } = require('../../lib/access')
 const { SHARED_SETTING_ASSESSMENTS } = require('../../lib/settings')
 const catalog = require('../../lib/assessment-catalog')
 const ready = require('../../lib/assessment-ready')
-const { assessmentArgument, audiencesOf, bothAudiences, isUnpublished, nameOf, ownerOf, pageArgument, questionSetOf, titleOf } = require('../content')
+const { assessmentArgument, audiencesOf, bothAudiences, enabled, isUnpublished, nameOf, ownerOf, pageArgument, questionSetOf, titleOf } = require('../content')
 const {
   Refusal, SEEN_BEFORE, WHATS, OWN, SHARED, by, contentName, guarded, isLiveChange, readSeenCode, seenCode, sharedLine, verb, when
 } = require('../drafts')
@@ -108,6 +108,16 @@ function movedLine ({ moved = [] }) {
 function goneLine (kind, assessment, owner) {
   if (!assessment) return `There is no shared ${kind} any more.`
   return `The ${nameOf(assessment)} no longer has a ${kind} of its own.${owner === 'fallback' ? ` It uses the shared ${kind} again.` : ''}`
+}
+
+/** What wrap-up guides are made with after a version was restored in which nothing was saved. */
+function usedInstead (kind, assessment, owner) {
+  if (kind === 'prompt') return 'Wrap-up guides made from now on use the built-in prompt.'
+  if (owner === 'fallback') return `Wrap-up guides made from now on use the shared ${kind}.`
+  const whose = assessment ? `the ${nameOf(assessment)}` : `${enabled() ? 'audiences' : 'assessments'} that don't have a ${kind} of their own`
+  return kind === 'skill'
+    ? `No wrap-up guides can be made for ${whose} until one is saved and published.`
+    : `Without a template, Claude lays out the guides for ${whose} itself from now on.`
 }
 
 const showHistory = {
@@ -265,16 +275,17 @@ const restoreVersion = {
     const { draft } = await store.getState(assessment, kind)
     const notes = warningLines(done.warnings.filter((w) => !SEEN_BEFORE.test(w.code)))
     const gone = done.version.none
+    const owner = gone && await ownerOf(store, kind, assessment)
     if (kind === 'assessment') await catalog.refresh(client, assessment)
     return paragraphs(
       `Restored. Version ${version} of the ${name} is live again, as version ${done.version.version}.`,
       gone
-        ? goneLine(kind, assessment, await ownerOf(store, kind, assessment))
+        ? goneLine(kind, assessment, owner)
         : block('changes', inline(done.version.summary)),
       !gone && await sharedLine(store, kind, assessment),
       notes.length > 0 && `Tell the person:\n${block('notes', notes.map((n) => `- ${n}`).join('\n'))}`,
       draft && `There is still an open draft of the ${name}, by ${by(draft.editor, user)}. It was started from what was live before, so call show_draft before anyone publishes it.`,
-      kind === 'questions' ? questionsMessage(assessment, 'published') : kind === 'assessment' ? 'The page shows these texts within about a minute.' : 'Wrap-up guides made from now on use it. Guides that were already made don\'t change.'
+      kind === 'questions' ? questionsMessage(assessment, 'published') : kind === 'assessment' ? 'The page shows these texts within about a minute.' : `${gone ? usedInstead(kind, assessment, owner) : 'Wrap-up guides made from now on use it.'} Guides that were already made don't change.`
     )
   })
 }

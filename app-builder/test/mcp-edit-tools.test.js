@@ -367,8 +367,26 @@ test('whether a skill is changed for one assessment or for all has to be said, a
 
   // before it had its own, so going back to that means using the shared one again
   const code = restoreOf(await ok('show_version', { what: 'skill', assessment: SG, version: 1 }))
-  expect(await ok('restore_version', { restore_code: code })).toContain('uses the shared skill again')
+  const back = await ok('restore_version', { restore_code: code })
+  expect(back).toContain('uses the shared skill again')
+  expect(back).toContain('from now on use the shared skill')
   expect(db.setting(`skill:${SG}`)).toBeUndefined()
+})
+
+test.each([
+  ['skill', OWN, 'No wrap-up guides can be made for the CJA'],
+  ['template', OWN, 'Claude lays out the guides for the CJA'],
+  ['skill', SHARED, 'No wrap-up guides can be made for a'],
+  ['template', SHARED, 'Claude lays out the guides for a']
+])('going back to when there was no %s (%s) says what applies then', async (what, scope, says) => {
+  const settings = db.data.get('app_settings')
+  db.data.set('app_settings', settings.filter((d) => !new RegExp(`^${what}(:${SG})?$`).test(d.key)))
+  const made = await ok(`update_${what}`, { assessment: SG, applies_to: scope, ...(what === 'skill' ? { name: 'New' } : {}), text: '<p>{{headline}}</p>' })
+  await ok('publish_draft', { draft: draftOf(made) })
+  const text = await ok('restore_version', { restore_code: restoreOf(await ok('show_version', { what, assessment: SG, applies_to: scope, version: 1 })) })
+  expect(text).toContain(says)
+  expect(text).toContain('already made don\'t change')
+  expect(text).not.toMatch(/use it\.|uses the shared/)
 })
 
 test('resource files of a skill are added, edited, replaced and removed', async () => {

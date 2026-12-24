@@ -268,7 +268,11 @@ async function start (client, col, params) {
   const lead = await verifiedLead(client, params.leadRef, assessment)
   const now = new Date().toISOString()
   const responseId = crypto.randomUUID()
-  await col.insertOne({
+  // Offline, one form gives one session, also when it is sent several times at once: only one insert can have this _id.
+  const { offline } = isAssessment(assessment) ? {} : catalog.addedOf(assessment)
+  const once = offline ? { _id: `offline-start:${assessment}:${lead.submissionId}` } : null
+  const session = {
+    ...once,
     responseId,
     schemaVersion: SCHEMA_VERSION,
     assessment,
@@ -285,7 +289,14 @@ async function start (client, col, params) {
     createdAt: now,
     updatedAt: now,
     completedAt: null
-  })
+  }
+  try {
+    await col.insertOne(session)
+  } catch (error) {
+    const stored = once && await findOneOrNull(col, once)
+    if (!stored) throw error
+    if (stored.responseId !== responseId) return reply(400, { ok: false, errors: { assessment: catalog.CLOSED } })
+  }
   return reply(201, { ok: true, responseId, sessionId: responseId, linked: Boolean(lead) })
 }
 

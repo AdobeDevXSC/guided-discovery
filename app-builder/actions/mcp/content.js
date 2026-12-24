@@ -73,10 +73,14 @@ const pageArgument = { type: 'integer', minimum: 1, maximum: 1000, description: 
  */
 const loadQuestions = currentQuestions
 const showQuestions = shownQuestions
-/** The questions for a spreadsheet, as { docs, draft }: those in the draft of an assessment that isn't live yet. */
+/**
+ * The questions for a spreadsheet, as { docs, draft, unpublished }: of an assessment that isn't live yet, those in its draft.
+ * It has none when publishing it stopped halfway; the questions are saved then, but still not live.
+ */
 async function sheetQuestions (client, set) {
-  const { draft } = isUnpublished(set) ? await createStore(client).getState(set, 'questions') : {}
-  return draft ? { docs: inPageOrder(draft.content.questions), draft: true } : { docs: await showQuestions(client, set), draft: false }
+  const unpublished = isUnpublished(set)
+  const { draft } = unpublished ? await createStore(client).getState(set, 'questions') : {}
+  return draft ? { docs: inPageOrder(draft.content.questions), draft: true, unpublished } : { docs: await showQuestions(client, set), draft: false, unpublished }
 }
 
 /** The questions as [{ key, title, questions }], in page order, with the titles that visitors see. */

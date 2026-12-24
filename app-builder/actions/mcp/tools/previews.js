@@ -106,6 +106,13 @@ const showPagePreview = {
     const used = await usedContent(createStore(client), set, 'questions')
     if (isUnpublished(set) && !(used && used.draft && ready.inUse(used.content))) {
       const missing = ready.missingFrom(await ready.partsOf(createStore(client), assessmentOf(set).id))
+      if (used && ready.inUse(used.content)) {
+        return paragraphs(
+          `The page of the ${name} can't be shown now. Its questions are saved, but publishing it stopped halfway, so it isn't live and nobody can start it.`,
+          missing.length > 0 && `Missing before it can be published: ${missing.join(', ')}.`,
+          'Publishing has to be done again: call show_assessment_status, then publish_assessment with the code it gives. It goes on where it stopped. list_question_downloads gives the saved questions as a spreadsheet.'
+        )
+      }
       return paragraphs(
         `There is no page to show yet. The ${name} isn't live, and it has no draft questions to show on a page.`,
         missing.length > 0 && `Still missing before it can be published: ${missing.join(', ')}.`,
